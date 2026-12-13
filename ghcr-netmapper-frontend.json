@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "label": "ghcr frontend pulls",
-  "message": "n/a",
-  "color": "lightgrey"
+  "message": "10",
+  "color": "blue"
 }
