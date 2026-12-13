@@ -38,7 +38,7 @@ as the Dockerfile and CI.
 |---|---|
 | **1. Lockfile + hash verification** | Python: `requirements*.in` -> `pip-compile --generate-hashes` -> `requirements*.txt`; installs use `pip install --require-hashes`. npm: committed `package-lock.json`, `npm ci` only, plus `lockfile-lint` (https + integrity). The `Supply Chain` workflow recompiles the locks to detect drift and asserts that hashes are present. That recompile only verifies; it never feeds the build. |
 | **2. Disable install scripts** | npm: `ignore-scripts=true` in `frontend/.npmrc` and `npm ci --ignore-scripts` in the Dockerfile and CI. Python: `--only-binary :all:`, so wheels only and no `setup.py` execution. A dependency that needs a build step must be approved and built explicitly. Do not relax the global setting. |
-| **3. Cooldown** | Renovate (`.github/renovate.json`) runs before 4am UTC on Mondays. It proposes nothing younger than 14 days, with `internalChecksFilter: "strict"`. Patch and minor updates wait 21 days, majors wait 30 days, and nothing automerges. Vulnerability alerts skip the cooldown but still need a manual merge (`automerge: false`). Python locks use the cutoff in `backend/lock-cutoff.txt` instead (see above). |
+| **3. Cooldown** | Renovate (`.github/renovate.json`) may open pull requests at any time, so an update appears soon after its cooldown ends. It proposes nothing younger than 14 days, with `internalChecksFilter: "strict"`. Patch and minor updates wait 21 days, majors wait 30 days, and nothing automerges. Vulnerability alerts skip the cooldown but still need a manual merge (`automerge: false`). The `image-scan.yml` workflow scans the release images and the third-party images every 6 hours, so new CVEs in them show up within hours. Python locks use the cutoff in `backend/lock-cutoff.txt` instead (see above). |
 | **4. Isolated dev environment** | Hardened `.devcontainer/`: non-root `vscode` user, `--cap-drop=ALL` (only `NET_ADMIN` is added back, for the firewall), `--security-opt=no-new-privileges`, and an empty `mounts` list so no host SSH or cloud credentials are exposed. `init-firewall.sh` sets a default-DROP egress allowlist for PyPI, npm and GitHub. CI runs on ephemeral GitHub-hosted runners with `persist-credentials: false`, least-privilege `permissions:` and SHA-pinned actions. |
 
 ## CI enforcement
@@ -63,8 +63,8 @@ workflow map.
 ## Pinning that Renovate maintains
 
 - `docker:pinDigests`: every image is pinned as `name:tag@sha256:<digest>`,
-  for example the `python:3.13` slim, `node:24` alpine and
-  `nginxinc/nginx-unprivileged` alpine base images in the Dockerfiles.
+  for example the `python:3.13` slim, `node:24` alpine and `nginx:1.30`
+  alpine base images in the Dockerfiles.
 - `helpers:pinGitHubActionDigests`: every `uses:` is pinned to a commit SHA,
   with the version in a trailing comment.
 

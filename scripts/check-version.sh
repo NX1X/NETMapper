@@ -11,6 +11,7 @@
 #                                chart's own version and may differ)
 #   backend/netmapper/main.py    FastAPI(version=...), which GET /capabilities
 #                                reports
+#   backend/netmapper/metrics.py APP_VERSION, which GET /metrics reports
 #
 # Run by the release workflow (first job, before any image is built), with
 # the version from the tag (v0.1.0 -> 0.1.0).
@@ -66,6 +67,11 @@ v="$(awk '
   in_app && /^[[:space:]]*version=/ {
     sub(/^[[:space:]]*version="/, ""); sub(/".*$/, ""); print; exit
   }' "$ROOT/$f")"
+check "$f" "$v"
+
+# backend/netmapper/metrics.py: APP_VERSION, which /metrics reports.
+f=backend/netmapper/metrics.py
+v="$(sed -n -E 's/^APP_VERSION[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "$ROOT/$f" | head -n 1)"
 check "$f" "$v"
 
 if [ "$FAILED" -ne 0 ]; then

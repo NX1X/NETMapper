@@ -86,8 +86,7 @@ open the PR; a maintainer still merges it.
 
 ### Docker allowlist
 
-- `postgres:16`, `redis:8-alpine`, `nginx:1.30-alpine`,
-  `nginxinc/nginx-unprivileged:1.30-alpine`, `node:24-alpine`,
+- `postgres:16`, `redis:8-alpine`, `nginx:1.30-alpine`, `node:24-alpine`,
   `node:24-slim`, `certbot/certbot`, `python:3.13-slim`,
   `mcr.microsoft.com/devcontainers/python:3.13`.
 - Every image reference in this repository is pinned by digest

@@ -421,9 +421,9 @@ jobs:
         uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
 
       - name: Build the production image
-        # --target production is what the release workflow publishes. Without
-        # it, `docker build .` stops at the LAST stage (development), which
-        # carries the dev requirements and hides a missing runtime dependency.
+        # --target production is what the release workflow publishes. It is
+        # also the last stage, so a plain `docker build .` gives the same
+        # image; the flag keeps that explicit.
         run: |
           cd backend
           docker build --target production -t netmapper:test .
@@ -431,7 +431,13 @@ jobs:
       - name: The production image can import the app
         # Fails fast and with a readable error when a module-scope import is
         # missing from requirements.txt (caught this way on 2026-09-22).
-        run: docker run --rm --entrypoint python netmapper:test -c "import netmapper.main"
+        # DATABASE_URL as in a real container: the image has no SQLite, so
+        # without it the import would take the SQLite fallback and fail.
+        # create_engine does not connect, so no database is needed.
+        run: >-
+          docker run --rm --entrypoint python
+          -e DATABASE_URL=postgresql+psycopg://check:check@localhost/check
+          netmapper:test -c "import netmapper.main"
 
       - name: Create the owner and app roles
         # The same files and the same order as 10-netmapper-roles.sh, which

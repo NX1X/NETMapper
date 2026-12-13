@@ -9,7 +9,7 @@
     ":enablePreCommit"
   ],
   "timezone": "UTC",
-  "schedule": ["before 4am on monday"],
+  "schedule": ["at any time"],
   "rangeStrategy": "pin",
   "prConcurrentLimit": 3,
   "prHourlyLimit": 2,

@@ -32,7 +32,7 @@
 
 services:
   nginx:
-    image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    image: nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
     restart: unless-stopped
     depends_on:
       backend:
@@ -73,7 +73,7 @@ services:
         ipv4_address: ${NETMAPPER_SUBNET_PREFIX:-10.247.53}.11
 
   certbot:
-    image: certbot/certbot:v5.10.0@sha256:c5698da859429ccee0fcc299a8000368198222d1f9e789ab6e388b491e8ce06d
+    image: certbot/certbot:v5.11.0@sha256:4f127fb6dd85678252f90895a50ff724508d0623f159c8c846fb4203a012b430
     # Not started by "docker compose up". Run it on demand:
     #   docker compose run --rm certbot          first certificate
     #   docker compose run --rm certbot renew    renewal

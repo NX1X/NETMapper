@@ -107,15 +107,26 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build Docker image
+      # --target production: the stage the release publishes. The scan must
+      # see what users run, not the development stage with its test tools.
+      - name: Build Docker images
         run: |
-          cd backend
-          docker build -t netmapper:security-scan .
+          docker build --target production -t netmapper:security-scan backend
+          docker build -t netmapper-frontend:security-scan frontend
 
-      - name: Run Trivy vulnerability scanner (block on HIGH/CRITICAL)
+      - name: Run Trivy on the backend image (block on HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: 'netmapper:security-scan'
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Run Trivy on the frontend image (block on HIGH/CRITICAL)
+        if: ${{ !cancelled() }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: 'netmapper-frontend:security-scan'
           format: 'table'
           exit-code: '1'
           severity: 'CRITICAL,HIGH'

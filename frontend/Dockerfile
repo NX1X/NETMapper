@@ -33,14 +33,29 @@ RUN VITE_APP_VERSION="${APP_VERSION}" npm run build
 
 # Production stage
 #
-# nginx-unprivileged, not nginx:alpine: the stock image starts its master
-# process as root. This variant runs as uid 101 throughout, keeps its pid and
-# temp paths under /tmp, and therefore listens on 8080 rather than 80, since a
-# non-root process cannot bind a privileged port. The compose files map the
-# host port to 8080.
-#
-# Same nginx, same maintainer (F5/NGINX), just built to run unprivileged.
-FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+# The official nginx image (F5/NGINX), made unprivileged here: it runs as
+# uid 101 throughout, keeps its pid and temp paths under /tmp, and therefore
+# listens on 8080 rather than 80, since a non-root process cannot bind a
+# privileged port. The compose files map the host port to 8080. These are
+# the same changes the nginxinc/nginx-unprivileged image makes; that image
+# lags the official one by weeks, including security releases.
+FROM nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
+
+# 1. Take the Alpine security fixes published after the base image was built.
+# 2. Drop what this site never uses: the extra nginx modules (none is loaded)
+#    and curl, with the libraries only they need (libxml2, libxslt, libgd,
+#    geoip). The healthchecks do not use curl.
+# 3. Run unprivileged (see above).
+RUN apk upgrade --no-cache \
+    && apk del --no-cache nginx-module-acme nginx-module-geoip \
+        nginx-module-image-filter nginx-module-njs nginx-module-xslt curl \
+    && sed -i '/^user  nginx;/d' /etc/nginx/nginx.conf \
+    && sed -i 's,^pid .*,pid        /tmp/nginx.pid;,' /etc/nginx/nginx.conf \
+    && sed -i '/^http {/a \    proxy_temp_path /tmp/proxy_temp;\n    client_body_temp_path /tmp/client_temp;\n    fastcgi_temp_path /tmp/fastcgi_temp;\n    uwsgi_temp_path /tmp/uwsgi_temp;\n    scgi_temp_path /tmp/scgi_temp;' /etc/nginx/nginx.conf \
+    && chown -R 101:0 /var/cache/nginx /etc/nginx \
+    && chmod -R g+w /var/cache/nginx /etc/nginx
+
+USER 101
 
 # Copy built assets from build stage
 COPY --from=build /app/dist /usr/share/nginx/html

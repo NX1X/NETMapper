@@ -1,5 +1,6 @@
-#!/usr/bin/env bash
-# NETMapper backend container entrypoint.
+#!/bin/sh
+# NETMapper backend container entrypoint. POSIX sh: the production image has
+# no bash.
 #
 # Runs `alembic upgrade heads`, then execs uvicorn. This is the ONLY supported
 # way to bring up the backend against Postgres - never call
@@ -33,7 +34,9 @@
 #   docker run --rm -e DATABASE_URL=... \
 #       --entrypoint /app/docker-entrypoint.sh netmapper-backend
 
-set -euo pipefail
+# No pipefail: the script has no pipeline whose failure must stop it (the two
+# `printf | tr` uses feed a variable that is checked right after).
+set -eu
 
 if [ -z "${DATABASE_URL:-}" ]; then
   echo "[entrypoint] ERROR: DATABASE_URL is not set." >&2
