@@ -1,7 +1,7 @@
-# NETMapper Helm chart (v0.1.0)
+# NETMapper Helm chart (v0.1.1)
 
 A starting-point Helm chart for deploying NETMapper to a Kubernetes
-cluster. This is a v0.1.0 chart, so expect rough edges.
+cluster. This is a v0.1 chart, so expect rough edges.
 
 ## Status
 
@@ -177,7 +177,7 @@ notification webhooks.
 
 ```yaml
 image:
-  tag: "0.1.0"
+  tag: "0.1.1"
   digest: "sha256:<from the release notes>"
 
 ingress:

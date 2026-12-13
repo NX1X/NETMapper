@@ -1,6 +1,6 @@
 # GitHub Actions workflows
 
-Eleven workflows. Each file carries a header comment with the detail; this page
+Twelve workflows. Each file carries a header comment with the detail; this page
 is the map.
 
 | Workflow | Triggers | What it gates |
@@ -10,7 +10,8 @@ is the map.
 | `code-quality.yml` | push, pull request, manual | Formatting and lint rules that are advisory rather than blocking. |
 | `lockfile-hygiene.yml` | push, pull request | `requirements*.txt` stay in sync with `requirements*.in` and keep their hashes. |
 | `supply-chain.yml` | push, pull request, manual | Dependency review and the OPSEC rules in `docs/security/DEPENDENCY-POLICY.md`. |
-| `dependencies.yml` | pull request, weekly, manual | `pip-audit`, npm audit and a Trivy scan of the built image. |
+| `dependencies.yml` | pull request, weekly, manual | `pip-audit`, npm audit and a Trivy scan of the built backend and frontend images (production stage). |
+| `image-scan.yml` | every 6 hours, manual | Gates nothing directly. Trivy scan of the latest release images and of every third-party image in the compose files. Fails on HIGH or CRITICAL and uploads the results to Security > Code scanning. A red run means a patch release is due. |
 | `security.yml` | push, pull request, weekly, manual | Bandit, gitleaks and Trivy filesystem scan. |
 | `codeql.yml` | push, pull request, weekly, manual | CodeQL for Python and JavaScript/TypeScript. |
 | `scorecard.yml` | push, weekly, branch protection change | OpenSSF Scorecard. |

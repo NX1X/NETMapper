@@ -20,18 +20,25 @@
 # Stage 1: base
 # Common environment + system packages + Python dep install.
 # ----------------------------------------------------------------------
-FROM python:3.13.18-slim@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50 AS base
+FROM python:3.13.18-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_INDEX_URL="https://pypi.org/simple"
 
-# System dependencies needed for SSH + network tools (ping, traceroute).
-# `ping` and `traceroute` are required by the network-tools
-# endpoints; if they're absent the subprocess calls return "command not
-# found" and the /tools/* endpoints fail with 500.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        openssh-client \
+# System packages for the network tools (ping, traceroute). `ping` and
+# `traceroute` are required by the network-tools endpoints; if they're absent
+# the subprocess calls return "command not found" and the /tools/* endpoints
+# fail with 500.
+#
+# No openssh-client: every SSH connection (switch scans, Windows DHCP) goes
+# through paramiko/netmiko in Python, and nothing runs the ssh binary. Leaving
+# it out removes its CVEs from the image.
+#
+# `apt-get upgrade` takes the Debian security fixes published after the base
+# image was built, so the image does not wait for a new base digest.
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
         ca-certificates \
         iputils-ping \
         traceroute \
@@ -60,11 +67,12 @@ RUN pip install --no-cache-dir --require-hashes --only-binary :all: \
         -r requirements.txt
 
 # ----------------------------------------------------------------------
-# Stage 2: production (default target)
+# Stage 2: app
 # Copy the app code into the base image, set up the entrypoint, expose
-# the port, run uvicorn via the migrating entrypoint script.
+# the port, run uvicorn via the migrating entrypoint script. Shared by the
+# development and production stages below.
 # ----------------------------------------------------------------------
-FROM base AS production
+FROM base AS app
 
 COPY . .
 
@@ -116,13 +124,13 @@ ENTRYPOINT ["/app/docker-entrypoint.sh"]
 
 # ----------------------------------------------------------------------
 # Stage 3: development
-# Production + dev tools (pytest, ruff, black, mypy, pip-tools) so a
+# App + dev tools (pytest, ruff, black, mypy, pip-tools) so a
 # developer can run the full dev-verify loop inside the container.
 # Selected by docker-compose.override.yml for local `docker compose up`.
 # Do NOT use this target for the registry push - it carries the dev
 # tools which expand the attack surface unnecessarily.
 # ----------------------------------------------------------------------
-FROM production AS development
+FROM app AS development
 
 # The dev target relaxes the secret gate (the compose dev file also sets it).
 ENV NETMAPPER_ENV=development
@@ -143,3 +151,49 @@ USER netmapper
 # invoke pytest / ruff / black directly:
 #   docker compose exec backend pytest -x
 #   docker compose exec backend ruff check .
+
+# ----------------------------------------------------------------------
+# Stage 4: production (the last stage, so also the default target)
+# What the release publishes. The app stage minus every package the running
+# app does not use, so their CVEs are not in the image either.
+# ----------------------------------------------------------------------
+FROM app AS production
+
+USER root
+
+# 1. pip: the running app never installs packages. pip carries its own copies
+#    of urllib3, msgpack and setuptools, which age with the base image.
+# 2. Debian packages the app never runs: util-linux and its libraries, mount,
+#    login, perl, ncurses, bash and readline (the entrypoint is POSIX sh),
+#    sqlite (the entrypoint requires DATABASE_URL, so the SQLite fallback is
+#    never used here), apt itself (nothing installs at runtime), and
+#    libacl1, libsystemd0, sed, tar, passwd and the PAM modules (users are
+#    created above; at runtime nobody logs in). Without libacl1, `cp`, `mv`
+#    and `install` do not run inside the container; the app never calls them.
+#    Order matters: PAM first (its removal script needs perl), libacl1 and
+#    friends last with --no-triggers (dpkg's own triggers run `mv`).
+#    Several are marked Essential or protected in Debian, hence the force
+#    flags. The
+#    container keeps sh, coreutils, ping, traceroute and Python.
+# The check after it fails the build if the app no longer imports or if a
+# removed package is still listed.
+RUN python -m pip uninstall --yes pip \
+    && dpkg --purge --force-remove-essential --force-remove-protected \
+        --force-depends \
+        libpam-modules libpam-modules-bin passwd \
+    && dpkg --purge --force-remove-essential --force-remove-protected \
+        --force-depends \
+        util-linux mount bsdutils login libmount1 libblkid1 libsmartcols1 \
+        liblastlog2-2 libuuid1 perl-base ncurses-bin ncurses-base bash \
+        libtinfo6 libncursesw6 libreadline8t64 readline-common libsqlite3-0 \
+        apt libapt-pkg7.0 libudev1 \
+    && dpkg --purge --force-remove-essential --force-remove-protected \
+        --force-depends --no-triggers \
+        sed tar libsystemd0 libacl1 \
+    && DATABASE_URL=postgresql+psycopg://check:check@localhost/check \
+        python -c "import netmapper.main" \
+    && ! dpkg-query -W -f='${db:Status-Abbrev}\n' bash util-linux perl-base \
+        libsqlite3-0 libacl1 libsystemd0 2>/dev/null | grep -q '^ii' \
+    && command -v ping traceroute tr
+
+USER netmapper

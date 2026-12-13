@@ -10,8 +10,42 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
+Security release: the images carry no known HIGH or CRITICAL
+vulnerabilities at release time. The 0.1.0 images had 26 (backend) and 27
+(frontend, 5 of them CRITICAL), all published after 0.1.0 was built.
+
+### Security
+
+- **Backend image:** a newer `python:3.13.18-slim` base, and
+  `apt-get upgrade` in the build, so Debian security fixes are always in.
+  The production image now leaves out what the app never runs:
+  `openssh-client` (all SSH goes through paramiko), pip (with its bundled
+  urllib3, msgpack and setuptools), bash, perl, util-linux, mount, login,
+  ncurses, sqlite, sed, tar, apt and the PAM modules. A build check fails
+  if the app no longer imports or a removed package comes back.
+- **Frontend image:** built on the official `nginx:1.30.9-alpine` (was
+  `nginxinc/nginx-unprivileged:1.30.6-alpine`, which lags weeks behind),
+  with `apk upgrade`, and without the unused nginx modules and curl. It
+  still runs as uid 101 on port 8080.
+- **HTTPS overlay:** `nginx:1.30.9-alpine` and `certbot/certbot:v5.11.0`.
+  The dev stack uses `redis:8.8.5-alpine`.
+- **CI:** the image scan now scans the production stage (it scanned the
+  development stage before) and the frontend image too. A new workflow,
+  `image-scan.yml`, scans the latest release images and every third-party
+  image in the compose files every 6 hours and reports to Security > Code
+  scanning.
+
 ### Changed
 
+- **Backend image:** the entrypoint runs under `/bin/sh` (POSIX), because
+  the image has no bash. Inside the backend container, `bash`, `cp`, `mv`,
+  `sed` and `tar` are not available. `docker compose exec backend sh`
+  still works, and so do `python -m netmapper.create_admin` and the other
+  documented commands.
+- **Renovate** may open pull requests at any time, not only on Monday
+  mornings. The cooldowns stay the same; security updates skip them.
 - **Docs:** the README is shorter. The full feature list, the
   configuration reference and the API route table moved to
   `docs/features.md`, `docs/configuration.md` and `docs/api/reference.md`.

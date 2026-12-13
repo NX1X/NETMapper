@@ -67,7 +67,7 @@ Cloudflare and so on).
      -p 80:80 -p 443:443 \
      -v $(pwd)/infra/nginx/nginx.conf:/etc/nginx/conf.d/netmapper.conf:ro \
      -v /etc/letsencrypt/live/netmapper.example.com:/etc/nginx/tls:ro \
-     nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+     nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
    ```
 
    The release stack publishes the frontend on host port 80
