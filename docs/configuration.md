@@ -1,0 +1,103 @@
+# Configuration
+
+All settings come from environment variables. See
+[`.env.example`](../.env.example) for the full list. For the keys a new
+install needs, see the
+[minimal .env](install/docker-compose.md#minimal-env).
+
+Most operational knobs below are also editable in **Settings > Advanced**
+as an admin, so you do not have to edit `.env` to change them. A value set
+in `.env` wins and is shown read-only in the UI; remove it and restart to
+manage it there. `GET /admin/settings` lists every one with its current
+value and where that value came from.
+
+## Database
+
+- `DATABASE_URL` - SQLAlchemy URL the app runs with, for example
+  `postgresql+psycopg://netmapper_app:pass@host:5432/netmapper`. Compose sets
+  it to the runtime role `netmapper_app`, which can only read and write rows.
+  When it is unset, the backend uses the file `sqlite:///./netmapper.db`,
+  which is for local evaluation and development only. An in-memory SQLite URL
+  is refused unless `NETMAPPER_ALLOW_SQLITE=true` (the test suite sets it).
+- `DATABASE_MIGRATION_URL` - URL of the owner role `netmapper_owner`, used
+  only by the container entrypoint to run the schema migrations. The web
+  server never sees it. When it is unset, migrations use `DATABASE_URL`.
+
+## Secrets and environment
+
+- `NETMAPPER_JWT_SECRET` - required in production; HS256 signing key.
+- `NETMAPPER_ENCRYPTION_KEY` - required in production; Fernet key for
+  switch-credential encryption at rest. Losing it permanently destroys
+  access to stored credentials; back it up out of band.
+- `NETMAPPER_ENV` - set to `production` to enable the startup secret gate
+  and to turn off the API docs (`/docs`, `/redoc`, `/openapi.json`).
+  The release `docker-compose.yml` sets it to `production`. The application
+  default, when the variable is unset, is `development`.
+
+## Network
+
+- `NETMAPPER_BIND` - the address the plain HTTP stack listens on. The
+  default `0.0.0.0` listens on every interface, so other machines on the
+  LAN can reach it. Set `127.0.0.1` for this host only.
+- `NETMAPPER_BASE_URL` - public URL of the app, for example
+  `https://netmapper.example.com`. Password-reset emails are sent only when
+  it is set, and the link is built from it.
+- `NETMAPPER_SERVER_NAMES` - plain HTTP only: space-separated DNS names
+  users type to reach the app. The bundled nginx closes the connection for
+  any other `Host` header, except `localhost` and IP addresses. With the
+  HTTPS overlay, `DOMAIN_NAME` is accepted without it.
+- `NETMAPPER_FORWARDED_ALLOW_IPS` - proxy addresses whose
+  `X-Forwarded-For` header the backend trusts. The release compose file sets
+  it to the frontend container's fixed address.
+- `VITE_API_URL` - build-time base URL the React SPA uses to call the API.
+  Empty by default, which means the same origin (the bundled nginx proxies
+  the API paths to the backend).
+
+## Operations
+
+- `NETMAPPER_SCHEDULER_ENABLED` - whether persisted scan schedules are
+  registered at startup. The release compose file sets it to `true`. It does
+  not gate maintenance jobs: pruning, anomaly scoring, the telemetry ping and
+  the vendor database refresh run either way.
+- `NETMAPPER_LOGIN_RATELIMIT` - defaults to `5/minute`.
+- `NETMAPPER_API_RATELIMIT` - limit for other API routes, per user or per
+  client IP; defaults to `120/minute`.
+- `NETMAPPER_JWT_EXPIRE_MINUTES` - session lifetime in minutes; defaults to
+  `60`, range 5 to 1440. Also in **Settings > Advanced**. A change applies to
+  new sign-ins only. A value outside the range is clamped to it.
+- `NETMAPPER_METRICS_TOKEN` - bearer token for `GET /metrics`; empty means
+  no token. You can also set it in **Settings > Advanced**, where it is
+  write-only (the UI shows only "set" or "not set") and stored encrypted with
+  `NETMAPPER_ENCRYPTION_KEY`. The `.env` value wins over the stored one.
+- `NETMAPPER_AUDIT_RETENTION_DAYS` - audit log retention in days; defaults to
+  `90`. Edit it in **Settings > Logs**. **Settings > Advanced** shows the
+  current value and links there.
+- `NETMAPPER_OUI_CACHE_DIR` - where the IEEE OUI vendor database is cached.
+  Defaults to the `data` directory inside the installed package. Point it at a
+  writable volume when that directory is read-only. NETMapper downloads the
+  database on a background thread 30 seconds after startup and then weekly;
+  with no outbound access, vendor shows "Unknown" and you can drop
+  `oui.txt` from <https://standards-oui.ieee.org/oui/oui.txt> into that
+  directory by hand instead.
+
+## Anonymous usage statistics
+
+NETMapper Core has an anonymous daily ping (random install id, version,
+Python version, OS family, bucketed counts, scanner and AI provider kinds).
+It is sent only when a destination is configured. This release ships with
+none, so no request is made and nothing leaves your installation. The ping
+never carries anything about your network: no IPs, MACs, hostnames, switch
+names, credentials or scan output. Crash reporting (Sentry) is not active
+in 0.1.0: `NETMAPPER_SENTRY_DSN` has no effect. Full field list in
+[PRIVACY.md](../PRIVACY.md).
+
+- `NETMAPPER_TELEMETRY_ENABLED` - defaults to `true`. Set to `false` to opt
+  out (overrides the Settings > Telemetry switch).
+- `NETMAPPER_TELEMETRY_POSTHOG_KEY` - PostHog project write key the daily ping
+  is sent with. Empty by default, and an empty key means no ping is sent.
+- `NETMAPPER_TELEMETRY_POSTHOG_HOST` - PostHog host, required together with
+  the key. No default: an empty host means no ping is sent. Use
+  `https://us.i.posthog.com` for the US region or `https://eu.i.posthog.com`
+  for the EU region.
+- `NETMAPPER_TELEMETRY_URL` - escape hatch for a self-hosted collector. When
+  set it wins over PostHog and the raw JSON payload is POSTed there instead.

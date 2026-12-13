@@ -27,8 +27,8 @@ The dependencies live in `backend/netmapper/auth.py`:
   `role == "admin"` or `is_superuser` is true. Admins pass every
   permission check.
 
-The README lists the permission of each main route in its
-[API reference](../README.md#api-reference). Not every mutating route has
+The [API reference](api/reference.md) lists the permission of each main
+route. Not every mutating route has
 its own permission:
 
 - Routes that change shared data (switches, scans, alert rules,
