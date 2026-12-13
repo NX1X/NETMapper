@@ -10,7 +10,13 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
-## [0.1.0] - Unreleased
+### Changed
+
+- **Docs:** the README is shorter. The full feature list, the
+  configuration reference and the API route table moved to
+  `docs/features.md`, `docs/configuration.md` and `docs/api/reference.md`.
+
+## [0.1.0] - 2026-12-13
 
 First public release of NETMapper Core: self-hosted network discovery and
 inventory with an AI assistant.
