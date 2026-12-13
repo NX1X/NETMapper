@@ -1,0 +1,18 @@
+{
+  "comment": "Synthetic event payload for local `act` runs only. Real GitHub provides this; act does not, which makes actions like gitleaks-action crash on repository.owner. Not used by real CI.",
+  "repository": {
+    "name": "NETMapper",
+    "full_name": "NX1X/NETMapper",
+    "default_branch": "main",
+    "private": false,
+    "owner": {
+      "login": "NX1X",
+      "type": "User"
+    }
+  },
+  "pull_request": {
+    "number": 0,
+    "head": { "ref": "local-act", "sha": "0000000000000000000000000000000000000000" },
+    "base": { "ref": "main", "sha": "0000000000000000000000000000000000000000" }
+  }
+}

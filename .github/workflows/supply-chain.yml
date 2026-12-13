@@ -1,0 +1,225 @@
+name: Supply Chain
+
+# Strict supply-chain gate. Every job here is BLOCKING (no continue-on-error):
+# a drifted lock file, a missing hash, a known-vulnerable dependency, a
+# poisoned lockfile entry, or a committed secret fails the build.
+
+on:
+  push:
+    branches: [main, develop, "claude/**"]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supply-chain-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-lock-integrity:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Python lock + hash integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.13"
+
+      - name: Install pinned pip-tools
+        # Must match the pins in scripts/lock-deps.{sh,ps1} and
+        # lockfile-hygiene.yml: the pip version changes the resolution and the
+        # pip-tools version changes the header. pip-tools 7.7.0 needs
+        # pip>=26.2.2 and supports pip up to 26.3. pip is upgraded first so it
+        # understands --uploaded-prior-to; pip-tools is installed under the
+        # cooldown cutoff from backend/lock-cutoff.txt.
+        run: |
+          CUTOFF=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' backend/lock-cutoff.txt | head -n 1 | tr -d '[:space:]')
+          python -m pip install --upgrade "pip==26.3"
+          python -m pip install --uploaded-prior-to="$CUTOFF" "pip-tools==7.7.0"
+
+      # NOTE: this recompile is a *verification-only* drift check. Its output
+      # is diffed and discarded - it never feeds the app/Docker build, which
+      # only ever does a hash-pinned install (OPSEC-RULES rule 1: no
+      # dependency resolution in the build path itself).
+      - name: Re-compile locks and fail if they drift from the .in sources
+        working-directory: backend
+        # Call pip-compile via `python -m piptools compile` to match the
+        # exact invocation used by `scripts/lock-deps.{sh,ps1}`. The
+        # `pip-compile` binary entry point records a different (longer)
+        # command in the auto-comment header than `python -m piptools
+        # compile` does, even on the same pip-tools version - so the
+        # drift check would fail on a cosmetic difference if CI and the
+        # local lock-deps scripts used different entry points.
+        # The cooldown cutoff comes from lock-cutoff.txt, the same file the
+        # lock scripts read, so CI resolves exactly what the scripts resolved.
+        run: |
+          CUTOFF=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' lock-cutoff.txt | head -n 1 | tr -d '[:space:]')
+          for name in requirements requirements-dev requirements-test; do
+            python -m piptools compile --generate-hashes --allow-unsafe --strip-extras \
+              --uploaded-prior-to="$CUTOFF" --output-file="$name.txt" "$name.in"
+          done
+          git diff --exit-code -- requirements.txt requirements-dev.txt requirements-test.txt \
+            || { echo "::error::requirements*.txt is out of sync with requirements*.in. Run scripts/lock-deps.{ps1,sh} and commit."; exit 1; }
+
+      - name: Assert every requirement carries a hash
+        working-directory: backend
+        run: |
+          for f in requirements.txt requirements-dev.txt requirements-test.txt; do
+            grep -q -- '--hash=sha256:' "$f" \
+              || { echo "::error::$f has no hashes - it must be generated with pip-compile --generate-hashes"; exit 1; }
+          done
+
+      - name: Prove a hash-enforced install actually works
+        working-directory: backend
+        run: |
+          python -m venv /tmp/verify
+          /tmp/verify/bin/pip install --require-hashes --only-binary :all: -r requirements.txt
+          /tmp/verify/bin/pip install --require-hashes --only-binary :all: -r requirements-dev.txt
+
+  python-vuln-audit:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Python vulnerability audit (blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: python-lock-integrity
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.13"
+
+      - name: Install pip-audit (hash-pinned)
+        run: pip install --require-hashes -r .github/workflows/requirements/ci-tools.txt
+
+      - name: Audit the locked dependency set
+        working-directory: backend
+        # No "|| true": a known CVE in the locked set fails the build.
+        #
+        # Documented accepted-risk vulns ignored here. Each must point to the
+        # in-repo justification:
+        #
+        # GHSA-r374-rxx8-8654 (paramiko 4.0.0, CVE-2026-44405, LOW). RSA-SHA1
+        #   host-key acceptance. Reachable only when the peer offers RSA-SHA1
+        #   as host key; modern OpenSSH does not. paramiko 5 is blocked by
+        #   netmiko 4.7.0's `paramiko<5.0` constraint; see PR #3 close note
+        #   and backend/requirements.in. Lift this --ignore-vuln when
+        #   netmiko widens the cap.
+        #
+        # GHSA-6v7p-g79w-8964 (msgpack 1.1.2, HIGH). Dev-only transitive
+        #   via markdown-it-py (bandit/sphinx test-output rendering, not in
+        #   the production runtime). Fix = msgpack 1.2.1 uploaded 2026-06-18;
+        #   cooldown opens 2026-06-25. Renovate will open the bump PR then;
+        #   drop this --ignore-vuln when 1.2.1 lands.
+        run: |
+          pip-audit -r requirements.txt --strict --progress-spinner=off \
+            --ignore-vuln GHSA-r374-rxx8-8654
+          pip-audit -r requirements-dev.txt --strict --progress-spinner=off \
+            --ignore-vuln GHSA-r374-rxx8-8654 \
+            --ignore-vuln GHSA-6v7p-g79w-8964
+
+  frontend-lock-integrity:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Frontend lockfile integrity (blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24"
+
+      - name: Install exactly from the lockfile (fails if package.json drifts)
+        working-directory: frontend
+        # --ignore-scripts: no lifecycle code runs during the integrity check.
+        run: npm ci --ignore-scripts
+
+      - name: Lockfile-lint (reject non-https / non-registry resolved URLs)
+        working-directory: frontend
+        run: |
+          npx --yes lockfile-lint@4 \
+            --path package-lock.json \
+            --type npm \
+            --validate-https \
+            --validate-integrity \
+            --allowed-hosts npm
+
+      - name: npm audit (block on high/critical)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+  secret-scan:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Secret scan (blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # gitleaks-action calls pulls.listCommits to scope a PR scan. Under the
+    # workflow-level `contents: read` alone that call 403s ("Resource not
+    # accessible by integration") and the action crashes before scanning -
+    # so the gate was failing on every PR without ever having looked for a
+    # secret. Grant read on pull-requests and keep comments off so no write
+    # scope is needed.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Comments would need `pull-requests: write`. The job failing is
+          # signal enough; findings are in the step log.
+          GITLEAKS_ENABLE_COMMENTS: "false"

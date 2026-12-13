@@ -1,0 +1,590 @@
+name: CI - Test and Build
+
+# Pushes are path-filtered (docs-only, terraform-only and similar changes
+# cannot break tests or build). Pull requests are NOT path-filtered: the
+# jobs below are required status checks in the `main-protection` ruleset,
+# and a filtered workflow would leave a docs-only PR waiting forever.
+on:
+  push:
+    branches: [ main, develop, claude/** ]
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - 'scripts/**'
+      - 'docker-compose.yml'
+      - 'docker-compose.*.yml'
+      - 'deploy/postgres-init/**'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/requirements/**'
+      - '.pre-commit-config.yaml'
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+# Least-privilege default token for every job in this workflow.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Run Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+
+      - name: Install dependencies (hash-verified)
+        run: |
+          cd backend
+          # --require-hashes aborts on any artifact whose sha256 is not in the
+          # locked file. ruff/black/bandit now come from the locked dev set,
+          # so nothing unpinned is fetched at CI time.
+          pip install --require-hashes --only-binary :all: -r requirements.txt
+          pip install --require-hashes --only-binary :all: -r requirements-dev.txt
+
+      # docker-compose.yml carries inline copies of deploy/postgres-init/.
+      # Fails when a copy differs from its file (pytest checks it again).
+      - name: Check the inline init scripts in docker-compose.yml
+        run: bash scripts/check-compose-init.sh
+
+      - name: Run linting (blocking)
+        run: |
+          cd backend
+          black --check .
+          ruff check .
+
+      - name: Run tests
+        run: |
+          cd backend
+          pytest --cov=netmapper --cov-report=xml --cov-report=term -v
+
+      - name: Upload coverage
+        # Codecov requires a token to upload from private repos (rate-limited
+        # tokenless uploads are for public repos only). continue-on-error keeps
+        # coverage-collection failures from failing the whole test job while
+        # CODECOV_TOKEN gets provisioned. The 70% coverage gate is already
+        # enforced in-pytest via --cov-fail-under in backend/pytest.ini.
+        if: success()
+        continue-on-error: true
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        with:
+          files: ./backend/coverage.xml
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  alembic-postgres:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    # T9 schema-authority gate: prove the Alembic baseline migration applies
+    # cleanly against the documented production database (Postgres 16). The
+    # existing 'test' job covers SQLite via in-memory engines; this job is the
+    # only thing that exercises Postgres in CI, so it is intentionally a hard
+    # gate and runs in parallel with 'test' (no needs:).
+    name: Alembic on Postgres 16
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          # Literal ephemeral credentials for the CI service container only.
+          # Each workflow run gets a fresh container and tears it down; these
+          # are NOT real secrets and must not be reused for anything else.
+          POSTGRES_USER: netmapper
+          POSTGRES_PASSWORD: netmapper_ci
+          POSTGRES_DB: netmapper_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U netmapper -d netmapper_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      # psycopg v3 dialect URL, the same form docker-compose.yml uses.
+      # backend/requirements.txt pins psycopg[binary] (a prebuilt wheel), so
+      # no compilation happens at install time.
+      DATABASE_URL: postgresql+psycopg://netmapper:netmapper_ci@localhost:5432/netmapper_test
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+
+      - name: Install backend dependencies (hash-verified)
+        run: |
+          cd backend
+          # Same hash-pinned install path the 'test' job uses. alembic and
+          # psycopg[binary] are both in the locked requirements.txt.
+          pip install --require-hashes --only-binary :all: -r requirements.txt
+
+      - name: Wait for Postgres to become healthy
+        run: |
+          # GitHub Actions waits for the service healthcheck before starting
+          # steps, but assert explicitly so a flaky service surfaces clearly.
+          for i in $(seq 1 30); do
+            if pg_isready -h localhost -p 5432 -U netmapper -d netmapper_test >/dev/null 2>&1; then
+              echo "Postgres is ready (attempt $i)."
+              exit 0
+            fi
+            echo "Waiting for Postgres... ($i/30)"
+            sleep 2
+          done
+          echo "::error::Postgres service container never became ready."
+          exit 1
+
+      - name: Apply baseline migration (alembic upgrade head)
+        run: |
+          cd backend
+          alembic upgrade head
+
+      - name: Verify expected tables exist after upgrade
+        # If alembic upgrade head silently no-ops or misses a table, this
+        # catches it. to_regclass returns NULL for unknown relations, so we
+        # grep for the table name in the result.
+        run: |
+          for table in users switches devices neighbors notification_channels alert_rules alerts; do
+            result=$(PGPASSWORD=netmapper_ci psql -h localhost -U netmapper -d netmapper_test -tAc "SELECT to_regclass('public.${table}');")
+            if [ "$result" != "$table" ]; then
+              echo "::error::Expected table 'public.${table}' missing after alembic upgrade head (got: '${result}')."
+              exit 1
+            fi
+            echo "OK: public.${table}"
+          done
+
+      - name: Prove the downgrade path works (down -1, then back up)
+        # The baseline migration has a real downgrade() (see T9 revision
+        # 0001_baseline_schema). Round-trip it so we know we can roll back
+        # in prod, not just roll forward.
+        run: |
+          cd backend
+          alembic downgrade -1
+          alembic upgrade head
+
+      - name: Re-verify tables after downgrade/upgrade round-trip
+        run: |
+          for table in users switches devices neighbors notification_channels alert_rules alerts; do
+            result=$(PGPASSWORD=netmapper_ci psql -h localhost -U netmapper -d netmapper_test -tAc "SELECT to_regclass('public.${table}');")
+            if [ "$result" != "$table" ]; then
+              echo "::error::Table 'public.${table}' missing after downgrade/upgrade round-trip (got: '${result}')."
+              exit 1
+            fi
+          done
+
+  compose-smoke:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    # T12 deployment-stack gate: prove the release stack (docker-compose.yml:
+    # postgres + backend + frontend) reaches a healthy /ready state on a
+    # clean volume, with the database role split: the db service creates
+    # the owner and app roles from its inline init scripts, the backend
+    # entrypoint runs `alembic upgrade heads` as the owner role, and the app
+    # serves as the app role. The backend and frontend images are built
+    # from this checkout (an override file replaces the published images),
+    # so this is also the only CI job that exercises the entrypoint script
+    # and the depends_on/service_healthy ordering end-to-end. Intentionally
+    # independent of `test` and `alembic-postgres` (no needs:, nothing
+    # needs: this) - a failure must surface as its own red check.
+    name: Docker Compose smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Python (for generating ephemeral secrets)
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+
+      # docker-compose.yml carries inline copies of deploy/postgres-init/.
+      # The stack below runs those copies, so check them first.
+      - name: Check the inline init scripts in docker-compose.yml
+        run: bash scripts/check-compose-init.sh
+
+      - name: Generate ephemeral .env for the smoke run
+        # Ephemeral, per-run secrets. NEVER reused, NEVER echoed to logs.
+        # `set +x` keeps the values out of the runner transcript; the file
+        # itself is gitignored and the workspace is discarded after the job.
+        # Fernet key is base64(urlsafe) of 32 random bytes - matches what
+        # `cryptography.fernet.Fernet.generate_key()` produces, but does not
+        # require the cryptography wheel to be installed in this job.
+        # Every `:?` guard of docker-compose.yml and docker-compose.dev.yml
+        # gets a value here. The three release pins are placeholders: the
+        # override file below replaces both published images with images
+        # built from this checkout. POSTGRES_USER must differ from the owner
+        # and app role names (10-netmapper-roles.sh refuses otherwise).
+        run: |
+          set +x
+          gen() { python -c "import secrets;print(secrets.token_urlsafe($1))"; }
+          FERNET_KEY=$(python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          {
+            echo "NETMAPPER_VERSION=0.0.0-ci"
+            echo "NETMAPPER_BACKEND_DIGEST=sha256:0"
+            echo "NETMAPPER_FRONTEND_DIGEST=sha256:0"
+            echo "POSTGRES_USER=postgres"
+            echo "POSTGRES_PASSWORD=$(gen 24)"
+            echo "POSTGRES_DB=netmapper"
+            echo "POSTGRES_OWNER_USER=netmapper_owner"
+            echo "POSTGRES_OWNER_PASSWORD=$(gen 24)"
+            echo "POSTGRES_APP_USER=netmapper_app"
+            echo "POSTGRES_APP_PASSWORD=$(gen 24)"
+            echo "NETMAPPER_JWT_SECRET=$(gen 48)"
+            echo "NETMAPPER_ENCRYPTION_KEY=${FERNET_KEY}"
+            # Plain HTTP on loopback only, on a port that needs no root.
+            echo "NETMAPPER_BIND=127.0.0.1"
+            echo "NETMAPPER_HTTP_PORT=8080"
+            echo "NETMAPPER_COOKIE_SECURE=false"
+          } > .env
+          echo "Wrote .env with ephemeral secrets (values omitted from log)."
+
+      - name: Write the build override and select the compose files
+        # Builds the backend (production target, what the release publishes)
+        # and the frontend from this checkout instead of pulling the
+        # published images. COMPOSE_FILE makes every later `docker compose`
+        # call in this job use the release file plus this override.
+        run: |
+          override="${RUNNER_TEMP}/compose-ci-build.yml"
+          cat > "$override" <<EOF
+          services:
+            backend:
+              image: netmapper-backend:ci-smoke
+              build:
+                context: ${GITHUB_WORKSPACE}/backend
+                target: production
+            frontend:
+              image: netmapper-frontend:ci-smoke
+              build:
+                context: ${GITHUB_WORKSPACE}/frontend
+          EOF
+          echo "COMPOSE_FILE=docker-compose.yml:${override}" >> "$GITHUB_ENV"
+
+      - name: Validate the compose files parse
+        # Fast-fail before we pay the build cost if the YAML is malformed
+        # or references an undefined variable. The values come from .env.
+        run: |
+          docker compose -f docker-compose.dev.yml config --quiet
+          docker compose -f docker-compose.yml config --quiet
+          DOMAIN_NAME=example.com \
+            docker compose -f docker-compose.yml -f docker-compose.https.yml config --quiet
+          docker compose config --quiet
+
+      - name: Bring the stack up and wait for healthchecks
+        # `--wait` (Compose v2) blocks until every service with a healthcheck
+        # is healthy or one fails / times out. This is the actual gate: the
+        # db healthcheck goes green only after the role scripts ran, and the
+        # backend /ready healthcheck only after `alembic upgrade heads` (as
+        # the owner role) and the app's connection (as the app role) work.
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: Assert /ready responds 200 through the frontend
+        # Independent assertion in addition to the container healthcheck -
+        # also proves the published port and the frontend proxy to the
+        # backend work.
+        run: curl -fsS --max-time 10 http://127.0.0.1:8080/ready
+
+      - name: Assert the role split
+        # The migrations ran as the owner role, so it owns the tables. The
+        # app role owns nothing and cannot create objects in public.
+        run: |
+          q() { docker compose exec -T db psql -X -U postgres -d netmapper -tAc "$1"; }
+          owner=$(q "SELECT tableowner FROM pg_tables WHERE schemaname='public' AND tablename='alembic_version'")
+          if [ "$owner" != "netmapper_owner" ]; then
+            echo "::error::alembic_version is owned by '${owner}', expected netmapper_owner."
+            exit 1
+          fi
+          others=$(q "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tableowner <> 'netmapper_owner'")
+          if [ "$others" != "0" ]; then
+            echo "::error::${others} table(s) in public are not owned by netmapper_owner."
+            exit 1
+          fi
+          can_create=$(q "SELECT has_schema_privilege('netmapper_app', 'public', 'CREATE')")
+          if [ "$can_create" != "f" ]; then
+            echo "::error::netmapper_app can create objects in schema public."
+            exit 1
+          fi
+          app_sessions=$(q "SELECT count(*) FROM pg_stat_activity WHERE usename='netmapper_app'")
+          if [ "$app_sessions" = "0" ]; then
+            echo "::error::The backend has no database session as netmapper_app."
+            exit 1
+          fi
+          echo "Role split OK: tables owned by netmapper_owner, app connected as netmapper_app."
+
+      - name: Dump service logs (always, for debuggability)
+        if: always()
+        run: |
+          echo "----- backend logs -----"
+          docker compose logs --no-color backend || true
+          echo "----- db logs -----"
+          docker compose logs --no-color db || true
+          echo "----- frontend logs -----"
+          docker compose logs --no-color frontend || true
+
+      - name: Tear down the stack and delete the volume
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+  build:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Build Docker Image
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 30
+
+    # A real database for the image test below. Same image and digest as
+    # docker-compose.yml. The step "Create the owner and app roles" sets up
+    # the role split on it with the files in deploy/postgres-init/.
+    services:
+      postgres:
+        image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          # Literal ephemeral credentials for the CI service container only.
+          # Each workflow run gets a fresh container and tears it down; these
+          # are NOT real secrets and must not be reused for anything else.
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci
+          POSTGRES_DB: netmapper
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d netmapper"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      # Literal ephemeral role passwords for the service container above.
+      # NOT real secrets.
+      POSTGRES_OWNER_PASSWORD: owner_ci
+      POSTGRES_APP_PASSWORD: app_ci
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+
+      - name: Build the production image
+        # --target production is what the release workflow publishes. Without
+        # it, `docker build .` stops at the LAST stage (development), which
+        # carries the dev requirements and hides a missing runtime dependency.
+        run: |
+          cd backend
+          docker build --target production -t netmapper:test .
+
+      - name: The production image can import the app
+        # Fails fast and with a readable error when a module-scope import is
+        # missing from requirements.txt (caught this way on 2026-09-22).
+        run: docker run --rm --entrypoint python netmapper:test -c "import netmapper.main"
+
+      - name: Create the owner and app roles
+        # The same files and the same order as 10-netmapper-roles.sh, which
+        # the Compose db service runs: netmapper-roles.psql as the superuser
+        # (it reads both role passwords from the environment with \getenv,
+        # so they are not on the command line), then netmapper-grants.psql
+        # as the owner role. Over TCP to the service port, with the runner's
+        # psql (\getenv needs psql 15 or later).
+        run: |
+          set -euo pipefail
+          PGPASSWORD=postgres_ci psql -X -q -v ON_ERROR_STOP=1 \
+            -h localhost -p 5432 -U postgres -d netmapper \
+            -v db=netmapper -v owner=netmapper_owner -v app=netmapper_app \
+            -f deploy/postgres-init/netmapper-roles.psql
+          PGPASSWORD="$POSTGRES_OWNER_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 \
+            -h localhost -p 5432 -U netmapper_owner -d netmapper \
+            -v owner=netmapper_owner -v app=netmapper_app \
+            -f deploy/postgres-init/netmapper-grants.psql
+          echo "Roles netmapper_owner and netmapper_app created."
+
+      - name: Test Docker image
+        # --network host: the container shares the runner's network, so
+        # localhost:5432 is the service container's published port and
+        # localhost:8000 is uvicorn. This works on Linux runners such as
+        # ubuntu-latest. host.docker.internal does not resolve there
+        # without an extra --add-host flag.
+        # The entrypoint runs the migrations as the owner role
+        # (DATABASE_MIGRATION_URL), then serves as the app role
+        # (DATABASE_URL). The image defaults to NETMAPPER_ENV=production,
+        # so it also needs the two secrets the production gate checks.
+        # `-e NAME` without a value copies the value from this step's
+        # environment, so no secret is on the docker command line.
+        env:
+          DATABASE_URL: postgresql+psycopg://netmapper_app:app_ci@localhost:5432/netmapper
+          DATABASE_MIGRATION_URL: postgresql+psycopg://netmapper_owner:owner_ci@localhost:5432/netmapper
+        run: |
+          set -euo pipefail
+          cleanup() {
+            docker logs netmapper-test 2>&1 | tail -50 || true
+            docker rm -f netmapper-test >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          NETMAPPER_JWT_SECRET=$(python3 -c "import secrets;print(secrets.token_urlsafe(48))")
+          NETMAPPER_ENCRYPTION_KEY=$(python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          export NETMAPPER_JWT_SECRET NETMAPPER_ENCRYPTION_KEY
+
+          docker run -d --name netmapper-test --network host \
+            -e DATABASE_URL -e DATABASE_MIGRATION_URL \
+            -e NETMAPPER_JWT_SECRET -e NETMAPPER_ENCRYPTION_KEY \
+            netmapper:test
+
+          # A flat `sleep 10` raced the app's startup (Alembic + engine init)
+          # and intermittently failed with "curl: (7) Failed to connect to
+          # localhost port 8000". Poll instead, and fail loudly with the
+          # container log (emitted by the EXIT trap) when it never comes up.
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health >/dev/null 2>&1; then
+              echo "health OK after ${i}s"
+              # /ready runs SELECT 1 as the app role: proves the database
+              # connection, not only the process.
+              curl -fsS --max-time 10 http://localhost:8000/ready
+              echo
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' netmapper-test)" != "true" ]; then
+              echo "::error::container exited before becoming healthy"
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "::error::/health did not respond within 30s"
+          exit 1
+
+  security-scan:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+
+      - name: Install hash-locked dev/security tooling
+        run: |
+          cd backend
+          pip install --require-hashes --only-binary :all: -r requirements-dev.txt
+
+      - name: Run Bandit security linter (blocking)
+        run: |
+          cd backend
+          # Match the threshold AND exclusions used by
+          # .github/workflows/security.yml's Bandit job: only block on
+          # issues at MEDIUM severity AND MEDIUM confidence or higher,
+          # and exclude tests/ (intentional mocked-SSH / XML parsing /
+          # subprocess patterns that aren't real findings). Without the
+          # thresholds Bandit defaults to LOW/LOW and trips on every
+          # benign subprocess / SQLAlchemy / etc. heuristic.
+          # `-x ./tests`, not `-x tests`: bandit 1.9 matches exclusions
+          # against the scanned path (`./tests/...`), so a bare `tests`
+          # excludes nothing and the job fails on test-only findings.
+          bandit -r . -x ./tests -f json -o bandit-report.json --severity-level medium --confidence-level medium
+          bandit -r . -x ./tests -f txt --severity-level medium --confidence-level medium
+
+      - name: Run Trivy filesystem scanner (blocking on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: './backend'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+
+      - name: Run Trivy Dockerfile config scanner (blocking)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'config'
+          scan-ref: './backend/Dockerfile'
+          format: 'table'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+
+      - name: Upload Trivy results to GitHub Security
+        # CodeQL SARIF upload requires a public repository's Security tab.
+        # Guard mirrors the zizmor/scorecard pattern in security.yml so this
+        # step is a no-op on private repos instead of a hard failure.
+        if: always() && github.event.repository.visibility == 'public'
+        uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4.36.2
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+      - name: Upload security reports
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: security-reports
+          path: backend/bandit-report.json

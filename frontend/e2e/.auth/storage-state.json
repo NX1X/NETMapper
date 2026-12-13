@@ -1,0 +1,34 @@
+{
+  "cookies": [],
+  "origins": [
+    {
+      "origin": "http://localhost:5173",
+      "localStorage": [
+        {
+          "name": "netmapper.first_run_dismissed",
+          "value": "1"
+        },
+        {
+          "name": "netmapper.tour_seen.dashboard",
+          "value": "1"
+        },
+        {
+          "name": "netmapper.tour_seen.devices",
+          "value": "1"
+        },
+        {
+          "name": "netmapper.tour_seen.switches",
+          "value": "1"
+        },
+        {
+          "name": "netmapper.tour_seen.topology",
+          "value": "1"
+        },
+        {
+          "name": "netmapper.tour_seen.schedules",
+          "value": "1"
+        }
+      ]
+    }
+  ]
+}

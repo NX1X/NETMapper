@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#1976d2" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NETMapper - Network discovery and inventory</title>
+    <!-- OpenGraph -->
+    <meta property="og:title" content="NETMapper - Network discovery and inventory" />
+    <meta property="og:description" content="Self-hosted network device visibility: SSH-poll your multi-vendor switches, track every connected device, and define alert rules and notification channels for changes." />
+    <!-- A PNG, not the SVG logo: most link-preview scrapers reject SVG. -->
+    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="NETMapper: self-hosted network discovery, inventory and topology" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://github.com/NX1X/NETMapper" />
+    <!-- Twitter card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="NETMapper - Network discovery and inventory" />
+    <meta name="twitter:description" content="Self-hosted network device visibility: SSH-poll your multi-vendor switches, track every connected device, and define alert rules and notification channels for changes." />
+    <meta name="twitter:image" content="/og-image.png" />
+    <!--
+      Content Security Policy.
+
+      Current policy:
+        default-src 'self'         - block all resource types not listed below
+        script-src 'self'          - no inline JS, no eval (strict)
+        img-src 'self' data:       - inline SVG data URIs used by MUI icons
+        font-src 'self' data:      - MUI uses data-URI embedded fonts in some themes
+        style-src 'self' 'unsafe-inline'
+                                   - 'unsafe-inline' is required by emotion (MUI's
+                                     CSS-in-JS engine) which injects <style> tags
+                                     at runtime. Removing it breaks all MUI styling.
+                                     Future work: integrate a CSP nonce into the
+                                     emotion cache (EmotionCache with nonce attr +
+                                     server-side nonce injection). Not decided yet.
+        connect-src 'self'         - API calls go to same origin via Vite proxy
+
+      script-src is intentionally strict ('self' only, no 'unsafe-inline',
+      no 'unsafe-eval') - we have no inline scripts and no eval usage.
+    -->
+    <meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self';" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

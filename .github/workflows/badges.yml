@@ -1,0 +1,204 @@
+name: Badges
+
+# Daily job that feeds the README count badges that no badge service can
+# read on its own:
+#   - GHCR pulls: GitHub has no API for the "Total downloads" count, so the
+#     job reads it from the public package pages.
+#   - Repository views: the Traffic API keeps only 14 days, so the job keeps
+#     a per-day history and a running total.
+# It writes shields.io endpoint JSON to the orphan branch `badges`. The
+# README badges read those files from raw.githubusercontent.com.
+# No checkout and no third-party action besides harden-runner: `gh` and
+# `curl` are preinstalled on GitHub-hosted runners.
+# Details: .github/workflows/README.md, section "Count badges".
+on:
+  schedule:
+    # Daily 04:17 UTC.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  badges:
+    name: Update badge data
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    # TRAFFIC_TOKEN is a secret of this environment, not a repository
+    # secret. The environment allows deployments from `main` only, so a run
+    # dispatched on any other branch never gets the token.
+    environment: badges
+    permissions:
+      contents: write   # commit the JSON files to the `badges` branch
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: badges
+      OWNER: NX1X
+      PACKAGES: netmapper-backend netmapper-frontend
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Ensure the badges branch exists
+        id: branch
+        run: |
+          if gh api "repos/$REPO/git/ref/heads/$BRANCH" --silent 2>"$RUNNER_TEMP/err"; then
+            echo "Branch $BRANCH exists."
+            exit 0
+          fi
+          if ! grep -q 'HTTP 404' "$RUNNER_TEMP/err"; then
+            cat "$RUNNER_TEMP/err" >&2
+            exit 1
+          fi
+          echo "Branch $BRANCH is missing. Creating it as an orphan branch."
+          readme='Badge data written by .github/workflows/badges.yml. Do not edit by hand. Never merge this branch.'
+          tree=$(jq -n --arg c "$readme" \
+              '{tree: [{path: "README.md", mode: "100644", type: "blob", content: $c}]}' \
+            | gh api -X POST "repos/$REPO/git/trees" --input - --jq .sha)
+          commit=$(jq -n --arg t "$tree" \
+              '{message: "Start the badges branch", tree: $t, parents: []}' \
+            | gh api -X POST "repos/$REPO/git/commits" --input - --jq .sha)
+          jq -n --arg s "$commit" --arg r "refs/heads/$BRANCH" '{ref: $r, sha: $s}' \
+            | gh api -X POST "repos/$REPO/git/refs" --input - --silent
+          echo "Created $BRANCH at $commit."
+
+      - name: GHCR pulls
+        # Fails loudly when a package page exists but the count is not found
+        # (GitHub changed its HTML). The publish step still runs, so the
+        # other files update and the old GHCR file stays as it was.
+        run: |
+          out="$RUNNER_TEMP/badges"
+          mkdir -p "$out"
+          human() {
+            awk -v n="$1" 'BEGIN {
+              if (n >= 1000000) s = sprintf("%.1fM", n / 1000000)
+              else if (n >= 1000) s = sprintf("%.1fk", n / 1000)
+              else s = sprintf("%d", n)
+              if (s ~ /\.0[kM]$/) s = substr(s, 1, length(s) - 3) substr(s, length(s))
+              print s }'
+          }
+          failed=0
+          for pkg in $PACKAGES; do
+            side=${pkg#netmapper-}
+            label="ghcr $side pulls"
+            url="https://github.com/users/$OWNER/packages/container/package/$pkg"
+            page="$RUNNER_TEMP/$pkg.html"
+            code=$(curl -sS -L --retry 3 --max-time 30 -o "$page" -w '%{http_code}' "$url")
+            if [ "$code" = "404" ]; then
+              echo "::notice::$pkg: package page not found (not published yet). Writing n/a."
+              jq -n --arg l "$label" \
+                '{schemaVersion: 1, label: $l, message: "n/a", color: "lightgrey"}' \
+                > "$out/ghcr-$pkg.json"
+              continue
+            fi
+            if [ "$code" != "200" ]; then
+              echo "::error::$pkg: HTTP $code from $url"
+              failed=1
+              continue
+            fi
+            # Markup checked 2026-12-13 on public package pages:
+            #   <span ...>Total downloads</span>
+            #   <h3 title="31716">31.7K</h3>
+            n=$(grep -A3 'Total downloads' "$page" \
+                  | sed -n 's/.*<h3 title="\([0-9][0-9]*\)".*/\1/p' | head -n 1 || true)
+            if [ -z "$n" ]; then
+              echo "::error::$pkg: no 'Total downloads' count in $url. GitHub may have changed the page."
+              failed=1
+              continue
+            fi
+            echo "$pkg: $n total downloads"
+            jq -n --arg l "$label" --arg m "$(human "$n")" \
+              '{schemaVersion: 1, label: $l, message: $m, color: "blue"}' \
+              > "$out/ghcr-$pkg.json"
+          done
+          exit "$failed"
+
+      - name: Repository views
+        if: ${{ !cancelled() && steps.branch.outcome == 'success' }}
+        env:
+          # Fine-grained PAT, this repository only,
+          # "Administration" repository permission: read.
+          # Secret of the `badges` environment (deployment branches: main).
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+        run: |
+          if [ -z "$TRAFFIC_TOKEN" ]; then
+            echo "::notice::TRAFFIC_TOKEN is not set. Skipping the views badge."
+            exit 0
+          fi
+          out="$RUNNER_TEMP/badges"
+          mkdir -p "$out"
+          GH_TOKEN="$TRAFFIC_TOKEN" gh api "repos/$REPO/traffic/views?per=day" > "$RUNNER_TEMP/views.json"
+          if gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$REPO/contents/views-history.json?ref=$BRANCH" \
+              > "$RUNNER_TEMP/old.json" 2>"$RUNNER_TEMP/err"; then
+            :
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/err"; then
+            echo '{}' > "$RUNNER_TEMP/old.json"
+          else
+            cat "$RUNNER_TEMP/err" >&2
+            exit 1
+          fi
+          # Keyed by day. A newer row replaces the stored row for the same
+          # day, so the 14-day windows overlap without double counting.
+          jq -S --slurpfile new "$RUNNER_TEMP/views.json" \
+            '. + ($new[0].views
+                   | map({key: .timestamp[0:10], value: {count, uniques}})
+                   | from_entries)' \
+            "$RUNNER_TEMP/old.json" > "$out/views-history.json"
+          total=$(jq '[.[].count] | add // 0' "$out/views-history.json")
+          days=$(jq 'length' "$out/views-history.json")
+          echo "Total views: $total over $days days"
+          msg=$(awk -v n="$total" 'BEGIN {
+            if (n >= 1000000) s = sprintf("%.1fM", n / 1000000)
+            else if (n >= 1000) s = sprintf("%.1fk", n / 1000)
+            else s = sprintf("%d", n)
+            if (s ~ /\.0[kM]$/) s = substr(s, 1, length(s) - 3) substr(s, length(s))
+            print s }')
+          jq -n --arg m "$msg" \
+            '{schemaVersion: 1, label: "views", message: $m, color: "blue"}' \
+            > "$out/repo-views.json"
+
+      - name: Publish to the badges branch
+        if: ${{ !cancelled() && steps.branch.outcome == 'success' }}
+        run: |
+          out="$RUNNER_TEMP/badges"
+          if [ ! -d "$out" ]; then
+            echo "Nothing to publish."
+            exit 0
+          fi
+          for file in "$out"/*.json; do
+            [ -e "$file" ] || continue
+            path=$(basename "$file")
+            sha=""
+            if resp=$(gh api "repos/$REPO/contents/$path?ref=$BRANCH" 2>"$RUNNER_TEMP/err"); then
+              sha=$(jq -r .sha <<<"$resp")
+              if [ "$(jq -r .content <<<"$resp" | base64 -d)" = "$(cat "$file")" ]; then
+                echo "$path: unchanged"
+                continue
+              fi
+            elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/err"; then
+              cat "$RUNNER_TEMP/err" >&2
+              exit 1
+            fi
+            jq -n --arg m "Update $path" --arg c "$(base64 -w 0 "$file")" \
+                --arg b "$BRANCH" --arg s "$sha" \
+                '{message: $m, content: $c, branch: $b}
+                 + (if $s == "" then {} else {sha: $s} end)' \
+              | gh api -X PUT "repos/$REPO/contents/$path" --input - --silent
+            echo "$path: updated"
+          done

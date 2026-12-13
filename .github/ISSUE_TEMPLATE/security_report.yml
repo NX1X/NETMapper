@@ -1,0 +1,42 @@
+name: Security Vulnerability
+description: >
+  Do not file a public issue for security vulnerabilities.
+  This form exists only to redirect you to the private channel.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Do not report security issues here
+
+        Public issues are visible to everyone, including attackers.
+        Filing security details in a public issue puts all NETMapper users at risk.
+
+        **Please use one of the private channels below instead:**
+
+        - **GitHub Security Advisories (preferred):**
+          [Open a private advisory](https://github.com/NX1X/NETMapper/security/advisories/new)
+          - Visible only to you and the maintainers until disclosed
+          - Eligible for CVE assignment
+
+        - **Alternative:** the contact form at <https://nx1xlab.dev/contact>,
+          mentioning "security". Include: affected component, reproduction
+          steps (no live credentials), severity assessment, and whether you
+          have a patch.
+
+        We acknowledge reports within 72 hours and aim to ship a fix within
+        14 days for critical issues, 30 days for others. We follow coordinated
+        disclosure: we will credit you in the advisory unless you prefer to
+        remain anonymous.
+
+        See [SECURITY.md](https://github.com/NX1X/NETMapper/blob/main/SECURITY.md)
+        for the full policy.
+
+  - type: checkboxes
+    id: redirect_ack
+    attributes:
+      label: Acknowledgment
+      options:
+        - label: >
+            I understand this form does not accept security details and I will
+            use the private channel linked above.
+          required: true

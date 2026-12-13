@@ -1,0 +1,26 @@
+# Top-level CI tool pins for NETMapper GitHub Actions workflows.
+# ci-tools.txt is the hash-locked artifact (these tools + all transitive
+# deps). Regenerate it from the repo root, with Python 3.13, pip 26.3,
+# pip-tools 7.7.0 and the cutoff from backend/lock-cutoff.txt:
+#   python -m piptools compile --generate-hashes --allow-unsafe \
+#     --strip-extras --uploaded-prior-to=<cutoff> \
+#     --output-file=.github/workflows/requirements/ci-tools.txt \
+#     .github/workflows/requirements/ci-tools.in
+#
+# Pinned versions satisfy the 7-day OPSEC cooldown as of 2026-06-12.
+# All versions verified: no CVE, MIT/Apache-2 license, not on COMPROMISED-PACKAGES list.
+#
+# ruff 0.15.17 uploaded 2026-06-11 - fails cooldown; pinned to 0.15.16 (2026-06-04).
+# pip-audit 2.10.1 uploaded 2026-06-10 - fails cooldown; pinned to 2.10.0 (2025-12-01).
+#
+# 2026-12-12 refresh: every pin is the latest release uploaded before the lock
+# cutoff in backend/lock-cutoff.txt (2026-11-28T00:00:00Z, 14-day cooldown),
+# matching the versions in backend/requirements-dev.in. ruff 0.17 widened its
+# default rules; backend/pyproject.toml pins the old rule set.
+black==26.10.1
+ruff==0.17.6
+mypy==2.4.1
+radon==6.0.1
+bandit[toml]==1.9.4
+zizmor==1.33.1
+pip-audit==2.10.1

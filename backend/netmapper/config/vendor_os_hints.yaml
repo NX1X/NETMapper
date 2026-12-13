@@ -1,0 +1,166 @@
+# NETMapper OS-classification hints.
+#
+# Edit this file to grow the OS classifier without touching Python.
+# Reloaded on every classification run (one file read per `POST /scan`,
+# negligible cost). If the file is missing or malformed the classifier
+# falls back to an empty hint set and every device is os_family=unknown
+# until the next valid edit.
+#
+# Two hint tables drive `classify_device`:
+#
+#   vendor_hints   - matched as a case-insensitive SUBSTRING against the
+#                    OUI vendor string returned by `get_vendor_from_mac`.
+#                    First match wins. Order matters: put narrower
+#                    matches (e.g. "hp inc.") above broader ones
+#                    (e.g. "hpe") so the narrower wins.
+#
+#   hostname_hints - matched as a case-insensitive REGEX against the
+#                    device hostname (DNS reverse lookup, or whatever
+#                    the scanner supplies). First match wins.
+#
+# Each entry must define os_family + os_label. Valid os_family values:
+#   windows | macos | linux | ios | android | embedded | unknown
+#
+# The classifier requires TWO agreeing signals (vendor + hostname,
+# vendor + TTL, etc.) for a non-unknown assignment, EXCEPT when the only
+# signal is from `vendor_hints` - OUI is high-confidence on its own and
+# the classifier promotes a single vendor signal to the chosen os_family.
+
+vendor_hints:
+  # Workstations / laptops -> Windows
+  - {match: 'hp inc.',          os_family: windows,  os_label: 'HP workstation'}
+  - {match: dell,               os_family: windows,  os_label: 'Dell workstation'}
+  - {match: hewlett,            os_family: windows,  os_label: 'HP workstation'}
+  - {match: hpe,                os_family: windows,  os_label: 'HPE workstation'}
+  - {match: lenovo,             os_family: windows,  os_label: 'Lenovo workstation'}
+  - {match: intel,              os_family: windows,  os_label: 'Intel workstation'}
+  - {match: microsoft,          os_family: windows,  os_label: 'Microsoft device'}
+  - {match: asus,               os_family: windows,  os_label: 'Asus workstation'}
+  - {match: acer,               os_family: windows,  os_label: 'Acer workstation'}
+  - {match: toshiba,            os_family: windows,  os_label: 'Toshiba workstation'}
+  - {match: fujitsu,            os_family: windows,  os_label: 'Fujitsu workstation'}
+  - {match: msi,                os_family: windows,  os_label: 'MSI workstation'}
+  - {match: gigabyte,           os_family: windows,  os_label: 'Gigabyte workstation'}
+
+  # Apple
+  - {match: apple,              os_family: macos,    os_label: 'Apple device'}
+
+  # Android / mobile
+  - {match: samsung,            os_family: android,  os_label: 'Samsung device'}
+  - {match: huawei,             os_family: android,  os_label: 'Huawei device'}
+  - {match: xiaomi,             os_family: android,  os_label: 'Xiaomi device'}
+  - {match: oneplus,            os_family: android,  os_label: 'OnePlus device'}
+  - {match: oppo,               os_family: android,  os_label: 'Oppo device'}
+  - {match: vivo,               os_family: android,  os_label: 'Vivo device'}
+  - {match: motorola,           os_family: android,  os_label: 'Motorola device'}
+  - {match: 'lg electronics',   os_family: android,  os_label: 'LG device'}
+  - {match: nokia,              os_family: android,  os_label: 'Nokia device'}
+  - {match: htc,                os_family: android,  os_label: 'HTC device'}
+  - {match: realme,             os_family: android,  os_label: 'Realme device'}
+
+  # Linux / SBC
+  - {match: 'raspberry pi',     os_family: linux,    os_label: 'Raspberry Pi'}
+  - {match: beagleboard,        os_family: linux,    os_label: 'BeagleBone SBC'}
+
+  # Network gear / appliances -> Embedded
+  - {match: cisco,              os_family: embedded, os_label: 'Cisco network device'}
+  - {match: juniper,            os_family: embedded, os_label: 'Juniper network device'}
+  - {match: aruba,              os_family: embedded, os_label: 'Aruba network device'}
+  - {match: ubiquiti,           os_family: embedded, os_label: 'Ubiquiti network device'}
+  - {match: mikrotik,           os_family: embedded, os_label: 'MikroTik network device'}
+  - {match: netgear,            os_family: embedded, os_label: 'Netgear network device'}
+  - {match: tp-link,            os_family: embedded, os_label: 'TP-Link network device'}
+  - {match: d-link,             os_family: embedded, os_label: 'D-Link network device'}
+  - {match: zyxel,              os_family: embedded, os_label: 'Zyxel network device'}
+  - {match: ruckus,             os_family: embedded, os_label: 'Ruckus AP'}
+  - {match: meraki,             os_family: embedded, os_label: 'Meraki device'}
+  - {match: fortinet,           os_family: embedded, os_label: 'Fortinet appliance'}
+  - {match: 'palo alto',        os_family: embedded, os_label: 'Palo Alto firewall'}
+  - {match: sonicwall,          os_family: embedded, os_label: 'SonicWall appliance'}
+  - {match: extreme,            os_family: embedded, os_label: 'Extreme switch'}
+
+  # Cameras / surveillance
+  - {match: hikvision,          os_family: embedded, os_label: 'Hikvision camera'}
+  - {match: dahua,              os_family: embedded, os_label: 'Dahua camera'}
+  - {match: 'axis comm',        os_family: embedded, os_label: 'Axis camera'}
+  - {match: axis,               os_family: embedded, os_label: 'Axis camera'}
+  - {match: hanwha,             os_family: embedded, os_label: 'Hanwha camera'}
+  - {match: bosch,              os_family: embedded, os_label: 'Bosch device'}
+
+  # Printers
+  - {match: xerox,              os_family: embedded, os_label: 'Xerox printer'}
+  - {match: canon,              os_family: embedded, os_label: 'Canon printer'}
+  - {match: brother,            os_family: embedded, os_label: 'Brother printer'}
+  - {match: epson,              os_family: embedded, os_label: 'Epson printer'}
+  - {match: kyocera,            os_family: embedded, os_label: 'Kyocera printer'}
+  - {match: lexmark,            os_family: embedded, os_label: 'Lexmark printer'}
+  - {match: ricoh,              os_family: embedded, os_label: 'Ricoh printer'}
+  - {match: konica,             os_family: embedded, os_label: 'Konica printer'}
+
+  # VoIP / video conferencing
+  - {match: polycom,            os_family: embedded, os_label: 'Polycom IP phone'}
+  - {match: yealink,            os_family: embedded, os_label: 'Yealink IP phone'}
+  - {match: snom,               os_family: embedded, os_label: 'Snom IP phone'}
+  - {match: grandstream,        os_family: embedded, os_label: 'Grandstream device'}
+  - {match: avaya,              os_family: embedded, os_label: 'Avaya IP phone'}
+  - {match: mitel,              os_family: embedded, os_label: 'Mitel IP phone'}
+
+  # IoT / smart home / streaming
+  - {match: roku,               os_family: embedded, os_label: 'Roku streaming device'}
+  - {match: amazon,             os_family: embedded, os_label: 'Amazon device'}
+  - {match: nest,               os_family: embedded, os_label: 'Nest device'}
+  - {match: ring,               os_family: embedded, os_label: 'Ring device'}
+  - {match: sonos,              os_family: embedded, os_label: 'Sonos speaker'}
+  - {match: philips,            os_family: embedded, os_label: 'Philips device'}
+  - {match: ecobee,             os_family: embedded, os_label: 'Ecobee thermostat'}
+  - {match: smartthings,        os_family: embedded, os_label: 'SmartThings hub'}
+
+  # Google: Pixel and ChromeCast are Android
+  - {match: google,             os_family: android,  os_label: 'Google device'}
+
+  # Smart TVs
+  - {match: vizio,              os_family: embedded, os_label: 'Vizio TV'}
+  - {match: tcl,                os_family: embedded, os_label: 'TCL TV'}
+  - {match: hisense,            os_family: embedded, os_label: 'Hisense TV'}
+  - {match: sony,               os_family: embedded, os_label: 'Sony device'}
+  - {match: panasonic,          os_family: embedded, os_label: 'Panasonic device'}
+
+  # Game consoles
+  - {match: nintendo,           os_family: embedded, os_label: 'Nintendo console'}
+
+  # Contract manufacturers / ODMs (most laptops + PCs are built here).
+  # Treat as Windows since they're almost always shipped Windows boxes.
+  - {match: flextronics,        os_family: windows,  os_label: 'Flextronics-built PC'}
+  - {match: foxconn,            os_family: windows,  os_label: 'Foxconn-built PC'}
+  - {match: compal,             os_family: windows,  os_label: 'Compal-built laptop'}
+  - {match: quanta,             os_family: windows,  os_label: 'Quanta-built laptop'}
+  - {match: wistron,            os_family: windows,  os_label: 'Wistron-built laptop'}
+
+  # Virtualisation / Linux flavours
+  - {match: vmware,             os_family: linux,    os_label: 'VMware VM'}
+  - {match: 'oracle virtualbox', os_family: linux,   os_label: 'VirtualBox VM'}
+  - {match: parallels,          os_family: linux,    os_label: 'Parallels VM'}
+  - {match: xen,                os_family: linux,    os_label: 'Xen VM'}
+  - {match: kvm,                os_family: linux,    os_label: 'KVM/QEMU VM'}
+  - {match: qemu,               os_family: linux,    os_label: 'QEMU VM'}
+  - {match: 'red hat',          os_family: linux,    os_label: 'Red Hat host'}
+  - {match: canonical,          os_family: linux,    os_label: 'Ubuntu host'}
+
+hostname_hints:
+  - {pattern: 'printer|prn|mfp|print\d',                       os_family: embedded, os_label: 'printer'}
+  - {pattern: 'cam|camera|ipcam|nvr|dvr',                      os_family: embedded, os_label: 'camera'}
+  - {pattern: 'ap[-_]|access[-_]?point|wap\d',                 os_family: embedded, os_label: 'access point'}
+  - {pattern: 'switch|sw\d|core[-_]sw|dist[-_]sw',             os_family: embedded, os_label: 'network switch'}
+  - {pattern: 'router|gw\d|gateway',                           os_family: embedded, os_label: 'router'}
+  - {pattern: 'dell[-_]',                                      os_family: windows,  os_label: 'Dell workstation'}
+  - {pattern: 'hp[-_]|hpe[-_]',                                os_family: windows,  os_label: 'HP workstation'}
+  - {pattern: 'lenovo[-_]',                                    os_family: windows,  os_label: 'Lenovo workstation'}
+  - {pattern: '^\w+-pc$|^\w+-desktop$|^\w+-laptop$',           os_family: windows,  os_label: 'Windows PC'}
+  - {pattern: 'srv|server|dc\d|domain',                        os_family: windows,  os_label: 'Windows server'}
+  - {pattern: 'linux|ubuntu|debian|centos|fedora|rhel',        os_family: linux,    os_label: 'Linux host'}
+  - {pattern: 'raspberry|rpi',                                 os_family: linux,    os_label: 'Raspberry Pi'}
+  - {pattern: 'mac[-_]|imac|macbook|macpro|macmini',           os_family: macos,    os_label: 'Apple Mac'}
+  - {pattern: 'iphone|ipad|ipod',                              os_family: ios,      os_label: 'Apple iOS device'}
+  - {pattern: 'android|pixel|galaxy|nexus',                    os_family: android,  os_label: 'Android device'}
+  - {pattern: 'tv|smart[-_]?tv|firetv|appletv|chromecast',     os_family: embedded, os_label: 'smart TV'}
+  - {pattern: 'iot|sensor|thermostat|hub',                     os_family: embedded, os_label: 'IoT device'}

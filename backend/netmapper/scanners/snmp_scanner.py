@@ -1,0 +1,794 @@
+"""
+SNMP Scanner Plugin
+
+Polls IF-MIB, BRIDGE-MIB, LLDP-MIB, and RFC1213-MIB via SNMPv2c or SNMPv3
+to obtain per-port state, MAC address table, ARP table, and LLDP neighbors.
+
+This scanner uses the pysnmp 7.x hlapi.asyncio API (snake_case function names;
+UdpTransportTarget.create() is async). The scanner bridges back to the
+synchronous BaseScanner interface via asyncio.run() so the BaseScanner
+scan() orchestrator loop works unchanged.
+
+OIDs used (numeric to avoid the pysmi MIB compiler dependency):
+  IF-MIB::ifTable          1.3.6.1.2.1.2.2
+  IF-MIB::ifXTable         1.3.6.1.2.1.31.1.1
+  BRIDGE-MIB::dot1dTpFdbTable  1.3.6.1.2.1.17.4.3
+  RFC1213-MIB::ipNetToMediaTable  1.3.6.1.2.1.4.22
+  LLDP-MIB::lldpRemTable  1.0.8802.1.1.2.1.4.1
+  BRIDGE-MIB::dot1dBasePortIfIndex  1.3.6.1.2.1.17.1.4.1.2
+"""
+
+from __future__ import annotations
+
+import asyncio
+import concurrent.futures
+import logging
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
+
+from netmapper.exceptions import ScannerError
+
+from .base_scanner import BaseScanner
+
+logger = logging.getLogger(__name__)
+
+
+def _run_async(coro):
+    """Run *coro* in a fresh event loop, even when called from within a running loop.
+
+    ``asyncio.run()`` raises ``RuntimeError: This event loop is already running``
+    when called from inside an ASGI/sync-thread context that the test client or
+    FastAPI BackgroundTasks has already entered.  In that case we fall back to
+    running the coroutine in a dedicated thread that owns its own event loop.
+    """
+    try:
+        return asyncio.run(coro)
+    except RuntimeError:
+        # Already inside a running loop (e.g. Starlette TestClient / BackgroundTasks).
+        # Spin up a fresh loop in a worker thread that is guaranteed to be empty.
+        def _in_thread():
+            return asyncio.run(coro)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(_in_thread)
+            return future.result()
+
+
+# ---------------------------------------------------------------------------
+# Data classes
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class PortEntry:
+    """Per-interface data polled from IF-MIB::ifTable + ifXTable."""
+
+    if_index: int
+    name: str
+    admin_status: str  # "up" | "down" | "testing"
+    oper_status: str  # "up" | "down" | "testing" | "unknown" | "dormant" | "notPresent" | "lowerLayerDown"
+    speed_mbps: Optional[int]
+    duplex: Optional[str]  # "half" | "full" | None
+    mac: Optional[str]
+    alias: Optional[str]
+    in_octets: int
+    out_octets: int
+    in_errors: int
+    out_errors: int
+
+
+@dataclass
+class MacEntry:
+    """One row from BRIDGE-MIB::dot1dTpFdbTable."""
+
+    mac_address: str
+    port: str
+    vlan: Optional[str] = None
+
+
+@dataclass
+class ArpEntry:
+    """One row from RFC1213-MIB::ipNetToMediaTable."""
+
+    ip_address: str
+    mac_address: str
+    if_index: int
+
+
+@dataclass
+class NeighborEntry:
+    """One row from LLDP-MIB::lldpRemTable."""
+
+    local_port_num: int
+    remote_index: int
+    chassis_id: str
+    port_id: str
+    system_name: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Status value maps
+# ---------------------------------------------------------------------------
+
+_ADMIN_STATUS_MAP: Dict[int, str] = {1: "up", 2: "down", 3: "testing"}
+_OPER_STATUS_MAP: Dict[int, str] = {
+    1: "up",
+    2: "down",
+    3: "testing",
+    4: "unknown",
+    5: "dormant",
+    6: "notPresent",
+    7: "lowerLayerDown",
+}
+
+
+def _admin_str(v: int) -> str:
+    return _ADMIN_STATUS_MAP.get(v, "unknown")
+
+
+def _oper_str(v: int) -> str:
+    return _OPER_STATUS_MAP.get(v, "unknown")
+
+
+def _mac_hex(raw: Any) -> Optional[str]:
+    """Convert an SNMP OctetString (bytes or hex string) to aa:bb:cc:dd:ee:ff."""
+    if raw is None:
+        return None
+    if hasattr(raw, "asOctets"):
+        raw = raw.asOctets()
+    if isinstance(raw, (bytes, bytearray)):
+        if len(raw) == 6:
+            return ":".join(f"{b:02x}" for b in raw)
+        return None
+    if isinstance(raw, str):
+        clean = raw.replace(":", "").replace("-", "").replace(".", "").lower()
+        if len(clean) == 12:
+            return ":".join(clean[i : i + 2] for i in range(0, 12, 2))
+    return None
+
+
+def _to_int(val: Any) -> int:
+    """Safe int conversion for SNMP counter/integer values."""
+    if val is None:
+        return 0
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return 0
+
+
+# ---------------------------------------------------------------------------
+# SNMPScanner
+# ---------------------------------------------------------------------------
+
+
+class SNMPScanner(BaseScanner):
+    """SNMP-based network switch scanner.
+
+    Implements the BaseScanner synchronous interface. All network I/O lives in
+    async methods; the synchronous connect/disconnect/scan methods drive them
+    via asyncio.run() so the base class scan() loop works unmodified.
+
+    SNMPv2c: set snmp_config["version"]=2 (default) and supply
+             snmp_config["community"] (default "public").
+    SNMPv3:  set snmp_config["version"]=3 and supply username + auth_key +
+             priv_key (+ optional protocol choices).
+    """
+
+    kind = "snmp"
+
+    def __init__(
+        self,
+        host: str,
+        username: str,
+        password: str,
+        port: int = 161,
+        auth_method: str = "password",
+        ssh_key_private: Optional[str] = None,
+        ssh_key_passphrase: Optional[str] = None,
+        snmp_config: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        super().__init__(
+            host=host,
+            username=username,
+            password=password,
+            port=port,
+            auth_method=auth_method,
+            ssh_key_private=ssh_key_private,
+            ssh_key_passphrase=ssh_key_passphrase,
+        )
+        cfg = snmp_config or {}
+        self._snmp_version: int = int(cfg.get("version", 2))
+        self._community: str = cfg.get("community", "public")
+        self._v3_username: str = cfg.get("username", username)
+        self._v3_auth_key: str = cfg.get("auth_key", password)
+        self._v3_priv_key: str = cfg.get("priv_key", "")
+        self._auth_protocol: str = cfg.get("auth_protocol", "SHA256")
+        self._priv_protocol: str = cfg.get("priv_protocol", "AES128")
+        self._timeout: float = float(cfg.get("timeout", 5))
+        self._retries: int = int(cfg.get("retries", 1))
+
+        self._port_entries: List[PortEntry] = []
+        self._mac_entries: List[MacEntry] = []
+        self._arp_entries: List[ArpEntry] = []
+        self._neighbor_entries: List[NeighborEntry] = []
+        self._reachable: bool = False
+
+    # ------------------------------------------------------------------
+    # pysnmp auth object helpers
+    # ------------------------------------------------------------------
+
+    def _make_auth_data(self):
+        """Return a pysnmp CommunityData or UsmUserData object."""
+        from pysnmp.hlapi.asyncio import (
+            CommunityData,
+            UsmUserData,
+            usmHMACSHAAuthProtocol,
+            usmHMAC192SHA256AuthProtocol,
+            usmAesCfb128Protocol,
+            usmDESPrivProtocol,
+            usmNoAuthProtocol,
+            usmNoPrivProtocol,
+        )
+
+        if self._snmp_version == 3:
+            auth_map = {
+                "SHA1": usmHMACSHAAuthProtocol,
+                "SHA256": usmHMAC192SHA256AuthProtocol,
+                "NONE": usmNoAuthProtocol,
+            }
+            priv_map = {
+                "AES128": usmAesCfb128Protocol,
+                "DES": usmDESPrivProtocol,
+                "NONE": usmNoPrivProtocol,
+            }
+            auth_proto = auth_map.get(
+                self._auth_protocol.upper(), usmHMAC192SHA256AuthProtocol
+            )
+            priv_proto = priv_map.get(self._priv_protocol.upper(), usmAesCfb128Protocol)
+            return UsmUserData(
+                self._v3_username,
+                authKey=self._v3_auth_key if self._v3_auth_key else None,
+                privKey=self._v3_priv_key if self._v3_priv_key else None,
+                authProtocol=auth_proto,
+                privProtocol=priv_proto,
+            )
+        return CommunityData(self._community, mpModel=1)
+
+    async def _make_transport(self):
+        """Return an awaited UdpTransportTarget (async in pysnmp 7.x)."""
+        from pysnmp.hlapi.asyncio import UdpTransportTarget
+
+        return await UdpTransportTarget.create(
+            (self.host, self.port),
+            timeout=self._timeout,
+            retries=self._retries,
+        )
+
+    # ------------------------------------------------------------------
+    # Async walk helper
+    # ------------------------------------------------------------------
+
+    async def _walk_oid(self, oid_str: str) -> List[Tuple[str, Any]]:
+        """Walk a subtree via walk_cmd; return [(oid_str, value), ...].
+
+        walk_cmd in pysnmp 7.x is an async generator that handles the
+        GETNEXT loop internally. It yields one row per response.
+        """
+        from pysnmp.hlapi.asyncio import (
+            SnmpEngine,
+            ContextData,
+            ObjectType,
+            ObjectIdentity,
+            walk_cmd,
+        )
+
+        results: List[Tuple[str, Any]] = []
+        engine = SnmpEngine()
+        auth_data = self._make_auth_data()
+        ctx = ContextData()
+        obj = ObjectType(ObjectIdentity(oid_str))
+
+        try:
+            transport = await self._make_transport()
+            async for error_indication, error_status, _, var_binds in walk_cmd(
+                engine,
+                auth_data,
+                transport,
+                ctx,
+                obj,
+                lexicographicMode=False,
+            ):
+                if error_indication:
+                    logger.debug(
+                        "SNMP walk error for %s oid=%s: %s",
+                        self.host,
+                        oid_str,
+                        error_indication,
+                    )
+                    break
+                if error_status:
+                    logger.debug(
+                        "SNMP error status for %s oid=%s: %s",
+                        self.host,
+                        oid_str,
+                        error_status,
+                    )
+                    break
+                for var_bind in var_binds:
+                    results.append((str(var_bind[0]), var_bind[1]))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "SNMP walk exception for %s oid=%s: %s", self.host, oid_str, exc
+            )
+        finally:
+            try:
+                engine.close_dispatcher()
+            except Exception:  # noqa: BLE001
+                pass
+
+        return results
+
+    # ------------------------------------------------------------------
+    # Async scan methods
+    # ------------------------------------------------------------------
+
+    async def scan_ports(self) -> List[PortEntry]:
+        """Walk IF-MIB::ifTable + ifXTable; return one PortEntry per interface."""
+        IF_TABLE = "1.3.6.1.2.1.2.2"
+        IF_X_TABLE = "1.3.6.1.2.1.31.1.1"
+
+        raw_if, raw_ifx = await asyncio.gather(
+            self._walk_oid(IF_TABLE),
+            self._walk_oid(IF_X_TABLE),
+        )
+
+        IF_COL = {
+            "2": "descr",
+            "5": "speed",
+            "6": "phys_addr",
+            "7": "admin_status",
+            "8": "oper_status",
+            "10": "in_octets",
+            "13": "in_errors",
+            "16": "out_octets",
+            "19": "out_errors",
+        }
+        IFX_COL = {"1": "name", "6": "high_speed", "15": "alias"}
+
+        by_index: Dict[str, Dict[str, Any]] = {}
+
+        base_if = "1.3.6.1.2.1.2.2.1."
+        for oid_str, val in raw_if:
+            if not oid_str.startswith(base_if):
+                continue
+            suffix = oid_str[len(base_if) :]
+            parts = suffix.split(".", 1)
+            if len(parts) != 2:
+                continue
+            col, idx = parts[0], parts[1]
+            if col not in IF_COL:
+                continue
+            by_index.setdefault(idx, {})[IF_COL[col]] = val
+
+        base_ifx = "1.3.6.1.2.1.31.1.1.1."
+        for oid_str, val in raw_ifx:
+            if not oid_str.startswith(base_ifx):
+                continue
+            suffix = oid_str[len(base_ifx) :]
+            parts = suffix.split(".", 1)
+            if len(parts) != 2:
+                continue
+            col, idx = parts[0], parts[1]
+            if col not in IFX_COL:
+                continue
+            by_index.setdefault(idx, {})[IFX_COL[col]] = val
+
+        ports: List[PortEntry] = []
+        for idx_str, data in by_index.items():
+            try:
+                if_index = int(idx_str)
+            except ValueError:
+                continue
+
+            admin_int = _to_int(data.get("admin_status")) or 2
+            oper_int = _to_int(data.get("oper_status")) or 2
+
+            speed_mbps: Optional[int] = None
+            high_speed = _to_int(data.get("high_speed"))
+            if high_speed > 0:
+                speed_mbps = high_speed
+            else:
+                speed_bps = _to_int(data.get("speed"))
+                if speed_bps >= 1_000_000:
+                    speed_mbps = speed_bps // 1_000_000
+
+            name_val = data.get("name") or data.get("descr")
+            name_str = str(name_val) if name_val is not None else f"if{if_index}"
+
+            alias_val = data.get("alias")
+            alias_str = str(alias_val) if alias_val is not None else None
+            if alias_str == "":
+                alias_str = None
+
+            mac_str = _mac_hex(data.get("phys_addr"))
+
+            ports.append(
+                PortEntry(
+                    if_index=if_index,
+                    name=name_str,
+                    admin_status=_admin_str(admin_int),
+                    oper_status=_oper_str(oper_int),
+                    speed_mbps=speed_mbps,
+                    duplex=None,  # IF-MIB does not carry duplex; needs EtherLike-MIB
+                    mac=mac_str,
+                    alias=alias_str,
+                    in_octets=_to_int(data.get("in_octets")),
+                    out_octets=_to_int(data.get("out_octets")),
+                    in_errors=_to_int(data.get("in_errors")),
+                    out_errors=_to_int(data.get("out_errors")),
+                )
+            )
+
+        ports.sort(key=lambda p: p.if_index)
+        return ports
+
+    async def scan_mac_address_table(self) -> List[MacEntry]:
+        """Walk BRIDGE-MIB::dot1dTpFdbTable + dot1dBasePortIfIndex.
+
+        Combines bridge-port -> ifIndex -> ifDescr mappings to return
+        human-readable port names.
+        """
+        FDB_TABLE = "1.3.6.1.2.1.17.4.3"
+        BASE_PORT_IFINDEX = "1.3.6.1.2.1.17.1.4.1.2"
+        IF_DESCR = "1.3.6.1.2.1.2.2.1.2"
+
+        raw_fdb, raw_bpmap, raw_descr = await asyncio.gather(
+            self._walk_oid(FDB_TABLE),
+            self._walk_oid(BASE_PORT_IFINDEX),
+            self._walk_oid(IF_DESCR),
+        )
+
+        base_bp = "1.3.6.1.2.1.17.1.4.1.2."
+        bp_to_ifindex: Dict[str, int] = {}
+        for oid_str, val in raw_bpmap:
+            if oid_str.startswith(base_bp):
+                bp = oid_str[len(base_bp) :]
+                v = _to_int(val)
+                if v:
+                    bp_to_ifindex[bp] = v
+
+        base_descr = "1.3.6.1.2.1.2.2.1.2."
+        ifindex_to_name: Dict[int, str] = {}
+        for oid_str, val in raw_descr:
+            if oid_str.startswith(base_descr):
+                idx_str = oid_str[len(base_descr) :]
+                try:
+                    ifindex_to_name[int(idx_str)] = str(val)
+                except (TypeError, ValueError):
+                    pass
+
+        base_fdb = "1.3.6.1.2.1.17.4.3.1."
+        fdb_by_mac: Dict[str, Dict[str, Any]] = {}
+        for oid_str, val in raw_fdb:
+            if not oid_str.startswith(base_fdb):
+                continue
+            remainder = oid_str[len(base_fdb) :]
+            dot = remainder.find(".")
+            if dot < 0:
+                continue
+            col = remainder[:dot]
+            mac_oid = remainder[dot + 1 :]
+            mac_bytes = mac_oid.split(".")
+            if len(mac_bytes) != 6:
+                continue
+            try:
+                mac_str = ":".join(f"{int(b):02x}" for b in mac_bytes)
+            except ValueError:
+                continue
+            entry = fdb_by_mac.setdefault(mac_str, {})
+            if col == "2":  # dot1dTpFdbPort
+                v = _to_int(val)
+                if v:
+                    entry["port"] = v
+            elif col == "3":  # dot1dTpFdbStatus: 3=learned, 5=mgmt
+                v = _to_int(val)
+                if v:
+                    entry["status"] = v
+
+        results: List[MacEntry] = []
+        for mac_str, entry in fdb_by_mac.items():
+            status = entry.get("status", 0)
+            if status not in (3, 5):
+                continue
+            bridge_port = entry.get("port")
+            if bridge_port is None:
+                continue
+            ifindex = bp_to_ifindex.get(str(bridge_port))
+            if ifindex is not None:
+                port_name = ifindex_to_name.get(ifindex, f"if{ifindex}")
+            else:
+                port_name = f"bridge-port-{bridge_port}"
+            results.append(MacEntry(mac_address=mac_str, port=port_name))
+
+        return results
+
+    async def scan_arp_table(self) -> List[ArpEntry]:
+        """Walk RFC1213-MIB::ipNetToMediaTable (1.3.6.1.2.1.4.22)."""
+        ARP_TABLE = "1.3.6.1.2.1.4.22"
+        raw = await self._walk_oid(ARP_TABLE)
+
+        base = "1.3.6.1.2.1.4.22.1."
+        arp_data: Dict[str, Dict[str, Any]] = {}
+        for oid_str, val in raw:
+            if not oid_str.startswith(base):
+                continue
+            remainder = oid_str[len(base) :]
+            parts = remainder.split(".", 1)
+            if len(parts) != 2:
+                continue
+            col = parts[0]
+            rest = parts[1]
+            sub = rest.split(".", 1)
+            if len(sub) != 2:
+                continue
+            ifindex_str, ip_suffix = sub[0], sub[1]
+            key = f"{ifindex_str}.{ip_suffix}"
+            entry = arp_data.setdefault(key, {})
+            if col == "1":
+                v = _to_int(val)
+                if v:
+                    entry["ifindex"] = v
+            elif col == "2":
+                mac = _mac_hex(val)
+                if mac:
+                    entry["mac"] = mac
+            elif col == "3":
+                entry["ip"] = str(val)
+            elif col == "4":
+                v = _to_int(val)
+                if v:
+                    entry["type"] = v
+
+        results: List[ArpEntry] = []
+        for key, entry in arp_data.items():
+            if entry.get("type") == 2:  # invalid
+                continue
+            mac = entry.get("mac")
+            ip = entry.get("ip")
+            ifindex = entry.get("ifindex", 0)
+            if mac and ip:
+                results.append(
+                    ArpEntry(ip_address=ip, mac_address=mac, if_index=ifindex)
+                )
+
+        return results
+
+    async def scan_lldp_neighbors(self) -> List[NeighborEntry]:
+        """Walk LLDP-MIB::lldpRemTable (1.0.8802.1.1.2.1.4.1)."""
+        LLDP_REM_TABLE = "1.0.8802.1.1.2.1.4.1"
+        raw = await self._walk_oid(LLDP_REM_TABLE)
+
+        base = "1.0.8802.1.1.2.1.4.1.1."
+        lldp_data: Dict[str, Dict[str, Any]] = {}
+        for oid_str, val in raw:
+            if not oid_str.startswith(base):
+                continue
+            remainder = oid_str[len(base) :]
+            parts = remainder.split(".", 3)
+            if len(parts) < 4:
+                continue
+            col, time_mark, local_port, remote_index = (
+                parts[0],
+                parts[1],
+                parts[2],
+                parts[3],
+            )
+            key = f"{time_mark}.{local_port}.{remote_index}"
+            entry = lldp_data.setdefault(
+                key, {"local_port": local_port, "remote_index": remote_index}
+            )
+            if col == "5":  # lldpRemChassisId
+                chassis = _mac_hex(val)
+                if chassis is None:
+                    chassis = str(val)
+                entry["chassis_id"] = chassis
+            elif col == "7":
+                entry["port_id"] = str(val)
+            elif col == "9":
+                entry["sys_name"] = str(val)
+
+        results: List[NeighborEntry] = []
+        for key, entry in lldp_data.items():
+            chassis = entry.get("chassis_id", "")
+            port_id = entry.get("port_id", "")
+            if not chassis and not port_id:
+                continue
+            try:
+                local_port_int = int(entry.get("local_port", 0))
+                remote_index_int = int(entry.get("remote_index", 0))
+            except ValueError:
+                continue
+            results.append(
+                NeighborEntry(
+                    local_port_num=local_port_int,
+                    remote_index=remote_index_int,
+                    chassis_id=chassis,
+                    port_id=port_id,
+                    system_name=entry.get("sys_name"),
+                )
+            )
+
+        return results
+
+    # ------------------------------------------------------------------
+    # Async probe
+    # ------------------------------------------------------------------
+
+    async def _probe(self) -> bool:
+        """GET sysDescr.0 (1.3.6.1.2.1.1.1.0) to check reachability."""
+        from pysnmp.hlapi.asyncio import (
+            SnmpEngine,
+            ContextData,
+            ObjectType,
+            ObjectIdentity,
+            get_cmd,
+        )
+
+        engine = SnmpEngine()
+        try:
+            transport = await self._make_transport()
+            error_indication, error_status, _, _ = await get_cmd(
+                engine,
+                self._make_auth_data(),
+                transport,
+                ContextData(),
+                ObjectType(ObjectIdentity("1.3.6.1.2.1.1.1.0")),
+            )
+            if error_indication:
+                logger.info("SNMP probe failed for %s: %s", self.host, error_indication)
+                return False
+            if error_status:
+                logger.info(
+                    "SNMP probe error_status for %s: %s", self.host, error_status
+                )
+                return False
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.info("SNMP probe exception for %s: %s", self.host, exc)
+            return False
+        finally:
+            try:
+                engine.close_dispatcher()
+            except Exception:  # noqa: BLE001
+                pass
+
+    # ------------------------------------------------------------------
+    # Synchronous BaseScanner interface
+    # ------------------------------------------------------------------
+
+    def connect(self) -> bool:
+        """Probe reachability. Returns True on success, False on timeout/auth error."""
+        reachable = _run_async(self._probe())
+        self._reachable = reachable
+        return reachable
+
+    def disconnect(self) -> None:
+        """No-op: each SNMP operation owns its own transport lifecycle."""
+        pass
+
+    def get_mac_address_table(self) -> List[Dict]:
+        if not self._reachable:
+            return []
+        entries = _run_async(self.scan_mac_address_table())
+        self._mac_entries = entries
+        return [
+            {"mac_address": e.mac_address, "port": e.port, "vlan": e.vlan}
+            for e in entries
+        ]
+
+    def get_arp_table(self) -> List[Dict]:
+        if not self._reachable:
+            return []
+        entries = _run_async(self.scan_arp_table())
+        self._arp_entries = entries
+        return [
+            {"ip_address": e.ip_address, "mac_address": e.mac_address} for e in entries
+        ]
+
+    def get_lldp_neighbors(self) -> List[Dict]:
+        if not self._reachable:
+            return []
+        entries = _run_async(self.scan_lldp_neighbors())
+        self._neighbor_entries = entries
+        return [
+            {
+                "local_port": str(e.local_port_num),
+                "neighbor_device": e.system_name or e.chassis_id,
+                "neighbor_port": e.port_id,
+                "neighbor_platform": None,
+                "neighbor_ip": None,
+            }
+            for e in entries
+        ]
+
+    def get_port_entries(self) -> List[PortEntry]:
+        """Synchronous: poll IF-MIB for per-port PortEntry list."""
+        if not self._reachable:
+            return []
+        ports = _run_async(self.scan_ports())
+        self._port_entries = ports
+        return ports
+
+    def scan(self) -> List[Dict]:
+        """Full SNMP scan: probe -> ports, MAC, ARP, LLDP in parallel.
+
+        Overrides BaseScanner.scan() so all four async walks run in a single
+        asyncio.run() invocation.
+
+        Raises:
+            ScannerError: the reachability probe failed. The scan loop marks
+                the switch offline instead of reporting an empty success.
+        """
+        self._last_neighbors: List[Dict] = []
+
+        async def _full_scan():
+            if not await self._probe():
+                logger.warning("SNMP probe failed for %s; skipping scan", self.host)
+                return None
+            ports, macs, arps, lldps = await asyncio.gather(
+                self.scan_ports(),
+                self.scan_mac_address_table(),
+                self.scan_arp_table(),
+                self.scan_lldp_neighbors(),
+            )
+            return ports, macs, arps, lldps
+
+        result = _run_async(_full_scan())
+        if result is None:
+            self._reachable = False
+            raise ScannerError(
+                f"SNMP probe failed for {self.host} (timeout or wrong "
+                f"credentials; see the backend log)"
+            )
+        ports, macs, arps, lldps = result
+
+        self._port_entries = ports
+        self._mac_entries = macs
+        self._arp_entries = arps
+        self._neighbor_entries = lldps
+        self._reachable = True
+
+        self._last_neighbors = [
+            {
+                "local_port": str(e.local_port_num),
+                "neighbor_device": e.system_name or e.chassis_id,
+                "neighbor_port": e.port_id,
+                "neighbor_platform": None,
+                "neighbor_ip": None,
+            }
+            for e in lldps
+        ]
+
+        arp_by_mac = {e.mac_address: e.ip_address for e in arps}
+        devices: List[Dict] = []
+        for mac_entry in macs:
+            mac = mac_entry.mac_address
+            devices.append(
+                {
+                    "mac_address": mac,
+                    "ip_address": arp_by_mac.get(mac),
+                    "port": mac_entry.port,
+                    "vlan": mac_entry.vlan,
+                }
+            )
+
+        logger.info(
+            "SNMPScanner: %s -> %d ports, %d MACs, %d ARP, %d LLDP",
+            self.host,
+            len(ports),
+            len(macs),
+            len(arps),
+            len(lldps),
+        )
+        return devices

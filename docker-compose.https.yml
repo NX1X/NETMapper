@@ -1,0 +1,211 @@
+# docker-compose.https.yml - Compose overlay: nginx TLS termination + certbot
+#
+# Use it on top of docker-compose.yml. The simplest way is one line in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
+# Then plain "docker compose ..." and the scripts in scripts/ use both files.
+#
+# Needs Docker Compose 2.23.1 or later (the nginx config is inline below).
+#
+# First start, in this order (details in docs/operations/https.md):
+#   1. Point DNS for DOMAIN_NAME at this host. Open ports 80 and 443.
+#   2. In .env set DOMAIN_NAME, LETSENCRYPT_EMAIL and
+#      NETMAPPER_COOKIE_SECURE=true.
+#   3. docker compose up -d
+#      nginx finds no certificate, so it serves only port 80: the ACME
+#      challenge path, and 503 for everything else.
+#   4. docker compose run --rm certbot
+#      certbot gets the certificate through that challenge path (webroot).
+#   5. docker compose restart nginx
+#      nginx finds the certificate and serves the app on 443. Port 80 then
+#      redirects to HTTPS and still serves the challenge path for renewals.
+#
+# Renewal (cron or a systemd timer, daily):
+#   docker compose run --rm certbot renew --quiet && docker compose exec nginx nginx -s reload
+#
+# Volumes:
+#   certbot_conf  - /etc/letsencrypt (certificates + renewal config)
+#   certbot_www   - /var/www/certbot (ACME challenge files served by nginx)
+#
+# nginx proxies everything to the frontend container. The frontend nginx
+# serves the app, proxies the API to the backend and adds the security
+# headers, the same as on the plain HTTP port. So the two paths cannot drift.
+
+services:
+  nginx:
+    image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    ports:
+      - "${NETMAPPER_BIND:-0.0.0.0}:80:80"
+      - "${NETMAPPER_BIND:-0.0.0.0}:443:443"
+    volumes:
+      - certbot_conf:/etc/letsencrypt:ro
+      - certbot_www:/var/www/certbot:ro
+    configs:
+      - source: nginx_acme
+        target: /etc/netmapper/acme.conf
+      - source: nginx_tls
+        target: /etc/netmapper/tls.conf
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:?set DOMAIN_NAME in .env for docker-compose.https.yml}
+    # Pick the config at every start: the TLS config when the certificate
+    # exists, else the port-80-only config. This breaks the loop where nginx
+    # needs a certificate to start and certbot needs nginx to get one.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -s "/etc/letsencrypt/live/$$DOMAIN_NAME/fullchain.pem" ]; then
+          cp /etc/netmapper/tls.conf /etc/nginx/conf.d/default.conf
+          echo "netmapper: certificate for $$DOMAIN_NAME found, serving HTTPS on 443."
+        else
+          cp /etc/netmapper/acme.conf /etc/nginx/conf.d/default.conf
+          echo "netmapper: no certificate for $$DOMAIN_NAME yet. Serving only the ACME challenge on port 80."
+          echo "netmapper: next: docker compose run --rm certbot, then docker compose restart nginx"
+        fi
+        exec /docker-entrypoint.sh nginx -g 'daemon off;'
+    networks:
+      netmapper:
+        # Fixed, so the backend trusts X-Forwarded-For from it (see backend).
+        ipv4_address: ${NETMAPPER_SUBNET_PREFIX:-10.247.53}.11
+
+  certbot:
+    image: certbot/certbot:v5.10.0@sha256:c5698da859429ccee0fcc299a8000368198222d1f9e789ab6e388b491e8ce06d
+    # Not started by "docker compose up". Run it on demand:
+    #   docker compose run --rm certbot          first certificate
+    #   docker compose run --rm certbot renew    renewal
+    profiles: ["certbot"]
+    volumes:
+      - certbot_conf:/etc/letsencrypt
+      - certbot_www:/var/www/certbot
+    entrypoint: ["certbot"]
+    command:
+      - certonly
+      - --webroot
+      - --webroot-path=/var/www/certbot
+      - --email
+      - ${LETSENCRYPT_EMAIL:-admin@${DOMAIN_NAME}}
+      - --agree-tos
+      - --no-eff-email
+      - --non-interactive
+      - -d
+      - ${DOMAIN_NAME}
+
+  # Override the frontend service: remove the host port binding so the
+  # container is only accessible via the Compose network (nginx proxies to it).
+  # `!reset` needs a Compose 2 release; the stated minimum for this file is
+  # 2.23.1 because of the inline configs below.
+  frontend:
+    ports: !reset []
+    # The frontend nginx must accept Host DOMAIN_NAME, and must take the
+    # client address from the X-Forwarded-For that this nginx sets (it trusts
+    # only this nginx's fixed address). The frontend then sets
+    # X-Forwarded-For to the client address for the backend, which trusts
+    # only the frontend (NETMAPPER_FORWARDED_ALLOW_IPS in docker-compose.yml).
+    configs:
+      - source: frontend_server_names
+        target: /etc/nginx/netmapper.d/server-names.conf
+      - source: frontend_https_proxy
+        target: /etc/nginx/netmapper.d/https-proxy.conf
+
+configs:
+  # Drop-in for the frontend nginx (see the frontend service above).
+  frontend_https_proxy:
+    content: |
+      server_name ${DOMAIN_NAME};
+      set_real_ip_from ${NETMAPPER_SUBNET_PREFIX:-10.247.53}.11;
+
+  # Port 80 only. Used until the first certificate exists.
+  nginx_acme:
+    content: |
+      # Any Host other than DOMAIN_NAME: close the connection, no answer.
+      server {
+          listen 80 default_server;
+          server_name _;
+          return 444;
+      }
+
+      server {
+          listen 80;
+          server_name ${DOMAIN_NAME};
+          location /.well-known/acme-challenge/ {
+              root /var/www/certbot;
+          }
+          location / {
+              default_type text/plain;
+              return 503 "NETMapper: waiting for the TLS certificate. See docs/operations/https.md.\n";
+          }
+      }
+
+  # Port 80 redirects to HTTPS (and keeps the challenge path for renewals).
+  # Port 443 terminates TLS and proxies everything to the frontend.
+  nginx_tls:
+    content: |
+      # Any Host other than DOMAIN_NAME: close the connection (444 on port
+      # 80; on 443 the TLS handshake is refused, so no certificate is shown).
+      server {
+          listen 80 default_server;
+          server_name _;
+          return 444;
+      }
+
+      server {
+          listen 443 ssl default_server;
+          server_name _;
+          ssl_reject_handshake on;
+          # Right SNI but another Host header over HTTP/1.1 lands here too.
+          return 444;
+      }
+
+      server {
+          listen 80;
+          server_name ${DOMAIN_NAME};
+          location /.well-known/acme-challenge/ {
+              root /var/www/certbot;
+          }
+          location / {
+              # The configured domain, never the Host header the client sent.
+              return 301 https://${DOMAIN_NAME}$$request_uri;
+          }
+      }
+
+      server {
+          listen 443 ssl;
+          http2 on;
+          server_name ${DOMAIN_NAME};
+
+          ssl_certificate     /etc/letsencrypt/live/${DOMAIN_NAME}/fullchain.pem;
+          ssl_certificate_key /etc/letsencrypt/live/${DOMAIN_NAME}/privkey.pem;
+          ssl_protocols       TLSv1.2 TLSv1.3;
+          # TLS 1.2: AEAD ciphers with forward secrecy only (no CBC). TLS 1.3
+          # suites are always AEAD and are not set by this line.
+          ssl_ciphers         ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+          ssl_prefer_server_ciphers off;
+          ssl_session_cache   shared:SSL:10m;
+          ssl_session_timeout 1d;
+
+          # Credential import files and the organization logo.
+          client_max_body_size 10m;
+
+          location / {
+              proxy_pass         http://frontend:8080;
+              proxy_http_version 1.1;
+              proxy_set_header   Host $$host;
+              proxy_set_header   X-Real-IP $$remote_addr;
+              # This nginx is the first hop: overwrite whatever the client
+              # sent, so a forged X-Forwarded-For never reaches the backend.
+              proxy_set_header   X-Forwarded-For $$remote_addr;
+              proxy_set_header   X-Forwarded-Proto https;
+              proxy_read_timeout 120s;
+              proxy_send_timeout 120s;
+          }
+      }
+
+volumes:
+  certbot_conf:
+    driver: local
+  certbot_www:
+    driver: local

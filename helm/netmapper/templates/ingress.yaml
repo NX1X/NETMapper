@@ -1,0 +1,57 @@
+{{- if .Values.ingress.enabled -}}
+{{- range .Values.ingress.hosts }}
+{{- if .paths }}
+{{- fail "ingress.hosts[].paths is not supported: the chart routes only ingress.apiPaths, so /metrics, /docs, /redoc and /openapi.json stay unreachable. Remove paths from each host." }}
+{{- end }}
+{{- end }}
+{{- if not .Values.ingress.apiPaths }}
+{{- fail "ingress.apiPaths must not be empty. See values.yaml." }}
+{{- end }}
+{{- range .Values.ingress.apiPaths }}
+{{- if or (eq . "/") (eq . "/metrics") (eq . "/docs") (eq . "/redoc") (eq . "/openapi.json") }}
+{{- fail (printf "ingress.apiPaths must not contain %s: it would expose /metrics, /docs, /redoc or /openapi.json." .) }}
+{{- end }}
+{{- end }}
+# Routes only the API prefixes in ingress.apiPaths to the backend. Paths
+# such as /metrics, /docs, /redoc and /openapi.json match no rule, so the
+# ingress controller answers 404 for them.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "netmapper.fullname" . }}
+  labels:
+    {{- include "netmapper.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- if .Values.ingress.tls }}
+  tls:
+    {{- range .Values.ingress.tls }}
+    - hosts:
+        {{- range .hosts }}
+        - {{ . | quote }}
+        {{- end }}
+      secretName: {{ .secretName }}
+    {{- end }}
+  {{- end }}
+  rules:
+    {{- range .Values.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range $.Values.ingress.apiPaths }}
+          - path: {{ . | quote }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "netmapper.fullname" $ }}
+                port:
+                  number: {{ $.Values.service.port }}
+          {{- end }}
+    {{- end }}
+{{- end }}

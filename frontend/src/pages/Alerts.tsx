@@ -1,0 +1,547 @@
+// Alerts Page with Table, Severity Filtering, Acknowledge, Delete
+// Delivery audit:
+//   - "X deliveries" link per alert row -> side-drawer with delivery history
+
+import React, { useState, useMemo, useCallback } from 'react';
+import {
+  Box,
+  Button,
+  ButtonGroup,
+  Chip,
+  CircularProgress,
+  Drawer,
+  IconButton,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+  Alert,
+  Tooltip,
+} from '@mui/material';
+import {
+  Refresh as RefreshIcon,
+  Delete as DeleteIcon,
+  CheckCircle as AckIcon,
+  NotificationsActive as UnackIcon,
+  Close as CloseIcon,
+  History as HistoryIcon,
+} from '@mui/icons-material';
+import { DataGrid, type GridColDef, GridToolbar } from '@mui/x-data-grid';
+import { alertApi, notificationChannelApi } from '../services/api';
+import { usePolling } from '../hooks/usePolling';
+import type { AppAlert, AlertDelivery, NotificationChannel } from '../types';
+import { ALERT_SEVERITIES } from '../types';
+import { format } from 'date-fns';
+import { RelativeDate } from '../components/RelativeDate';
+import { EmptyState } from '../components/EmptyState';
+import { TruncatedCell } from '../components/TruncatedCell';
+import { PageSettingsLink } from '../components/PageSettingsLink';
+
+type SeverityFilter = 'all' | (typeof ALERT_SEVERITIES)[number];
+
+/** Maps known severity strings to MUI Chip color tokens (task 9). */
+// eslint-disable-next-line react-refresh/only-export-components
+export const SEVERITY_COLORS: Record<
+  string,
+  'info' | 'warning' | 'error' | 'default'
+> = {
+  info: 'info',
+  warning: 'warning',
+  critical: 'error',
+  error: 'error',
+};
+
+const severityColor = (
+  severity: string
+): 'default' | 'info' | 'warning' | 'error' => {
+  return SEVERITY_COLORS[severity] ?? 'default';
+};
+
+/** Maps delivery status strings to MUI Chip color tokens. */
+const deliveryStatusColor = (
+  status: string
+): 'default' | 'success' | 'error' => {
+  if (status === 'delivered') return 'success';
+  if (status === 'failed') return 'error';
+  return 'default';
+};
+
+// ---------------------------------------------------------------------------
+// Delivery audit drawer
+// ---------------------------------------------------------------------------
+
+interface DeliveryDrawerProps {
+  alertId: number | null;
+  channels: NotificationChannel[];
+  onClose: () => void;
+}
+
+const DeliveryDrawer: React.FC<DeliveryDrawerProps> = ({
+  alertId,
+  channels,
+  onClose,
+}) => {
+  const [deliveries, setDeliveries] = useState<AlertDelivery[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchDeliveries = useCallback(async (id: number) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await alertApi.getDeliveries(id);
+      setDeliveries(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load deliveries');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Fetch on alertId change
+  React.useEffect(() => {
+    if (alertId !== null) {
+      fetchDeliveries(alertId);
+    } else {
+      setDeliveries([]);
+      setError(null);
+    }
+  }, [alertId, fetchDeliveries]);
+
+  const channelName = (id: number | null): string => {
+    if (id === null) return '-';
+    const ch = channels.find((c) => c.id === id);
+    return ch ? ch.name : `Channel #${id}`;
+  };
+
+  return (
+    <Drawer
+      anchor="right"
+      open={alertId !== null}
+      onClose={onClose}
+      slotProps={{
+        paper: { sx: { width: { xs: '100%', sm: 560 }, p: 2 } }
+      }}
+    >
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          mb: 2
+        }}>
+        <Typography variant="h6">Delivery history</Typography>
+        <Box
+          sx={{
+            display: "flex",
+            gap: 1
+          }}>
+          <Tooltip title="Refresh deliveries">
+            <span>
+              <IconButton
+                size="small"
+                disabled={loading || alertId === null}
+                onClick={() => alertId !== null && fetchDeliveries(alertId)}
+              >
+                <RefreshIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <IconButton size="small" onClick={onClose} aria-label="close drawer">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Box>
+      </Box>
+      {loading && (
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "center",
+            py: 4
+          }}>
+          <CircularProgress size={32} />
+        </Box>
+      )}
+      {!loading && error && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {error}
+        </Alert>
+      )}
+      {!loading && !error && deliveries.length === 0 && (
+        <Typography color="textSecondary" variant="body2">
+          No delivery attempts recorded for this alert.
+        </Typography>
+      )}
+      {!loading && !error && deliveries.length > 0 && (
+        <Table size="small" aria-label="delivery history">
+          <TableHead>
+            <TableRow>
+              <TableCell>Timestamp</TableCell>
+              <TableCell>Channel</TableCell>
+              <TableCell>Status</TableCell>
+              <TableCell>Latency</TableCell>
+              <TableCell>Error</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {deliveries.map((d) => (
+              <TableRow key={d.id}>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  {format(new Date(d.attempted_at), 'yyyy-MM-dd HH:mm:ss')}
+                </TableCell>
+                <TableCell>{channelName(d.channel_id)}</TableCell>
+                <TableCell>
+                  <Chip
+                    size="small"
+                    label={d.status}
+                    color={deliveryStatusColor(d.status)}
+                  />
+                </TableCell>
+                <TableCell>
+                  {d.latency_ms !== null ? `${d.latency_ms} ms` : '-'}
+                </TableCell>
+                <TableCell sx={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <Tooltip title={d.error_message || ''}>
+                    <span>{d.error_message || '-'}</span>
+                  </Tooltip>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Drawer>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Main component
+// ---------------------------------------------------------------------------
+
+export const Alerts: React.FC = () => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
+  // Delivery drawer state
+  const [drawerAlertId, setDrawerAlertId] = useState<number | null>(null);
+
+  const { data: alerts, loading, error, refetch } = usePolling<AppAlert[]>(
+    alertApi.getAll,
+    { interval: 10000, enabled: true }
+  );
+
+  const { data: channels } = usePolling<NotificationChannel[]>(
+    notificationChannelApi.getAll,
+    { interval: 60000, enabled: true }
+  );
+
+  const handleAcknowledge = async (id: number) => {
+    try {
+      await alertApi.acknowledge(id, 'web-ui');
+      refetch();
+    } catch (err) {
+      alert(
+        'Failed to acknowledge alert: ' +
+          (err instanceof Error ? err.message : 'Unknown error')
+      );
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (confirm('Are you sure you want to delete this alert?')) {
+      try {
+        await alertApi.delete(id);
+        refetch();
+      } catch (err) {
+        alert(
+          'Failed to delete alert: ' +
+            (err instanceof Error ? err.message : 'Unknown error')
+        );
+      }
+    }
+  };
+
+  const columns: GridColDef<AppAlert>[] = [
+    {
+      field: 'severity',
+      headerName: 'Severity',
+      width: 110,
+      filterable: true,
+      renderCell: (params) => (
+        <Chip
+          label={params.value}
+          color={severityColor(params.value)}
+          size="small"
+        />
+      ),
+    },
+    {
+      field: 'is_acknowledged',
+      headerName: 'Status',
+      width: 130,
+      renderCell: (params) => (
+        <Chip
+          icon={params.value ? <AckIcon /> : <UnackIcon />}
+          label={params.value ? 'Acknowledged' : 'Open'}
+          color={params.value ? 'success' : 'default'}
+          size="small"
+        />
+      ),
+    },
+    {
+      field: 'alert_type',
+      headerName: 'Type',
+      flex: 1,
+      minWidth: 140,
+      filterable: true,
+      renderCell: (params) => <TruncatedCell value={params.value as string} />,
+    },
+    {
+      field: 'title',
+      headerName: 'Title',
+      flex: 1.5,
+      minWidth: 180,
+      filterable: true,
+      renderCell: (params) => <TruncatedCell value={params.value as string} />,
+    },
+    {
+      field: 'message',
+      headerName: 'Message',
+      flex: 2,
+      minWidth: 220,
+      filterable: true,
+      renderCell: (params) =>
+        params.value ? (
+          <TruncatedCell value={params.value as string} />
+        ) : (
+          <Typography color="textSecondary">-</Typography>
+        ),
+    },
+    {
+      field: 'acknowledged_by',
+      headerName: 'Ack By',
+      width: 130,
+      renderCell: (params) =>
+        params.value ? (
+          <TruncatedCell value={params.value as string} />
+        ) : (
+          <Typography color="textSecondary">-</Typography>
+        ),
+    },
+    {
+      field: 'created_at',
+      headerName: 'Created',
+      width: 170,
+      renderCell: (params) => <RelativeDate value={params.value} />,
+    },
+    {
+      // Deliveries link
+      field: 'deliveries',
+      headerName: 'Deliveries',
+      width: 120,
+      sortable: false,
+      filterable: false,
+      renderCell: (params) => (
+        <Tooltip title="View delivery attempts">
+          <Button
+            size="small"
+            variant="text"
+            startIcon={<HistoryIcon fontSize="small" />}
+            onClick={() => setDrawerAlertId(params.row.id)}
+          >
+            View
+          </Button>
+        </Tooltip>
+      ),
+    },
+    {
+      field: 'actions',
+      headerName: 'Actions',
+      width: 110,
+      sortable: false,
+      filterable: false,
+      renderCell: (params) => (
+        <Box>
+          {!params.row.is_acknowledged && (
+            <Tooltip title="Acknowledge alert">
+              <IconButton
+                color="success"
+                size="small"
+                onClick={() => handleAcknowledge(params.row.id)}
+              >
+                <AckIcon />
+              </IconButton>
+            </Tooltip>
+          )}
+          <Tooltip title="Delete alert">
+            <IconButton
+              color="error"
+              size="small"
+              onClick={() => handleDelete(params.row.id)}
+            >
+              <DeleteIcon />
+            </IconButton>
+          </Tooltip>
+        </Box>
+      ),
+    },
+  ];
+
+  const filteredAlerts = useMemo(() => {
+    if (!alerts) return [];
+    let result = alerts;
+
+    if (severityFilter !== 'all') {
+      result = result.filter((a) => a.severity === severityFilter);
+    }
+
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      result = result.filter(
+        (a) =>
+          a.title.toLowerCase().includes(query) ||
+          a.message.toLowerCase().includes(query) ||
+          a.alert_type.toLowerCase().includes(query) ||
+          a.acknowledged_by?.toLowerCase().includes(query)
+      );
+    }
+
+    return result;
+  }, [alerts, searchQuery, severityFilter]);
+
+  if (error) {
+    return (
+      <EmptyState
+        variant="error"
+        title="Couldn't load alerts"
+        description={error.message}
+        onRetry={() => refetch()}
+      />
+    );
+  }
+
+  return (
+    <Box>
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          mb: 3
+        }}>
+        <Typography variant="h4" component="h1">
+          Alerts
+        </Typography>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 1
+          }}>
+          <PageSettingsLink
+            target="alerting-settings"
+            label="Open Alerting Settings"
+            size="small"
+          />
+          <Tooltip title="Refresh the alerts list">
+            <Button
+              variant="contained"
+              startIcon={<RefreshIcon />}
+              onClick={() => refetch()}
+              disabled={loading}
+            >
+              Refresh
+            </Button>
+          </Tooltip>
+        </Box>
+      </Box>
+      <Paper sx={{ mb: 2, p: 2 }}>
+        <Box
+          sx={{
+            display: "flex",
+            gap: 2,
+            alignItems: "center",
+            flexWrap: "wrap"
+          }}>
+          <TextField
+            sx={{ flex: 1, minWidth: 240 }}
+            variant="outlined"
+            placeholder="Search by title, message, type, or acknowledger..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          <ButtonGroup variant="outlined">
+            <Button
+              variant={severityFilter === 'all' ? 'contained' : 'outlined'}
+              onClick={() => setSeverityFilter('all')}
+            >
+              All
+            </Button>
+            {ALERT_SEVERITIES.map((sev) => (
+              <Button
+                key={sev}
+                variant={severityFilter === sev ? 'contained' : 'outlined'}
+                onClick={() => setSeverityFilter(sev)}
+              >
+                {sev}
+              </Button>
+            ))}
+          </ButtonGroup>
+        </Box>
+      </Paper>
+      {/* aria-live so screen readers announce when the alert
+          list updates (new alerts appear after a refresh). */}
+      {/* When the list is empty and not loading, render the EmptyState in
+          place of the grid: an empty role="grid" with only a no-rows overlay
+          has no row children and fails the axe aria-required-children rule. */}
+      {filteredAlerts.length === 0 && !loading ? (
+        <Paper sx={{ width: '100%' }} aria-live="polite" aria-label="Alerts list">
+          <EmptyState
+            title={(alerts?.length ?? 0) === 0 ? 'No alerts' : 'No alerts match your filters'}
+            description={
+              (alerts?.length ?? 0) === 0
+                ? 'Your network is quiet.'
+                : 'Adjust the search or severity filter to see more alerts.'
+            }
+          />
+        </Paper>
+      ) : (
+      <Paper sx={{ height: 600, width: '100%' }} aria-live="polite" aria-label="Alerts list">
+        <DataGrid
+          rows={filteredAlerts}
+          columns={columns}
+          loading={loading}
+          disableRowSelectionOnClick
+          slots={{
+            toolbar: GridToolbar,
+          }}
+          slotProps={{
+            toolbar: {
+              showQuickFilter: true,
+              quickFilterProps: { debounceMs: 500 },
+            },
+          }}
+          initialState={{
+            pagination: {
+              paginationModel: { pageSize: 25 },
+            },
+            sorting: {
+              sortModel: [{ field: 'created_at', sort: 'desc' }],
+            },
+          }}
+          pageSizeOptions={[10, 25, 50, 100]}
+        />
+      </Paper>
+      )}
+      {/* Delivery audit drawer */}
+      <DeliveryDrawer
+        alertId={drawerAlertId}
+        channels={channels || []}
+        onClose={() => setDrawerAlertId(null)}
+      />
+    </Box>
+  );
+};

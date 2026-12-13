@@ -1,0 +1,18 @@
+{
+  "id": "msg_test_003",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+    {
+      "type": "text",
+      "text": "Your network has 2 switches: core-sw-01 (active) and access-sw-02 (active)."
+    }
+  ],
+  "model": "claude-opus-4-7",
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 180,
+    "output_tokens": 25
+  }
+}

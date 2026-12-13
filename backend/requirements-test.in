@@ -1,0 +1,27 @@
+# NETMapper backend - TEST-ONLY dependency source file.
+#
+# This is the human-edited source of truth for test-only dependencies.
+# Do NOT edit requirements-test.txt by hand.
+# requirements-test.txt is generated from this file by pip-compile.
+#
+# These packages are NOT installed in the production runtime image.
+# They are installed on the test host / CI runner alongside requirements.txt.
+
+# Pin versions to match the production + dev resolution (avoids split-brain).
+-c requirements.txt
+
+# Property-based testing. MPL-2.0 (test-only, not redistributed).
+# 6.144.1 uploaded 2025-11-03 (207-day cooldown OK). Pure-Python wheel.
+# 0 CVEs.
+# 2026-12-12: matched to requirements-dev.in (6.170.22, uploaded 2026-11-27).
+# This lock had drifted (the .in said 6.144.1, the .txt held 6.155.3)
+# because the lock scripts did not compile it; they do now.
+hypothesis==6.170.22
+
+# Postgres integration tests against the real dialect (slower than
+# SQLite-in-memory, but closer to production). Apache-2.0. 4.14.2 uploaded 2026-03-18 (72-day cooldown OK).
+# Pure-Python wheel. The [postgres] extra adds psycopg as a transit;
+# psycopg is already in requirements.in. Requires Docker daemon
+# on the test host.
+# 2026-12-12: 4.14.2 -> 4.15.0 (uploaded 2026-07-24).
+testcontainers[postgres]==4.15.0

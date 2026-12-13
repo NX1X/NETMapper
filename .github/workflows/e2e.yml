@@ -1,0 +1,200 @@
+# E2E workflow: Playwright + axe-core a11y gate
+#
+# Triggers on pull_request (any branch -> main) and push to main.
+# Spins up the full Docker Compose stack, waits for the backend /ready
+# endpoint, then runs all Playwright specs (chromium only).
+#
+# Action SHAs pinned per OPSEC-RULES (commit-SHA, not mutable tag).
+# Verified live against the GitHub Refs API on 2026-06-04 - 1 of 4 SHAs
+# originally supplied by the spawning agent was wrong (upload-artifact)
+# and has been corrected.
+#   actions/checkout           v4.2.2  -> 11bd71901bbe5b1630ceea73d27597364c9af683
+#   actions/setup-node         v4.4.0  -> 49933ea5288caeca8642d1e84afbd3f7d6820020
+#   actions/cache              v4.2.3  -> 5a3ec84eff668545956fd18022155c47e93e2684
+#   actions/upload-artifact    v4.6.2  -> ea165f8d65b6e75b540449e92b4886f43607fa02
+
+name: E2E Tests
+
+# Path-filtered 2026-07-07 during Actions billing incident: E2E is the
+# heaviest workflow (Docker Compose + Playwright), so only fire when
+# code that could break E2E actually changes. Docs-only, ROADMAP, and
+# tests-only PRs skip it. Terraform / Helm / K8s changes also skip.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - 'docker-compose.yml'
+      - 'docker-compose.*.yml'
+      - 'nginx/**'
+      - 'frontend/e2e/**'
+      - '.github/workflows/e2e.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - 'docker-compose.yml'
+      - 'docker-compose.*.yml'
+      - 'nginx/**'
+      - 'frontend/e2e/**'
+      - '.github/workflows/e2e.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Playwright E2E + axe-core a11y
+    runs-on: ubuntu-latest
+    # Skip the heavy Playwright + Docker Compose stack on Renovate dependency
+    # PRs: the lighter CI / Code Quality / Supply Chain gates already cover
+    # dep bumps, and E2E on every renovate/** branch was the main private-repo
+    # Actions-minute cost driver. Still runs on push to main and on human PRs.
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: >-
+      github.repository == 'NX1X/NETMapper' &&
+      (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'renovate/'))
+    timeout-minutes: 30
+
+    env:
+      # The frontend dev server is started by docker compose; backend is at 8000.
+      PW_BASE_URL: http://localhost:5173
+      # The password must clear the 12-char default policy floor; the
+      # bootstrap endpoint rejects anything shorter with 422. Kept
+      # deterministic so Playwright's login spec picks it up via env.
+      PW_TEST_USER: admin
+      PW_TEST_PASSWORD: ChangeMe-E2E-Bootstrap-2026!
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+
+      - name: Set up Node 24
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Cache Playwright browsers
+        id: cache-pw
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install frontend dependencies (--ignore-scripts)
+        working-directory: frontend
+        run: npm ci --ignore-scripts
+
+      - name: Install Playwright browsers
+        if: steps.cache-pw.outputs.cache-hit != 'true'
+        working-directory: frontend
+        run: npx playwright install chromium --with-deps
+
+      - name: Install Playwright system deps (if cache hit)
+        if: steps.cache-pw.outputs.cache-hit == 'true'
+        working-directory: frontend
+        run: npx playwright install-deps chromium
+
+      - name: Write ephemeral .env for Docker Compose
+        # docker-compose.yml interpolates POSTGRES_USER / POSTGRES_PASSWORD /
+        # POSTGRES_DB / DATABASE_URL / NETMAPPER_JWT_SECRET /
+        # NETMAPPER_ENCRYPTION_KEY from the environment. With no .env they're
+        # empty strings and postgres refuses to start (fail-closed). Mirrors
+        # ci.yml's compose-smoke job: ephemeral per-run secrets, never reused.
+        run: |
+          set +x
+          PG_PW=$(python3 -c "import secrets;print(secrets.token_urlsafe(24))")
+          JWT_SECRET=$(python3 -c "import secrets;print(secrets.token_urlsafe(48))")
+          FERNET_KEY=$(python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          {
+            echo "NETMAPPER_ENV=development"
+            echo "POSTGRES_USER=netmapper"
+            echo "POSTGRES_PASSWORD=${PG_PW}"
+            echo "POSTGRES_DB=netmapper"
+            echo "DATABASE_URL=postgresql+psycopg://netmapper:${PG_PW}@db:5432/netmapper"
+            echo "NETMAPPER_JWT_SECRET=${JWT_SECRET}"
+            echo "NETMAPPER_JWT_EXPIRE_MINUTES=60"
+            echo "NETMAPPER_ENCRYPTION_KEY=${FERNET_KEY}"
+            echo "NETMAPPER_ENCRYPTION_PASSPHRASE="
+            # Every spec logs in through the UI from one proxy IP; 5/minute would 429.
+            echo "NETMAPPER_LOGIN_RATELIMIT=100/minute"
+            # Specs trigger several scans in a row; the defaults would answer 429.
+            echo "NETMAPPER_SCAN_COOLDOWN_SECONDS=0"
+            echo "NETMAPPER_SCAN_USER_HOURLY_LIMIT=1000"
+          } > .env
+          echo "Wrote .env (values omitted from log)."
+
+      - name: Start Docker Compose stack
+        run: docker compose -f docker-compose.dev.yml up -d --wait --wait-timeout 180
+        timeout-minutes: 5
+
+      - name: Wait for backend /ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8000/ready; then
+              echo "Backend ready."
+              break
+            fi
+            echo "Waiting for backend ($i/30)..."
+            sleep 3
+          done
+
+      - name: Seed admin user for E2E login
+        # Use the public bootstrap endpoint instead of poking
+        # the DB via docker exec. This keeps the E2E flow identical to
+        # what a fresh deployment sees when an operator browses to the
+        # login page for the first time.
+        #
+        # The endpoint returns 409 if a user already exists, so make the
+        # step idempotent on reruns by checking bootstrap-status first.
+        run: |
+          NEEDS=$(curl -sf http://localhost:8000/auth/bootstrap-status | python3 -c 'import json,sys;print(json.load(sys.stdin).get("needs_bootstrap"))')
+          if [ "$NEEDS" != "True" ]; then
+            echo "bootstrap-status reports needs_bootstrap=$NEEDS; skipping seed."
+            exit 0
+          fi
+          # The backend prints a one-time setup code at startup while no
+          # user exists; POST /auth/bootstrap requires it. Take the last one
+          # (a restart prints a new code). The code is not echoed here.
+          SETUP_CODE=$(docker compose -f docker-compose.dev.yml logs --no-log-prefix backend \
+            | grep -o 'NETMAPPER SETUP CODE: [A-Za-z0-9_-]*' | tail -n 1 | awk '{print $4}')
+          if [ -z "$SETUP_CODE" ]; then
+            echo "No setup code found in the backend log." >&2
+            exit 1
+          fi
+          curl -sf -X POST http://localhost:8000/auth/bootstrap \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"${PW_TEST_USER}\",\"password\":\"${PW_TEST_PASSWORD}\",\"setup_code\":\"${SETUP_CODE}\"}" \
+            | python3 -c 'import json,sys;j=json.load(sys.stdin);print("seeded admin ok; token starts", j.get("access_token","")[:12])'
+
+      - name: Run Playwright tests
+        working-directory: frontend
+        run: npx playwright test
+        env:
+          CI: 'true'
+
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1 (verified live 2026-06-04)
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7

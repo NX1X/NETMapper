@@ -1,0 +1,31 @@
+@media print {
+  .MuiAppBar-root,
+  .MuiDrawer-root,
+  .no-print,
+  [data-no-print="true"] {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  .MuiDataGrid-root {
+    border: none !important;
+  }
+  /* Keep DataGrid headers but drop sticky positioning */
+  .MuiDataGrid-columnHeaders {
+    position: static !important;
+  }
+  /* Page breaks: try not to split a card */
+  .MuiCard-root,
+  .MuiPaper-root {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  /* Hide tooltips and menus that might be open at print time */
+  .MuiTooltip-popper,
+  .MuiPopover-root,
+  .MuiBackdrop-root {
+    display: none !important;
+  }
+}

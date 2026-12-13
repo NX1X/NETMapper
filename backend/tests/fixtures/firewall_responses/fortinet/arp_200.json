@@ -1,0 +1,26 @@
+{
+  "http_method": "GET",
+  "results": [
+    {
+      "ip": "192.168.10.1",
+      "mac": "aa:bb:cc:dd:ee:11",
+      "interface": "port1",
+      "vlan": 10
+    },
+    {
+      "ip": "192.168.20.1",
+      "mac": "aa:bb:cc:dd:ee:22",
+      "interface": "port2",
+      "vlan": 20
+    },
+    {
+      "ip": "10.0.0.1",
+      "mac": "aa:bb:cc:dd:ee:33",
+      "interface": "internal",
+      "vlan": 0
+    }
+  ],
+  "vdom": "root",
+  "path": "/api/v2/monitor/network/arp",
+  "status": "success"
+}

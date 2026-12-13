@@ -1,0 +1,105 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests",
+    ":dependencyDashboard",
+    ":semanticCommits",
+    ":enablePreCommit"
+  ],
+  "timezone": "UTC",
+  "schedule": ["before 4am on monday"],
+  "rangeStrategy": "pin",
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2,
+  "labels": ["dependencies"],
+  "rebaseWhen": "conflicted",
+  "configMigration": true,
+  "minimumReleaseAge": "14 days",
+  "internalChecksFilter": "strict",
+  "prBodyColumns": ["Package", "Type", "Update", "Change", "Pending"],
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["security"],
+    "automerge": false,
+    "minimumReleaseAge": null,
+    "schedule": ["at any time"]
+  },
+  "lockFileMaintenance": {
+    "enabled": false
+  },
+  "packageRules": [
+    {
+      "description": "14-day cooldown on everything. The rules below make patch, minor and major stricter.",
+      "matchPackageNames": ["*"],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Python: the hashed locks are compiled with a fixed --uploaded-prior-to cutoff (backend/lock-cutoff.txt), and CI fails a lock built with any other cutoff, so a Renovate PR can never pass. Bump them by hand: move the cutoff, run scripts/lock-deps.sh --upgrade. Security fixes for them come from pip-audit in dependencies.yml, not from Renovate.",
+      "matchManagers": ["pip_requirements", "pip-compile", "pep621", "poetry", "pip_setup"],
+      "enabled": false
+    },
+    {
+      "description": "GitHub Actions: all digest bumps in one PR.",
+      "matchManagers": ["github-actions"],
+      "groupName": "github-actions",
+      "pinDigests": true,
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Container images: minor, patch and digest in one PR, across Dockerfiles, compose files, the devcontainer and the Helm values.",
+      "matchManagers": ["dockerfile", "docker-compose", "devcontainer", "helm-values"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "container images",
+      "addLabels": ["images"],
+      "pinDigests": true,
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Language runtime images: a Python or Node minor (for example 3.13 to 3.14) gets its own PR and waits for a tick on the dependency dashboard.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python", "node", "mcr.microsoft.com/devcontainers/python"],
+      "matchUpdateTypes": ["minor", "major"],
+      "groupName": null,
+      "dependencyDashboardApproval": true,
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "PostgreSQL is shared by compose, CI and the Helm docs: its own PR, approval first.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["minor", "major"],
+      "groupName": "postgres",
+      "dependencyDashboardApproval": true,
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "npm: minor and patch in one PR.",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": "npm non-major",
+      "addLabels": ["npm"],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Terraform: provider and module updates in one PR.",
+      "matchManagers": ["terraform"],
+      "groupName": "terraform",
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Non-security patch + minor: honour 21-day cooldown, no auto-merge",
+      "matchUpdateTypes": ["patch", "minor"],
+      "minimumReleaseAge": "21 days",
+      "automerge": false
+    },
+    {
+      "description": "Major version bumps: extra cooldown + mandatory manual review (30 days)",
+      "matchUpdateTypes": ["major"],
+      "minimumReleaseAge": "30 days",
+      "automerge": false,
+      "addLabels": ["major-update"]
+    }
+  ]
+}

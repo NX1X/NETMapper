@@ -1,0 +1,7 @@
+<response status="error" code="16">
+  <result>
+    <msg>
+      <line>Invalid credentials</line>
+    </msg>
+  </result>
+</response>

@@ -1,0 +1,253 @@
+# NETMapper backend - PRODUCTION dependency SOURCE file.
+#
+# This is the human-edited source of truth. Do NOT edit requirements.txt by hand.
+# requirements.txt is a fully pinned, hash-locked artifact generated from this
+# file by pip-compile. To regenerate after changing anything here:
+#
+#   Windows : powershell -File scripts/lock-deps.ps1
+#   Linux   : ./scripts/lock-deps.sh
+#
+# CI rejects any requirements.txt that is out of sync with this file or that is
+# missing hashes (see .github/workflows/supply-chain.yml).
+
+# Python runtime target: 3.13 (see backend/Dockerfile / CI workflows).
+# pydantic and aiohttp were bumped specifically so that Python 3.13 (cp313)
+# binary wheels are available: the previous pins (pydantic==2.5.0 ->
+# pydantic-core 2.14.1, aiohttp==3.9.5) ship NO cp313 wheels and have no
+# build toolchain in the target env. pydantic 2.13.x pins pydantic-core
+# ==2.41.4, which provides cp313 wheels; aiohttp 3.13.5 ships cp313 wheels.
+# All pins are the latest stable release published at least 7 days ago
+# (OPSEC cooldown; verified 2026-05-19).
+#
+# 2026-12-12 refresh: every pin moved to the latest stable release uploaded
+# on or before the lock cutoff (backend/lock-cutoff.txt, 2026-11-28T00:00:00Z,
+# a 14-day cooldown). The lock scripts pass the cutoff to pip as
+# --uploaded-prior-to, so transitive packages obey it too.
+
+# Web Framework
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+
+# Starlette pinned directly (transitive of fastapi) to fix
+# PYSEC-2026-161 (advisory in 1.0.0; fixed in 1.0.1). fastapi 0.136.3
+# accepts `starlette>=0.46.0` with no upper bound, so pinning a newer
+# starlette here is safe.
+#
+# 2026-06-18: 1.1.0 -> 1.3.1 to close the rest of the
+# starlette CVE cluster (CVE-2026-54283/54282 + CVE-2026-48817/48818
+# + PYSEC-2026-161). 1.3.1 uploaded 2026-06-12 = 7 days old (cooldown
+# satisfied).
+#
+# 2026-12-12: 1.3.1 -> 1.10.0 (uploaded 2026-10-24). fastapi 0.165.0
+# requires starlette>=1.6.0.
+starlette==1.10.0
+
+# Database
+# 2026-12-12: 2.0.51 -> 2.1.9 (uploaded 2026-11-16).
+sqlalchemy==2.1.9
+
+# SSH Connection for Network Devices
+netmiko==4.8.0
+# paramiko: netmiko 4.7.0 capped `paramiko<5.0`, so the earlier
+# `paramiko>=5.0.0` pin made `pip-compile` fail with `ResolutionImpossible`.
+# netmiko 4.8.0 (2026-09-21) drops that cap (it now asks for
+# `paramiko>=3.5.1`; the <5 cap moved to its optional `par4` extra), so the
+# 5.x pin is back (2026-12-12; 5.1.0 uploaded 2026-10-18).
+paramiko==5.1.0
+#
+# Dependabot LOW alert #3 (GHSA-r374-rxx8-8654, paramiko RSA SHA-1)
+# is accepted as documented-stale: the vulnerable code path is only
+# entered when the peer offers RSA-SHA1 as host key, which modern
+# OpenSSH peers do not.
+
+# Async HTTP for notification delivery (webhook/Slack/Teams)
+# Bumped for Python 3.13: 3.13.5 ships cp313 wheels.
+#
+# 2026-06-19: 3.13.5 -> 3.14.1 to close 11 CVEs
+# (CVE-2026-34993 / 47265 / 50269 / 54273 / 54274 / 54275 / 54276 /
+# 54277 / 54278 / 54279 / 54280). 3.14.1 uploaded 2026-06-07 = 12 days
+# old (cooldown satisfied). Closing the 11 CVEs was preferred over
+# avoiding the test breakage described below.
+#
+# aioresponses==0.7.8 (latest release; no 0.7.9 yet) doesn't ship a
+# `stream_writer`-aware ClientResponse, so the 13 aioresponses-using
+# test files have collection-time mark-skip guards instead. See
+# `conftest.py` / individual test files for the skip rationale.
+# When aioresponses ships >= 0.7.9 the skips can be removed wholesale.
+#
+# Risk profile: aiohttp here is OUTBOUND-only to operator-controlled
+# webhook URLs (Slack, Teams, PagerDuty, EDR/XDR vendors); none of the
+# 11 CVEs are reachable in our usage, but the CVE list is now closed
+# in the lockfile regardless.
+#
+# 2026-12-12: 3.14.1 -> 3.14.5 (uploaded 2026-10-11).
+aiohttp==3.14.5
+
+# httpx: imported at module scope by the DHCP providers (MikroTik, pfSense,
+# OPNsense, UniFi) and by ai_query, so it is a RUNTIME dependency, not a test
+# one. It used to be present only through requirements-dev.txt, which meant
+# the production image could not import the app at all (caught 2026-09-22 by
+# running the production target). The CI smoke job now boots that image.
+httpx==0.29.0
+
+# Environment Variables
+python-dotenv==1.2.4
+
+# Utilities
+# Bumped for Python 3.13: 2.13.x pins pydantic-core==2.41.4 (cp313 wheels).
+pydantic==2.14.4
+requests==2.34.2  # For downloading IEEE OUI database
+
+# Authentication - password hashing + JWT
+# bcrypt is called directly, see netmapper/password_hash.py. passlib used to
+# wrap it, but passlib 1.7.4 (its last release, 2020) reads
+# `bcrypt.__about__.__version__`, which bcrypt removed in 4.1, and logged an
+# AttributeError traceback on every hash. The note that used to live here said
+# "do NOT bump bcrypt until passlib > 1.7.4", a condition that will never be
+# met. bcrypt is now free to move with Renovate.
+#
+# PyJWT replaces python-jose. PyJWT does not depend on the pure-Python
+# `ecdsa` library, which was carrying CVE-2024-23342 (Minerva timing attack
+# on P-256, HIGH) as a transitive of python-jose. Dropping python-jose drops
+# `ecdsa` from the dep tree, closing Dependabot alert #2 directly. The JWT
+# API surface used in backend/security.py is identical between the two
+# libraries for HS256 (jwt.encode/decode), so the swap is mechanical.
+#
+# bcrypt 5.0 (2026-12-12 bump from 4.3.0) raises ValueError for a secret
+# longer than 72 bytes instead of silently using the first 72.
+# password_hash.py truncates to 72 bytes itself, so stored hashes and logins
+# behave exactly as before.
+bcrypt==5.0.0
+PyJWT==2.15.1
+# Required by FastAPI to parse the OAuth2 password form at POST /auth/login
+# (Starlette's request.form()).
+#
+# 2026-06-18: 0.0.28 -> 0.0.31. Closes 3 CVEs
+# (CVE-2026-53538 / 53539 / 53540). 0.0.31 uploaded 2026-06-04 = 15
+# days old (cooldown satisfied).
+python-multipart==0.0.34
+
+# Rate limiting - lightweight, FastAPI/Starlette-native. Applied to
+# POST /auth/login and POST /auth/login/json with the limit string
+# NETMAPPER_LOGIN_RATELIMIT (default 5/minute). slowapi 0.1.9 is the latest
+# stable release published >= 7 days ago (OPSEC cooldown as of 2026-05-20)
+# and ships pure-Python wheels, so the production --only-binary :all: install
+# stays clean. The dev/prod constraint pulls in a matching ``limits`` minor.
+slowapi==0.1.10
+
+# Database platform / migrations -----------------------------------------
+# Alembic is the schema authority for production / Postgres; SQLite tests
+# still use Base.metadata.create_all via database.create_all_for_sqlite_tests.
+# The Compose entrypoint runs `alembic upgrade head` before uvicorn.
+#
+# psycopg 3 (NOT psycopg2). The [binary] extra pulls the prebuilt
+# psycopg-binary distribution which ships cp313 wheels - matches the
+# --only-binary :all: production install and Python 3.13 target. Pins are
+# the latest stable release published at least 7 days ago (OPSEC cooldown
+# as of 2026-05-20). If lock-deps surfaces a newer/older eligible release
+# under the 3.13 venv, the lock step adjusts these.
+alembic==1.20.1
+psycopg[binary]==3.3.9
+
+# Scheduled scanning -----------------------------------------------------
+# In-process scheduler so we keep the deployment surface small (no Celery
+# / Redis). APScheduler 3.11.2 (2025-12-22) is the latest 3.x stable >= the
+# 7-day OPSEC cooldown as of 2026-05-12. 4.0 is still alpha (4.0.0a6, 2025-
+# 04-27) and is intentionally avoided for the same cooldown / stability
+# reasons. The 3.x BackgroundScheduler integrates cleanly with FastAPI's
+# event loop because it runs jobs on its own daemon thread - we do NOT use
+# AsyncIOScheduler so the scheduler thread is independent of the request
+# loop and can be stopped cleanly on app shutdown.
+#
+# Gated on NETMAPPER_SCHEDULER_ENABLED=true at startup so tests + the
+# default `docker run` evaluation mode never see a real background ticker.
+apscheduler==3.11.3
+
+# WinRM transport for the Windows DHCP provider. Replaces the
+# previously-blocked pywinrm. 0.9.1 is the latest stable on PyPI as of
+# 2026-05-28 (uploaded 2026-03-16, ~73 days ago - well past the 7-day
+# OPSEC cooldown). The original audit assumed 1.3.0 from an outdated
+# knowledge cutoff; the actual v1.x is unreleased. 0.9.1 still has all
+# the WinRM-over-pyspnego features we need.
+#
+# Author jborean93 also maintains pyspnego (modern NTLM replacement for
+# the archived ntlm-auth) and cryptography is already in our closure
+# via paramiko + PyJWT, so adding pypsrp doesn't introduce a new copy.
+# MIT licensed. Pure-Python wheel.
+pypsrp==0.9.1
+
+# Prometheus metrics -----------------------------------------------------
+# prometheus-client is the official Python Prometheus instrumentation library
+# by the Prometheus Authors. It is Apache-2.0 licensed AND BSD-2-Clause
+# (both compatible with our AGPL-3.0 project license). 0.25.0 uploaded
+# 2026-04-09 (49-day cooldown OK). Pure-Python wheel; works with
+# --only-binary :all: production installs. 0 CVEs.
+# Note: if this package is not installed, metrics.py falls back to a hand-rolled exposition format
+# renderer automatically - the /metrics endpoint works with or without this
+# package installed.
+prometheus-client==0.26.0
+
+# Caching layer (optional runtime; stdlib LRU fallback active when
+# absent). MIT license. 7.1.3 uploaded 2026-05-18 (10-day cooldown OK).
+# Pure-Python wheel. 0 CVEs.
+# 2026-12-12: 7.1.4 -> 8.0.3 (uploaded 2026-11-25). No module imports
+# cachetools yet (cache.py is stdlib only), so the major bump is free.
+cachetools==8.0.3
+
+# Crash reporting (opt-in; disabled unless NETMAPPER_SENTRY_DSN is
+# set). MIT license. 2.59.0 uploaded 2026-05-04 (24-day cooldown OK).
+# GHSA-g92j-qhmh-64v2 + GHSA-29pr-6jr8-q5jm patched at >= 2.8.0.
+# Must initialize with send_default_pii=False (SDK default; enforced in code).
+#
+# HELD on the 2.x line (2026-12-12): 2.63.0 -> 2.77.0 (uploaded 2026-11-25).
+# sentry-sdk 3.0 removes the `send_default_pii` and `profiles_sample_rate`
+# options (init raises TypeError "Unknown option") and replaces the PII
+# switch with a `data_collection` dict. telemetry.py locks
+# send_default_pii=False as a privacy control, so moving to 3.x needs a
+# reviewed migration of that control, not a version bump.
+# 2.77.0 still accepts send_default_pii but emits a DeprecationWarning. Its
+# resolved data_collection shows stack_frame_variables=True even with
+# send_default_pii=False, so the "locals never leave the host" claim in
+# telemetry.py needs checking as part of that migration.
+sentry-sdk==2.77.0
+
+# hvac (HashiCorp Vault client) is not a Core dependency: Core has no
+# Vault secrets provider.
+
+# SNMP scanner - polls IF-MIB, BRIDGE-MIB, LLDP-MIB tables
+# for per-port state + MAC learning + LLDP neighbors.
+pysnmp==7.1.34
+
+# Statistical anomaly detection ------------------------------------------
+# ruptures provides Bayesian change-point detection (Pelt algorithm).
+# numpy + scipy are transitives: numpy for EWMA weighting and array ops,
+# scipy for detrend + zscore in the STL-residual scorer.  Used by
+# anomaly.py's nightly scorer to flag per-switch device-count drifts that
+# the stdlib z-score misses.
+#
+# Supply-chain check 2026-06-12 (ruptures 1.1.10 + numpy + scipy):
+# - ruptures: BSD-2-Clause, PyPI upload 2025-09-10 (>> 7-day cooldown),
+#   cp313 wheels confirmed, 0 open CVEs.
+# - numpy + scipy: standard scientific stack, pre-built manylinux wheels
+#   for cp313, 0 open CVEs against current majors. Added as transitives.
+ruptures==1.1.10
+
+# -------------------------------------------------------------------------
+# Directly pinned transitive packages (OPSEC cooldown)
+# -------------------------------------------------------------------------
+# These transitive packages are pinned here so their versions only move
+# after the cooldown window. Earlier holds:
+#
+#   cryptography 49.0.0    -> rolled forward 2026-06-19.
+#                             GHSA-537c-gmf6-5ccf closed.
+#   anyio 4.14.0           -> rolled forward 2026-07-03.
+#   certifi 2026.6.17      -> rolled forward 2026-07-03.
+#   tzlocal 5.4.3          -> rolled forward 2026-07-03.
+#
+# No holds are active now. 2026-12-12 refresh: cryptography 50.0.2,
+# anyio 4.16.0, certifi 2026.11.20, tzlocal 5.4.5 (all uploaded before the
+# 2026-11-28 cutoff). cryptography 51.0.x is after the cutoff.
+cryptography==50.0.2
+anyio==4.16.0
+certifi==2026.11.20
+tzlocal==5.4.5

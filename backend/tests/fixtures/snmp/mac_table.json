@@ -1,0 +1,22 @@
+[
+  {
+    "mac_address": "aa:bb:cc:dd:ee:01",
+    "port": "GigabitEthernet0/1",
+    "vlan": "1"
+  },
+  {
+    "mac_address": "aa:bb:cc:dd:ee:02",
+    "port": "GigabitEthernet0/2",
+    "vlan": "1"
+  },
+  {
+    "mac_address": "aa:bb:cc:dd:ee:03",
+    "port": "GigabitEthernet0/2",
+    "vlan": "10"
+  },
+  {
+    "mac_address": "aa:bb:cc:dd:ee:04",
+    "port": "TenGigabitEthernet0/1",
+    "vlan": "100"
+  }
+]

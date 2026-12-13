@@ -1,0 +1,42 @@
+// Public contact surfaces for NETMapper Core.
+//
+// Core is open source, so no maintainer email is hardcoded anywhere in the UI.
+// The only email that may ever be shown is the operator-configured
+// support_email from the organization profile; when that is unset, contact
+// goes through the website form or the GitHub issue tracker.
+
+export const WEBSITE_URL = 'https://netmapper.nx1xlab.dev';
+export const CONTACT_URL = 'https://nx1xlab.dev/contact';
+export const ISSUES_URL = 'https://github.com/NX1X/NETMapper/issues';
+export const NEW_ISSUE_URL = `${ISSUES_URL}/new`;
+
+export const CONTACT_LABEL = 'Contact NX1X LAB';
+
+/**
+ * Build a `mailto:` link to the operator's support address, optionally with a
+ * prefilled subject and body. Falls back to the public contact form when no
+ * operator email is configured.
+ */
+export function supportHref(
+  orgSupportEmail?: string | null,
+  subject?: string,
+  body?: string
+): string {
+  if (!orgSupportEmail) return CONTACT_URL;
+  const params: string[] = [];
+  if (subject) params.push(`subject=${encodeURIComponent(subject)}`);
+  if (body) params.push(`body=${encodeURIComponent(body)}`);
+  return params.length > 0
+    ? `mailto:${orgSupportEmail}?${params.join('&')}`
+    : `mailto:${orgSupportEmail}`;
+}
+
+/** Link text matching supportHref(): the operator email, or a generic label. */
+export function supportLabel(orgSupportEmail?: string | null): string {
+  return orgSupportEmail || CONTACT_LABEL;
+}
+
+/** True when supportHref() would return an external URL rather than mailto:. */
+export function isExternalSupportHref(orgSupportEmail?: string | null): boolean {
+  return !orgSupportEmail;
+}

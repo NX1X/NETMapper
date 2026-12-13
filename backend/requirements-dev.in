@@ -1,0 +1,87 @@
+# NETMapper backend - DEVELOPMENT/TEST dependency SOURCE file.
+#
+# Human-edited source of truth. Do NOT edit requirements-dev.txt by hand;
+# it is generated (pinned + hash-locked) by pip-compile. Regenerate with:
+#
+#   Windows : powershell -File scripts/lock-deps.ps1
+#   Linux   : ./scripts/lock-deps.sh
+#
+# The "-c requirements.txt" constraint guarantees dev and prod resolve to the
+# SAME versions for any shared/transitive package (no split-brain installs).
+
+-c requirements.txt
+
+# Pins are the latest stable release published at least 7 days ago (OPSEC
+# cooldown) that resolve TOGETHER under Python 3.13 / cp313 (verified
+# 2026-05-19). NOTE on pytest: held at 8.4.2 / pytest-asyncio 1.1.0 in the
+# 2026-05-19 batch because pytest-asyncio 1.1.0 required pytest<9. That
+# constraint has since been lifted: pytest-asyncio 1.3.0 (2025-11-10)
+# advertises `pytest<10,>=8.2`, so pytest 9 is now resolvable. Bumped to
+# pytest 9.0.3 / pytest-asyncio 1.3.0 to close Dependabot alert #1
+# (CVE-2025-71176 / GHSA-6w46-j5rx-g56g, MEDIUM: pytest tmpdir handling
+# vulnerable to local DoS / privilege escalation on UNIX; patched in
+# pytest 9.0.3, released 2026-04-07 - well past the 7-day OPSEC cooldown).
+# pytest-cov 7.1.0 requires `pytest>=7` and is compatible.
+
+# Testing Framework
+# 2026-12-12 refresh: every pin below is the latest stable release uploaded
+# on or before the lock cutoff (backend/lock-cutoff.txt, 14-day cooldown).
+pytest==9.2.0
+pytest-cov==7.1.0
+pytest-mock==3.17.0
+pytest-asyncio==1.5.0
+
+# HTTP Testing for FastAPI
+httpx==0.29.0
+
+# Async HTTP mocking for notification tests.
+# aiohttp 3.14 requires a `stream_writer` kwarg on ClientResponse
+# that aioresponses does not pass, so the aioresponses-based tests
+# self-skip via tests/_aiohttp_skip.py (capability-probed).
+# 0.7.9 (2026-06-23) does NOT contain the fix (checked 2026-07-07;
+# re-checked 2026-12-12 against aiohttp 3.14.5: aioresponses/core.py still
+# never passes stream_writer). 0.7.9 is still the newest release, so the
+# pin moved 0.7.8 -> 0.7.9 on 2026-12-12 and the skip stays. The fix is
+# upstream PR pnuckowski/aioresponses#288 (unmerged) + #292 for
+# pause_reading. The skip auto-clears when the runtime probe in
+# _aiohttp_skip.py passes, whatever version carries the fix.
+aioresponses==0.7.9
+
+# Code Quality
+black==26.10.1
+flake8==7.5.0
+mypy==2.4.1
+ruff==0.17.6
+
+# Security tooling - kept in the locked set so CI no longer installs these
+# unpinned/unhashed at runtime (that ad-hoc install was itself a gap).
+bandit[toml]==1.9.4
+pip-audit==2.10.1
+
+# Test Fixtures
+faker==40.63.0
+
+# Property-based testing (test/test_property_*.py). Already a transitive
+# of the dev install for weeks at 6.144.1; pinning here so CI installs it
+# explicitly. MIT license. 0 open CVEs. The 4 test_property_*.py files
+# import `from hypothesis import given, settings`.
+hypothesis==6.170.22
+
+# Lock-file tooling (kept in the locked set so the exact pip-tools version
+# used to generate the lock is itself reproducible). Must match the pin in
+# scripts/lock-deps.{sh,ps1} and the workflows. 7.7.0 needs pip>=26.2.2;
+# the lock scripts use pip 26.3.
+pip-tools==7.7.0
+
+# Transitive of rich (via bandit + pip-audit). 1.2.1 closes
+# GHSA-6v7p-g79w-8964 (HIGH; markdown-it-py pipeline was pulling 1.1.2).
+# Pinned here so pip-tools resolves the fixed version and Dependabot
+# closes alert #9.
+msgpack==1.2.4
+
+# Mutation testing baseline. MIT license. 3.5.0 uploaded 2026-02-22
+# (111-day OPSEC cooldown OK). No open CVEs, pure-Python
+# wheel, maintained project; 3.6.0 was only 7 days old as of 2026-06-13 so
+# pinned to prior stable release per OPSEC cooldown rule).
+# 2026-12-12: 3.6.0 -> 3.8.1 (uploaded 2026-10-28; 3.10.0 is after the cutoff).
+mutmut==3.8.1

@@ -1,0 +1,31 @@
+# Default owner for everything
+* @NX1X
+
+# Security-sensitive areas
+/.github/                @NX1X
+/.github/workflows/      @NX1X
+/.github/renovate.json   @NX1X
+/.github/rulesets/       @NX1X
+/SECURITY.md             @NX1X
+/LICENSE                 @NX1X
+/CLA.md                  @NX1X
+/NOTICE                  @NX1X
+/backend/netmapper/extensions.py  @NX1X
+/frontend/src/extensions/         @NX1X
+/backend/netmapper/scanners/       @NX1X
+
+# Infrastructure / deployment
+/Dockerfile              @NX1X
+/**/Dockerfile           @NX1X
+/docker-compose*.yml     @NX1X
+
+# Schema / migration
+/alembic.ini             @NX1X
+/backend/netmapper/alembic/        @NX1X
+
+# Community / governance files
+/CHANGELOG.md            @NX1X
+/ROADMAP.md              @NX1X
+/.gitignore              @NX1X
+/CODE_OF_CONDUCT.md      @NX1X
+/CONTRIBUTING.md         @NX1X

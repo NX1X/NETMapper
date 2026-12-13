@@ -1,0 +1,16 @@
+[
+  {
+    "local_port_num": 1,
+    "remote_index": 1,
+    "chassis_id": "00:1a:6d:01:02:03",
+    "port_id": "GigabitEthernet1/0/1",
+    "system_name": "core-switch-01"
+  },
+  {
+    "local_port_num": 4,
+    "remote_index": 1,
+    "chassis_id": "00:23:5d:aa:bb:cc",
+    "port_id": "TenGigabitEthernet1/0/1",
+    "system_name": "server-rack-switch"
+  }
+]

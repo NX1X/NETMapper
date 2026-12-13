@@ -1,0 +1,34 @@
+NETMapper
+Copyright (c) 2026 NX1X LAB and the NETMapper contributors
+
+NETMapper Core is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License, version 3 only
+(AGPL-3.0-only), as published by the Free Software Foundation. See the
+LICENSE file at the repository root.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE.
+
+NETMapper scans networks. Use it only on networks you own or are explicitly
+authorized to assess.
+
+NETMapper Pro is a separate commercial edition from NX1X LAB and is not part
+of this repository.
+
+This software bundles or depends on third-party open-source components, each
+distributed under its own license. Nothing in the NETMapper LICENSE restricts
+your rights under those upstream licenses. Notable runtime dependencies:
+
+  - FastAPI, Starlette, Uvicorn (MIT / BSD)
+  - SQLAlchemy, Alembic (MIT)
+  - Netmiko (MIT), Paramiko (LGPL-2.1)
+  - psycopg (LGPL-3.0)
+  - Pydantic (MIT)
+  - aiohttp, requests, cryptography (Apache-2.0 / BSD)
+  - certifi (MPL-2.0)
+  - React, Vite, Material UI, Recharts, React Flow (MIT)
+
+Refer to each dependency's distribution for its full license terms. A complete
+audited inventory (with pinned versions) lives in
+docs/security/DEPENDENCY-POLICY.md.

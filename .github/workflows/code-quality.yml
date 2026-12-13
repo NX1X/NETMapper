@@ -1,0 +1,94 @@
+name: Code Quality
+# Runs lint and complexity checks on Python backend.
+# Coverage (pytest --cov with >= 70% gate) lives in ci.yml, not here.
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Lint Python Code
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+
+      - name: Install linters (hash-pinned)
+        run: pip install --require-hashes -r .github/workflows/requirements/ci-tools.txt
+
+      - name: Run Black
+        run: |
+          cd backend
+          black --check --diff .
+
+      - name: Run Ruff
+        run: |
+          cd backend
+          ruff check .
+
+      - name: Run MyPy
+        continue-on-error: true
+        run: |
+          cd backend
+          mypy . --ignore-missing-imports
+
+  complexity:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Code Complexity Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+
+      - name: Install tools (hash-pinned)
+        run: pip install --require-hashes -r .github/workflows/requirements/ci-tools.txt
+
+      - name: Check complexity
+        run: |
+          cd backend
+          radon cc . -a -nb
+
+      - name: Check maintainability
+        run: |
+          cd backend
+          radon mi . -nb

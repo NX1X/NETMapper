@@ -1,0 +1,42 @@
+NETMapper backend {{ .Chart.AppVersion }} is installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+{{- if .Values.migrations.job.enabled }}
+
+The database migrations ran in the hook Job {{ include "netmapper.fullname" . }}-migrate (owner role).
+{{- else }}
+
+The backend container runs the database migrations at start.
+{{- end }}
+{{- if not .Values.ingress.enabled }}
+
+No Ingress is enabled. Reach the API inside the cluster, or for a quick check:
+  kubectl -n {{ .Release.Namespace }} port-forward deploy/{{ include "netmapper.fullname" . }} 8000:8000
+{{- else if not .Values.ingress.tls }}
+
+##########################################################################
+WARNING: the Ingress has NO TLS.
+Passwords and session cookies cross the network in clear text, and the
+backend sets Secure cookies, so browsers may refuse to log in over plain
+HTTP. Set ingress.tls (for example with cert-manager) before real use.
+##########################################################################
+{{- end }}
+{{- if eq .Values.forwardedAllowIps "127.0.0.1" }}
+
+NOTE: forwardedAllowIps is 127.0.0.1, so the audit log and the login rate
+limit see the ingress controller IP, not the client IP. Set it to the pod
+CIDR of your ingress controller.
+{{- end }}
+{{- if not (include "netmapper.baseUrl" .) }}
+
+NOTE: no public URL is set (baseUrl, or an Ingress with TLS), so
+password-reset email is disabled.
+{{- end }}
+{{- if not .Values.secrets.metricsTokenKey }}
+
+WARNING: secrets.metricsTokenKey is empty, so GET /metrics needs no token.
+Every pod that can reach the backend Service can read it.
+{{- end }}
+
+Create the first admin user:
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "netmapper.fullname" . }} | grep "SETUP CODE"
+Enter that code on the first-setup page. Or create the admin directly:
+  kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ include "netmapper.fullname" . }} -- python -m netmapper.create_admin

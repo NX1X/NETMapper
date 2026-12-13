@@ -1,0 +1,44 @@
+-- netmapper-grants.psql - give the runtime role its table rights.
+--
+-- Run as the OWNER role, connected to the NETMapper database, after
+-- netmapper-roles.psql. Idempotent. Run it again after a restore, or any time
+-- the runtime role seems to miss a right.
+--
+--   psql -v ON_ERROR_STOP=1 -d netmapper -U netmapper_owner \
+--     -v owner=netmapper_owner -v app=netmapper_app \
+--     -f netmapper-grants.psql
+--
+-- The runtime role gets SELECT, INSERT, UPDATE and DELETE on tables and
+-- USAGE and SELECT on sequences. Nothing else: no CREATE, ALTER, DROP,
+-- TRUNCATE, REFERENCES or TRIGGER. Two exceptions, below:
+--   audit_log       SELECT, INSERT and DELETE only. No UPDATE, so the app
+--                   cannot rewrite a past audit row. DELETE stays because
+--                   the retention job (netmapper/audit_retention.py) prunes
+--                   old rows as the runtime role.
+--   alembic_version SELECT only. Only the owner role runs migrations.
+-- Migration 0053 applies the same two exceptions, for a database where
+-- this file ran before the tables existed (the Compose first start).
+
+\set ON_ERROR_STOP 1
+
+GRANT USAGE ON SCHEMA public TO :"app";
+
+-- Tables and sequences that exist now.
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app";
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app";
+
+-- Tables and sequences that later migrations create. The migrations run as
+-- the owner role, so default privileges FOR ROLE owner cover them.
+ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app";
+ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO :"app";
+
+-- The two exceptions. Each statement runs only when its table exists, so the
+-- file still works on an empty database.
+SELECT format('REVOKE UPDATE, TRUNCATE ON public.audit_log FROM %I', :'app')
+ WHERE to_regclass('public.audit_log') IS NOT NULL
+\gexec
+SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.alembic_version FROM %I', :'app')
+ WHERE to_regclass('public.alembic_version') IS NOT NULL
+\gexec

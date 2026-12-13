@@ -1,0 +1,33 @@
+<response status="success">
+  <result>
+    <entries max="1500" total="3">
+      <entry>
+        <status>c</status>
+        <ip>192.168.1.1</ip>
+        <hw>bb:cc:dd:ee:ff:01</hw>
+        <mac>bb:cc:dd:ee:ff:01</mac>
+        <ttl>1500</ttl>
+        <interface>ethernet1/1</interface>
+        <port>ethernet1/1</port>
+      </entry>
+      <entry>
+        <status>c</status>
+        <ip>192.168.1.2</ip>
+        <hw>bb:cc:dd:ee:ff:02</hw>
+        <mac>bb:cc:dd:ee:ff:02</mac>
+        <ttl>1400</ttl>
+        <interface>ae1</interface>
+        <port>ae1</port>
+      </entry>
+      <entry>
+        <status>c</status>
+        <ip>10.0.0.1</ip>
+        <hw>bb:cc:dd:ee:ff:03</hw>
+        <mac>bb:cc:dd:ee:ff:03</mac>
+        <ttl>300</ttl>
+        <interface>loopback.1</interface>
+        <port>loopback.1</port>
+      </entry>
+    </entries>
+  </result>
+</response>

@@ -1,0 +1,401 @@
+# Release: build the two images once, publish them to Docker Hub and GHCR,
+# sign them, attach SBOMs, then create the GitHub Release with the digests
+# operators need for docker-compose.yml and the Helm chart.
+#
+# Trigger: push a tag `vX.Y.Z` (or `vX.Y.Z-beta.N` for a pre-release).
+#
+#   git tag -a v0.1.0 -m "NETMapper 0.1.0" && git push origin v0.1.0
+#
+# Published images (linux/amd64; arm64 is on the backlog: every locked
+# dependency needs a prebuilt arm64 wheel because installs are --only-binary):
+#   docker.io/nx1x/netmapper-backend:X.Y.Z     ghcr.io/nx1x/netmapper-backend:X.Y.Z
+#   docker.io/nx1x/netmapper-frontend:X.Y.Z    ghcr.io/nx1x/netmapper-frontend:X.Y.Z
+#   plus X.Y and latest on a full release (never on a pre-release).
+#
+# Required secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (a Docker Hub access
+# token with read/write on the nx1x namespace). Store them as secrets of the
+# GitHub environment `release`, never as repository secrets. Protect that
+# environment with a required reviewer and allow only `v*` tags to deploy
+# to it, so a workflow on any other branch or tag never sees the token.
+# GHCR uses the built-in GITHUB_TOKEN. Signing is cosign keyless through
+# GitHub OIDC.
+#
+# Every action is pinned to a commit SHA (OPSEC rule), tag shown in the comment.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version-check:
+    # Runs before anything is built or pushed: the tag must match the
+    # version in the code (pyproject, package.json, Chart appVersion, main.py).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Tag matches code version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Check the version
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          bash scripts/check-version.sh "${TAG#v}"
+
+  images:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Build and publish ${{ matrix.image }}
+    needs: version-check
+    # The Docker Hub token lives only in this environment (see the header).
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: true
+      matrix:
+        image: [backend, frontend]
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Version from tag
+        id: version
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          VERSION="${TAG#v}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          # A hyphen marks a pre-release (v1.2.0-beta.1): no latest / X.Y tags.
+          if [[ "$VERSION" == *-* ]]; then
+            echo "full_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "full_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@80c7e94dd9b9319bd5eb7a0e0fe9291e23a2a2e9 # v6.1.0
+        with:
+          images: |
+            docker.io/nx1x/netmapper-${{ matrix.image }}
+            ghcr.io/nx1x/netmapper-${{ matrix.image }}
+          tags: |
+            type=raw,value=${{ steps.version.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ steps.version.outputs.version }},enable=${{ steps.version.outputs.full_release }}
+            type=raw,value=latest,enable=${{ steps.version.outputs.full_release }}
+          labels: |
+            org.opencontainers.image.title=NETMapper ${{ matrix.image }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+            org.opencontainers.image.url=https://netmapper.nx1xlab.dev
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        with:
+          context: ./${{ matrix.image }}
+          file: ./${{ matrix.image }}/Dockerfile
+          target: ${{ matrix.image == 'backend' && 'production' || '' }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Only the frontend Dockerfile declares APP_VERSION (the UI footer);
+          # the backend gets an empty list.
+          build-args: ${{ matrix.image == 'frontend' && format('APP_VERSION={0}', steps.version.outputs.version) || '' }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Sign both registry copies (keyless, by digest)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "docker.io/nx1x/netmapper-${{ matrix.image }}@${DIGEST}"
+          cosign sign --yes "ghcr.io/nx1x/netmapper-${{ matrix.image }}@${DIGEST}"
+
+      - name: SBOM (SPDX)
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        with:
+          image: ghcr.io/nx1x/netmapper-${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          artifact-name: sbom-${{ matrix.image }}-${{ steps.version.outputs.version }}.spdx.json
+          output-file: sbom-${{ matrix.image }}.spdx.json
+
+      # Matrix jobs share one outputs map and the last writer wins, so the
+      # digest travels as an artifact instead.
+      - name: Record digest
+        run: echo "${{ steps.build.outputs.digest }}" > digest-${{ matrix.image }}.txt
+
+      - name: Keep the digest and SBOM for the release
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1 (SHA from the GitHub API, 2026-09-22)
+        with:
+          name: release-${{ matrix.image }}
+          path: |
+            digest-${{ matrix.image }}.txt
+            sbom-${{ matrix.image }}.spdx.json
+          if-no-files-found: error
+
+  release:
+    if: github.repository == 'NX1X/NETMapper'
+    name: GitHub Release
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write   # cosign keyless signing of the release files
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download digests and SBOMs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1 (SHA from the GitHub API, 2026-09-22)
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: artifacts
+
+      - name: Release notes
+        run: |
+          VERSION="${GITHUB_REF#refs/tags/v}"
+          BACKEND_DIGEST="$(cat artifacts/digest-backend.txt)"
+          FRONTEND_DIGEST="$(cat artifacts/digest-frontend.txt)"
+          case "$BACKEND_DIGEST$FRONTEND_DIGEST" in *sha256:*sha256:*) ;; *) echo "missing digest" >&2; exit 1;; esac
+          # release.env is what deploy/install.sh reads instead of parsing these
+          # notes: a machine-readable asset with the version and both digests.
+          cat > release.env <<EOF
+          NETMAPPER_VERSION=${VERSION}
+          NETMAPPER_BACKEND_DIGEST=${BACKEND_DIGEST}
+          NETMAPPER_FRONTEND_DIGEST=${FRONTEND_DIGEST}
+          EOF
+          # SHA256SUMS covers every file the installer downloads, so a tampered
+          # or truncated response is caught before anything starts. The names
+          # must match what install.sh verifies.
+          # docker-compose.yml is a standalone release asset: it carries the
+          # database init scripts inline. Refuse to publish a stale copy.
+          bash scripts/check-compose-init.sh
+          cp deploy/install.sh install.sh
+          # The env template is also a release asset, as env.example (no
+          # leading dot), for users who download only the compose file.
+          cp .env.example env.example
+          sha256sum docker-compose.yml docker-compose.https.yml .env.example env.example release.env install.sh > SHA256SUMS
+          # install.sh downloads .env.example and verifies it under the name
+          # ".env", so SHA256SUMS needs that name too.
+          sha256sum .env.example | sed 's|  \.env\.example$|  .env|' >> SHA256SUMS
+          # The backup, restore, upgrade and rollback scripts. They are release
+          # assets under their base names, so SHA256SUMS lists them that way too.
+          # install.sh downloads them into scripts/ next to the compose file.
+          OPS_SCRIPTS="netmapper-lib.sh backup.sh restore.sh upgrade.sh rollback.sh"
+          # shellcheck disable=SC2086 # word splitting of the list is intended
+          (cd scripts && sha256sum $OPS_SCRIPTS) >> SHA256SUMS
+          # The database role scripts, the source of the inline copies in
+          # docker-compose.yml. Release assets under their base names, for
+          # installs without Compose (bare metal, Helm, a managed database).
+          # Neither install.sh nor the quickstart zip needs them.
+          INIT_FILES="10-netmapper-roles.sh netmapper-roles.psql netmapper-roles-env.psql netmapper-grants.psql"
+          # shellcheck disable=SC2086 # word splitting of the list is intended
+          (cd deploy/postgres-init && sha256sum $INIT_FILES) >> SHA256SUMS
+          sha256sum install.sh > install.sh.sha256
+          cat SHA256SUMS
+          # Quickstart bundle for people who do not want the source tree: the
+          # compose files, a .env pre-filled with this release, the installer
+          # and the operations scripts.
+          mkdir -p quickstart/netmapper/scripts
+          cp docker-compose.yml docker-compose.https.yml deploy/install.sh quickstart/netmapper/
+          for f in $OPS_SCRIPTS; do
+            cp "scripts/$f" quickstart/netmapper/scripts/
+            chmod 755 "quickstart/netmapper/scripts/$f"
+          done
+          sed -e "s|^NETMAPPER_VERSION=.*|NETMAPPER_VERSION=${VERSION}|" \
+              -e "s|^NETMAPPER_BACKEND_DIGEST=.*|NETMAPPER_BACKEND_DIGEST=${BACKEND_DIGEST}|" \
+              -e "s|^NETMAPPER_FRONTEND_DIGEST=.*|NETMAPPER_FRONTEND_DIGEST=${FRONTEND_DIGEST}|" \
+              .env.example > quickstart/netmapper/.env.example
+          cp deploy/QUICKSTART.md quickstart/netmapper/README.md
+          (cd quickstart && zip -qr "../netmapper-quickstart-${VERSION}.zip" netmapper)
+          {
+            echo "## Install"
+            echo
+            echo "One command on a host with Docker (downloads the compose files, fills in"
+            echo "this release and fresh secrets, starts the stack, creates the admin):"
+            echo
+            echo '```bash'
+            echo "curl -fsSL https://netmapper.nx1xlab.dev/install.sh | bash"
+            echo '```'
+            echo
+            echo "Or download \`netmapper-quickstart-${VERSION}.zip\` below: unzip, fill the five"
+            echo "secrets in \`.env\` (\`POSTGRES_PASSWORD\`, \`POSTGRES_OWNER_PASSWORD\`,"
+            echo "\`POSTGRES_APP_PASSWORD\`, \`NETMAPPER_JWT_SECRET\`, \`NETMAPPER_ENCRYPTION_KEY\`),"
+            echo "\`docker compose up -d\`."
+            echo
+            echo "Or download only \`docker-compose.yml\` below. It works on its own. Write"
+            echo "\`.env\` next to it with the keys in \`env.example\`"
+            echo "(https://github.com/NX1X/NETMapper/blob/main/docs/install/docker-compose.md#minimal-env)."
+            echo
+            echo "Upgrading an existing install: in the directory with \`docker-compose.yml\`,"
+            echo "run the upgrade script with the three values of this release:"
+            echo
+            echo '```bash'
+            echo "scripts/upgrade.sh ${VERSION} ${BACKEND_DIGEST} ${FRONTEND_DIGEST}"
+            echo '```'
+            echo
+            echo "The installer and the quickstart zip put \`scripts/\` there. If your install has"
+            echo "no \`scripts/\` folder, download \`netmapper-lib.sh\`, \`backup.sh\`, \`restore.sh\`,"
+            echo "\`upgrade.sh\` and \`rollback.sh\` from this release into \`scripts/\`. Check them"
+            echo "against \`SHA256SUMS\`, then run \`chmod +x scripts/*.sh\`."
+            echo
+            echo "The installer verifies every file it downloads against \`SHA256SUMS\` below."
+            echo "Rather not pipe a script into bash? Check it yourself first:"
+            echo
+            echo '```bash'
+            echo "BASE=https://github.com/NX1X/NETMapper/releases/download/v${VERSION}"
+            echo "curl -fsSLO \$BASE/install.sh"
+            echo "curl -fsSL  \$BASE/install.sh.sha256 | sha256sum -c -"
+            echo "cosign verify-blob install.sh \\"
+            echo "  --bundle <(curl -fsSL \$BASE/install.sh.cosign.bundle) \\"
+            echo "  --certificate-identity-regexp '^https://github.com/NX1X/NETMapper/' \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo "bash install.sh"
+            echo '```'
+            echo
+            echo "## Images"
+            echo
+            echo "Pinned by version and digest. Put these three lines in \`.env\` and run"
+            echo '`docker compose up -d`'
+            echo "(add \`-f docker-compose.https.yml\` for TLS):"
+            echo
+            echo '```'
+            echo "NETMAPPER_VERSION=${VERSION}"
+            echo "NETMAPPER_BACKEND_DIGEST=${BACKEND_DIGEST}"
+            echo "NETMAPPER_FRONTEND_DIGEST=${FRONTEND_DIGEST}"
+            echo '```'
+            echo
+            echo "| Image | Docker Hub | GHCR |"
+            echo "|---|---|---|"
+            echo "| backend | \`docker.io/nx1x/netmapper-backend:${VERSION}@${BACKEND_DIGEST}\` | \`ghcr.io/nx1x/netmapper-backend:${VERSION}@${BACKEND_DIGEST}\` |"
+            echo "| frontend | \`docker.io/nx1x/netmapper-frontend:${VERSION}@${FRONTEND_DIGEST}\` | \`ghcr.io/nx1x/netmapper-frontend:${VERSION}@${FRONTEND_DIGEST}\` |"
+            echo
+            echo "Both copies are signed with cosign (keyless, GitHub OIDC). Verify with:"
+            echo
+            echo '```bash'
+            echo "cosign verify docker.io/nx1x/netmapper-backend@${BACKEND_DIGEST} \\"
+            echo "  --certificate-identity-regexp '^https://github.com/NX1X/NETMapper/' \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo '```'
+            echo
+            echo "SBOMs (SPDX) are attached below. Upgrade notes: see CHANGELOG.md for ${VERSION}."
+            echo
+            echo "## SHA256SUMS"
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } > release_notes.md
+          cat release_notes.md
+
+      - name: Sign the release files
+        run: |
+          cosign sign-blob --yes install.sh   --bundle install.sh.cosign.bundle
+          cosign sign-blob --yes SHA256SUMS   --bundle SHA256SUMS.cosign.bundle
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
+        with:
+          body_path: release_notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            artifacts/*.spdx.json
+            netmapper-quickstart-*.zip
+            release.env
+            SHA256SUMS
+            SHA256SUMS.cosign.bundle
+            install.sh
+            install.sh.sha256
+            install.sh.cosign.bundle
+            docker-compose.yml
+            docker-compose.https.yml
+            env.example
+            scripts/netmapper-lib.sh
+            scripts/backup.sh
+            scripts/restore.sh
+            scripts/upgrade.sh
+            scripts/rollback.sh
+            deploy/postgres-init/10-netmapper-roles.sh
+            deploy/postgres-init/netmapper-roles.psql
+            deploy/postgres-init/netmapper-roles-env.psql
+            deploy/postgres-init/netmapper-grants.psql
+
+      # curl -fsSL https://netmapper.nx1xlab.dev/install.sh is redirected to
+      # this tag, not to main, so work in progress on the installer never runs
+      # on a user's host. Pre-releases do not move it.
+      - name: Move the stable tag to this release
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/stable" \
+            -f sha="${GITHUB_SHA}" -F force=true \
+          || gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref=refs/tags/stable -f sha="${GITHUB_SHA}"

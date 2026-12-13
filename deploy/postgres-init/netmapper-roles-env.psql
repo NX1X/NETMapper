@@ -1,0 +1,11 @@
+-- netmapper-roles-env.psql - read the role passwords from the environment.
+--
+-- Included by netmapper-roles.psql (\ir) unless both passwords were given
+-- with -v or \set. Needs psql 15 or later (\getenv). A variable that is not
+-- in the environment leaves the psql variable as it is.
+--
+-- The postgres image ignores *.psql files in /docker-entrypoint-initdb.d,
+-- so this file runs only through netmapper-roles.psql.
+
+\getenv owner_password POSTGRES_OWNER_PASSWORD
+\getenv app_password POSTGRES_APP_PASSWORD

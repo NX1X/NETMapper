@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "netmapper.fullname" . }}
+  labels:
+    {{- include "netmapper.labels" . | nindent 4 }}
+spec:
+  # v0.1.0 ships single-replica; see values.yaml `replicaCount` comment.
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "netmapper.selectorLabels" . | nindent 6 }}
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- include "netmapper.selectorLabels" . | nindent 8 }}
+    spec:
+      # The backend never calls the Kubernetes API.
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: netmapper
+          image: {{ include "netmapper.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          env:
+            {{- include "netmapper.env" . | trim | nindent 12 }}
+            {{- if .Values.migrations.job.enabled }}
+            # The pre-install/pre-upgrade Job ran the migrations with the
+            # owner role, so this container gets no owner URL at all.
+            - name: NETMAPPER_SKIP_MIGRATIONS
+              value: "true"
+            {{- else }}
+            # docker-entrypoint.sh runs `alembic upgrade heads` with this URL,
+            # then removes it from the environment before uvicorn starts.
+            {{- include "netmapper.migrationEnv" . | trim | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            {{- include "netmapper.volumeMounts" . | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.readinessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        {{- include "netmapper.volumes" . | nindent 8 }}

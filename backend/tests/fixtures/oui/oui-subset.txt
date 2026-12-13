@@ -1,0 +1,37 @@
+# Subset of the IEEE OUI (MA-L) table, copied from standards-oui.ieee.org/oui/oui.txt.
+# Used by test_mock_scanner_oui_pool.py so the test needs no download.
+E0-06-30   (hex)		HUAWEI TECHNOLOGIES CO.,LTD
+0C-75-D2   (hex)		Hangzhou Hikvision Digital Technology Co.,Ltd.
+50-16-F4   (hex)		Motorola Mobility LLC, a Lenovo Company
+70-F8-AE   (hex)		Microsoft Corporation
+20-16-42   (hex)		Microsoft Corporation
+DC-A6-32   (hex)		Raspberry Pi Trading Ltd
+B8-A4-4F   (hex)		Axis Communications AB
+00-80-77   (hex)		Brother industries, LTD.
+78-48-59   (hex)		Hewlett Packard
+00-1B-4F   (hex)		Avaya Inc
+00-14-22   (hex)		Dell Inc.
+00-0E-08   (hex)		Cisco-Linksys, LLC
+A4-5E-60   (hex)		Apple, Inc.
+00-26-73   (hex)		RICOH COMPANY,LTD.
+00-00-AA   (hex)		XEROX CORPORATION
+00-40-8C   (hex)		Axis Communications AB
+EC-F4-BB   (hex)		Dell Inc.
+00-1D-09   (hex)		Dell Inc.
+F0-18-98   (hex)		Apple, Inc.
+9C-8E-99   (hex)		Hewlett Packard
+00-1F-29   (hex)		Hewlett Packard
+00-23-5D   (hex)		Cisco Systems, Inc
+00-04-63   (hex)		Bosch Security Systems
+18-66-DA   (hex)		Dell Inc.
+00-1C-B3   (hex)		Apple, Inc.
+38-0B-40   (hex)		Samsung Electronics Co.,Ltd
+A0-1D-48   (hex)		Hewlett Packard
+00-1A-6D   (hex)		Cisco Systems, Inc
+00-0B-BE   (hex)		Cisco Systems, Inc
+00-00-85   (hex)		CANON INC.
+88-66-5A   (hex)		Apple, Inc.
+5C-0A-5B   (hex)		SAMSUNG ELECTRO MECHANICS CO., LTD.
+00-01-4A   (hex)		Sony Corporation
+B8-27-EB   (hex)		Raspberry Pi Foundation
+00-04-F2   (hex)		Polycom

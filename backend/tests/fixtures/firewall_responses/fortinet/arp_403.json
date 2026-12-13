@@ -1,0 +1,4 @@
+{
+  "http_status": 403,
+  "error": "Insufficient API token scope. Required: 'netgrp' read permission."
+}

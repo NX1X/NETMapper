@@ -1,0 +1,82 @@
+# Files kept out of the backend image build context.
+# The Dockerfile copies requirements.txt, requirements-dev.txt and then the
+# whole context (COPY . .), so anything listed here never reaches the image.
+#
+# This file applies to every target. The development target still works
+# without tests/: docker-compose.dev.yml bind-mounts ./backend over /app.
+# requirements-dev.txt stays, because the development target installs it.
+
+# Tests, test and lock inputs, and developer-only scripts. The production
+# image runs no tests. scripts/force_rotation.py stays: operators run it
+# inside the container (python -m scripts.force_rotation).
+tests/
+requirements-test*
+requirements-dev.in
+pytest.ini
+lock-cutoff.txt
+scripts/*
+!scripts/__init__.py
+!scripts/force_rotation.py
+
+# Key and certificate files
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+id_rsa*
+secrets.json
+
+# Local virtual environments
+.venv
+.venv*/
+venv/
+env/
+ENV/
+
+# Python caches and build output
+**/__pycache__/
+**/*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Test, lint and type-check caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.tox/
+mutants/
+.mutmut-cache
+
+# Coverage output
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Secrets: never bake a local .env into the image. Keep the example.
+.env
+.env.*
+*.env
+!.env.example
+
+# Local SQLite files
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Runtime data: the downloaded IEEE OUI cache and the SQLite dev database.
+# The image keeps its OUI cache in /var/lib/netmapper/oui instead.
+netmapper/data/
+
+# Logs, editor and OS files
+*.log
+logs/
+.vscode/
+.idea/
+.DS_Store

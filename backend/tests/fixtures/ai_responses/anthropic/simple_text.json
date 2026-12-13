@@ -1,0 +1,18 @@
+{
+  "id": "msg_test_001",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+    {
+      "type": "text",
+      "text": "There are 3 active switches in your network."
+    }
+  ],
+  "model": "claude-opus-4-7",
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 42,
+    "output_tokens": 15
+  }
+}

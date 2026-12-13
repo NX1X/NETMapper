@@ -1,0 +1,7 @@
+<response status="error" code="1">
+  <result>
+    <msg>
+      <line>Internal server error</line>
+    </msg>
+  </result>
+</response>

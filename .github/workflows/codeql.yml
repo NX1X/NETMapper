@@ -1,0 +1,84 @@
+name: CodeQL
+
+# Path-filtered: skip when only docs / config / infra changes.
+# CodeQL scans SOURCE code; docs/YAML changes cannot introduce SAST findings.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - '.github/workflows/codeql.yml'
+      - '.github/codeql/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - '.github/workflows/codeql.yml'
+      - '.github/codeql/**'
+  schedule:
+    # Weekly full scan - Sundays 04:00 UTC.
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Code scanning upload requires GHAS (available on public repos and
+    # GitHub Enterprise). Skip on private repos to avoid a guaranteed
+    # failure at the upload step. Flips automatically when the repo goes
+    # public.
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: >-
+      github.repository == 'NX1X/NETMapper' &&
+      (github.event.repository.visibility == 'public')
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ["python", "javascript-typescript"]
+
+    steps:
+      - name: Harden runner
+        # v2.19.4 - SHA verified against step-security/harden-runner repo
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout
+        # v4.3.1 - SHA verified in repo; newer than the v4.2.2 task floor
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        # v3.35.5 - SHA verified in repo; newer than v3.31.0 task floor
+        uses: github/codeql-action/init@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4.36.2
+        with:
+          language: ${{ matrix.language }}
+          queries: security-extended,security-and-quality
+          config-file: .github/codeql/codeql-config.yml
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4.36.2
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4.36.2
+        with:
+          category: "/language:${{ matrix.language }}"

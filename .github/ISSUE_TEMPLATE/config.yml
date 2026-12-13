@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerabilities
+    url: https://github.com/NX1X/NETMapper/security/advisories/new
+    about: Report security issues privately via GitHub Security Advisories
+  - name: Contact NX1X LAB
+    url: https://nx1xlab.dev/contact
+    about: Questions and anything that does not fit an issue
+  - name: Documentation
+    url: https://github.com/NX1X/NETMapper/tree/main/docs
+    about: Read the docs first - many questions are answered there

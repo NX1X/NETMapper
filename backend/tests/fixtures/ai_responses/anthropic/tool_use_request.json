@@ -1,0 +1,20 @@
+{
+  "id": "msg_test_002",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+    {
+      "type": "tool_use",
+      "id": "toolu_01",
+      "name": "list_switches",
+      "input": {}
+    }
+  ],
+  "model": "claude-opus-4-7",
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 98,
+    "output_tokens": 22
+  }
+}

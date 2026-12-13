@@ -1,0 +1,162 @@
+# NETMapper - development stack, built from source with hot reload.
+#
+#   docker compose -f docker-compose.dev.yml up -d --build
+#
+# Frontend on http://localhost:5173, API on http://localhost:8000, Postgres on
+# localhost:5432. The backend source is bind-mounted so edits reload. Needs a
+# .env with at least POSTGRES_PASSWORD, NETMAPPER_JWT_SECRET and
+# NETMAPPER_ENCRYPTION_KEY (NETMAPPER_ENV=development relaxes the secret gate).
+#
+# Users run a release with docker-compose.yml instead; nothing here is meant
+# for production.
+services:
+  db:
+    # Pinned by digest. Renovate's docker:pinDigests policy opens a PR when
+    # the upstream digest for this tag moves.
+    image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    restart: unless-stopped
+    environment:
+      # All three are interpolated from the host .env. No hardcoded credentials
+      # live in this file; an empty POSTGRES_PASSWORD will make Postgres refuse
+      # to start (it requires either a password, POSTGRES_HOST_AUTH_METHOD, or
+      # a password file), which is the desired fail-closed behaviour.
+      POSTGRES_USER: ${POSTGRES_USER:-netmapper}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-netmapper}
+    # Published on loopback only: this host can reach it, the LAN cannot.
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      # $$ escapes the dollar so docker compose passes a literal $POSTGRES_*
+      # to the container's shell, which then expands it against the postgres
+      # container's own env (which DOES have those vars). Interpolating in
+      # compose would expand against the host shell, which does not.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - netmapper
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: development
+    volumes:
+      - ./backend:/app
+      - backend_data:/app/data
+      # Keeps the 6 MB IEEE vendor database across restarts.
+      - oui_cache:/var/lib/netmapper
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # All values interpolate from the host environment (.env). NEVER hardcode
+      # secrets here. Empty values for required production secrets are caught
+      # by the backend's secret gate at startup when NETMAPPER_ENV=production.
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-netmapper}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-netmapper}}
+      NETMAPPER_ENV: ${NETMAPPER_ENV:-development}
+      UVICORN_RELOAD: "true"
+      NETMAPPER_JWT_SECRET: ${NETMAPPER_JWT_SECRET:?set NETMAPPER_JWT_SECRET in .env}
+      # Empty means unset: the value from Settings > Advanced (default 60) applies.
+      NETMAPPER_JWT_EXPIRE_MINUTES: ${NETMAPPER_JWT_EXPIRE_MINUTES:-}
+      NETMAPPER_ENCRYPTION_KEY: ${NETMAPPER_ENCRYPTION_KEY}
+      NETMAPPER_ENCRYPTION_PASSPHRASE: ${NETMAPPER_ENCRYPTION_PASSPHRASE:-}
+      NETMAPPER_LOGIN_RATELIMIT: ${NETMAPPER_LOGIN_RATELIMIT:-}
+      # C2: cookie Secure flag. Default true (production HTTPS). Set to
+      # `false` in `.env` for plain `http://localhost` dev or the browser
+      # will refuse to set the cookie.
+      NETMAPPER_COOKIE_SECURE: ${NETMAPPER_COOKIE_SECURE:-false}
+      # Manual-scan governance. Unset keeps the backend defaults (30s
+      # cooldown, 30 scans per user per hour); the e2e suite relaxes them.
+      NETMAPPER_SCAN_COOLDOWN_SECONDS: ${NETMAPPER_SCAN_COOLDOWN_SECONDS:-}
+      NETMAPPER_SCAN_USER_HOURLY_LIMIT: ${NETMAPPER_SCAN_USER_HOURLY_LIMIT:-}
+      # Anonymous usage statistics (on by default). Set false in .env to opt out.
+      NETMAPPER_TELEMETRY_ENABLED: ${NETMAPPER_TELEMETRY_ENABLED:-}
+      # PostHog destination for the daily ping. No defaults: the ping goes to
+      # PostHog only when both the key and the host are set.
+      NETMAPPER_TELEMETRY_POSTHOG_KEY: ${NETMAPPER_TELEMETRY_POSTHOG_KEY:-}
+      NETMAPPER_TELEMETRY_POSTHOG_HOST: ${NETMAPPER_TELEMETRY_POSTHOG_HOST:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      # Hits /ready (DB-touching). /health is liveness-only and would mask a
+      # broken DB connection. The backend image is python:3.13-slim, so we
+      # use stdlib urllib (no curl/wget guaranteed). Any exception (connection
+      # refused mid-boot, non-2xx, timeout) returns exit 1 and the container
+      # stays "starting"/"unhealthy" until /ready actually responds 200.
+      test:
+        - "CMD-SHELL"
+        - |
+          python -c "import urllib.request, sys
+          try:
+              r = urllib.request.urlopen('http://localhost:8000/ready', timeout=3)
+              sys.exit(0 if 200 <= r.status < 300 else 1)
+          except Exception:
+              sys.exit(1)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # alembic upgrade head on a fresh volume + uvicorn boot takes longer
+      # than the default 0s start_period; 45s leaves headroom without
+      # silently masking a broken migration.
+      start_period: 45s
+    networks:
+      - netmapper
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # The frontend image is nginx-unprivileged and listens on 8080. 5173 on
+      # the host matches the Vite dev-server convention so the URL stays
+      # familiar.
+      - "127.0.0.1:5173:8080"
+    networks:
+      - netmapper
+
+  # Optional Redis service. Not started by default. Enable with:
+  #   docker compose --profile redis up -d
+  # This is a forward-compat slot. The backend's slowapi
+  # storage upgrade is queued (see ROADMAP "Redis caching layer"). Until
+  # that lands, this service runs but the backend does not connect to
+  # it. Once wired up, set REDIS_URL=redis://redis:6379/0 in the
+  # backend's env.
+  redis:
+    image: redis:8.8.4-alpine@sha256:1273af45b299d2b8b60d0e400d90aa6c2c5b1794f01d6a7ca60ff3ba6e65efb5
+    restart: unless-stopped
+    profiles:
+      - redis
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - netmapper
+
+volumes:
+  oui_cache:
+  pg_data:
+    driver: local
+  backend_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  netmapper:
+    driver: bridge

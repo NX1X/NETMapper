@@ -1,0 +1,58 @@
+[
+  {
+    "if_index": 1,
+    "name": "GigabitEthernet0/1",
+    "admin_status": "up",
+    "oper_status": "up",
+    "speed_mbps": 1000,
+    "duplex": null,
+    "mac": "00:11:22:33:44:01",
+    "alias": "Uplink to core",
+    "in_octets": 1234567890,
+    "out_octets": 987654321,
+    "in_errors": 0,
+    "out_errors": 0
+  },
+  {
+    "if_index": 2,
+    "name": "GigabitEthernet0/2",
+    "admin_status": "up",
+    "oper_status": "up",
+    "speed_mbps": 1000,
+    "duplex": null,
+    "mac": "00:11:22:33:44:02",
+    "alias": "Workstation port",
+    "in_octets": 111222333,
+    "out_octets": 444555666,
+    "in_errors": 2,
+    "out_errors": 0
+  },
+  {
+    "if_index": 3,
+    "name": "GigabitEthernet0/3",
+    "admin_status": "down",
+    "oper_status": "down",
+    "speed_mbps": null,
+    "duplex": null,
+    "mac": null,
+    "alias": null,
+    "in_octets": 0,
+    "out_octets": 0,
+    "in_errors": 0,
+    "out_errors": 0
+  },
+  {
+    "if_index": 4,
+    "name": "TenGigabitEthernet0/1",
+    "admin_status": "up",
+    "oper_status": "up",
+    "speed_mbps": 10000,
+    "duplex": null,
+    "mac": "00:11:22:33:44:04",
+    "alias": "Server farm uplink",
+    "in_octets": 9999999999,
+    "out_octets": 8888888888,
+    "in_errors": 5,
+    "out_errors": 1
+  }
+]

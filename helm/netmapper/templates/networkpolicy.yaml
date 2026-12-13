@@ -1,0 +1,26 @@
+{{- if .Values.networkPolicy.enabled -}}
+{{- if not .Values.networkPolicy.ingressFrom }}
+{{- fail "networkPolicy.ingressFrom must not be empty when networkPolicy.enabled is true: an empty from list allows every source." }}
+{{- end }}
+# Only the peers in networkPolicy.ingressFrom may reach the backend port.
+# Egress is not restricted: the backend must reach the database, DNS, the
+# switches over SSH and the notification webhooks.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "netmapper.fullname" . }}
+  labels:
+    {{- include "netmapper.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "netmapper.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- toYaml .Values.networkPolicy.ingressFrom | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 8000
+{{- end }}

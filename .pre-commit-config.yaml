@@ -1,0 +1,63 @@
+# Local pre-push defense so supply-chain problems are caught BEFORE they
+# reach CI. Install once:  pip install pre-commit && pre-commit install
+#
+# Renovate (:enablePreCommit) keeps the `rev:` pins below current.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files       # block accidental blobs/binaries
+        args: ["--maxkb=1024"]
+      - id: check-yaml
+      - id: check-json
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-merge-conflict
+
+  # Secret detection - stop credentials/tokens entering history.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # Python lint + format (the same tools the strict CI enforces).
+  #
+  # black is the formatter, because that is what ci.yml and
+  # scripts/dev-verify.sh check. ruff is the linter only: the ruff-format hook
+  # used to run here too, and the two disagreed on 52 files, so the hooks
+  # rewrote each other's output and CI rejected whichever ran last.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.18
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+  - repo: https://github.com/psf/black
+    rev: 26.5.1
+    hooks:
+      # No files filter: every Python file in the repository, not just
+      # backend/. Files outside backend/ drifted while it was limited to
+      # backend/.
+      - id: black
+
+  # Python static security scan.
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.9.4
+    hooks:
+      - id: bandit
+        args: ["-c", "backend/.bandit", "-r", "backend"]
+        pass_filenames: false
+
+  - repo: local
+    hooks:
+      # Cheap guard: refuse a requirements lock that lost its hashes. (The
+      # authoritative drift/hash check is the strict supply-chain workflow;
+      # this just catches the obvious mistake locally.)
+      - id: requirements-have-hashes
+        name: requirements*.txt must contain --hash entries
+        entry: >-
+          bash -c 'for f in backend/requirements.txt backend/requirements-dev.txt;
+          do grep -q -- "--hash=sha256:" "$f" ||
+          { echo "ERROR: $f has no hashes - run scripts/lock-deps"; exit 1; }; done'
+        language: system
+        files: ^backend/requirements(-dev)?\.(in|txt)$
+        pass_filenames: false

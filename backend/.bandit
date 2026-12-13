@@ -1,0 +1,81 @@
+[bandit]
+# Bandit configuration for NETMapper
+# https://bandit.readthedocs.io/
+
+# Files and directories to exclude from scanning
+exclude_dirs = [
+    '/tests',
+    '/.venv',
+    '/venv',
+    '/__pycache__'
+]
+
+# Tests to skip (with justification)
+skips = [
+    'B104',  # Hardcoded bind all interfaces - intentional: uvicorn.run host="0.0.0.0"
+             # is correct for a containerised app; docker routes the host port to
+             # the container's 0.0.0.0 bind. Binding to localhost would make the
+             # service unreachable from outside the container. CI Bandit was
+             # flagging main.py's uvicorn.run() call; suppressed here instead
+             # of via an inline `# nosec` because the multi-line call expression
+             # makes Bandit's nosec-line detection off-by-one in practice.
+]
+
+# Security issues to report
+tests = [
+    'B201',  # Flask debug
+    'B301',  # Pickle usage
+    'B302',  # Marshal usage
+    'B303',  # MD5 or SHA1 usage
+    'B304',  # Cipher usage
+    'B305',  # Cipher modes
+    'B306',  # mktemp usage
+    'B307',  # Eval usage
+    'B308',  # Mark safe usage
+    'B309',  # HTTPSConnection usage
+    'B310',  # URLopen usage
+    'B311',  # Random usage for crypto
+    'B312',  # Telnet usage
+    'B313',  # XML usage
+    'B314',  # XML usage
+    'B315',  # XML usage
+    'B316',  # XML usage
+    'B317',  # XML usage
+    'B318',  # XML usage
+    'B319',  # XML usage
+    'B320',  # XML usage
+    'B321',  # FTP usage
+    'B322',  # Input usage
+    'B323',  # Unverified context
+    'B324',  # Hashlib usage
+    'B325',  # Tempfile usage
+    'B401',  # Import telnetlib
+    'B402',  # Import ftplib
+    'B403',  # Import pickle
+    'B404',  # Import subprocess
+    'B405',  # Import XML
+    'B406',  # Import XML
+    'B407',  # Import XML
+    'B408',  # Import XML
+    'B409',  # Import XML
+    'B410',  # Import XML
+    'B411',  # Import XML
+    'B412',  # Import XML
+    'B413',  # Import pycrypto
+    'B501',  # Request with verify=False
+    'B502',  # SSL with bad version
+    'B503',  # SSL with bad cipher
+    'B504',  # SSL with no version
+    'B505',  # Weak crypto key
+    'B506',  # YAML load
+    'B507',  # SSH no host key verification
+    'B601',  # Paramiko exec
+    'B602',  # Shell injection
+    'B603',  # Subprocess without shell
+    'B604',  # Shell=True
+    'B605',  # Shell command from input
+    'B606',  # No shell quote
+    'B607',  # Partial path
+    'B608',  # SQL injection
+    'B609',  # Linux commands
+]

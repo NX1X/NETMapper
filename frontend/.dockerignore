@@ -1,0 +1,36 @@
+# Files kept out of the frontend image build context.
+# The Dockerfile copies package.json, package-lock.json and .npmrc, runs
+# npm ci, then copies the whole context (COPY . .) and runs the build.
+# node_modules must stay out, so the build uses only what npm ci installed.
+
+# Dependencies and build output
+node_modules/
+dist/
+dist-ssr/
+
+# Test output and coverage
+coverage/
+playwright-report/
+test-results/
+.vitest/
+
+# Caches
+.eslintcache
+.cache/
+*.tsbuildinfo
+
+# Secrets: never bake a local .env into the bundle. Keep the example.
+.env
+.env.*
+*.local
+!.env.example
+
+# Optional extension UI module. Safety net: a local copy must never reach
+# this image. Builds that need it use their own context and Dockerfile.
+src/pro/
+
+# Logs, editor and OS files
+*.log
+.vscode/
+.idea/
+.DS_Store

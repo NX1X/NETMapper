@@ -1,0 +1,11 @@
+{
+  "uid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "sid": "test-session-id-abc123",
+  "url": "https://192.168.1.1/web_api",
+  "session-timeout": 600,
+  "last-login-was-at": {
+    "iso-8601": "2026-06-12T10:00:00+00:00",
+    "posix": 1749722400
+  },
+  "api-server-version": "1.9"
+}

@@ -1,0 +1,363 @@
+// ScanDiff page - scan diff view.
+//
+// Shows a two-scan picker at the top. Once both ids are selected the page
+// calls GET /scans/{a}/diff/{b} via scanDiffApi and renders three side-by-
+// side panels: Added (green), Removed (red), Moved (amber). A footer shows
+// the unchanged device count.
+//
+// Scan list is fetched from GET /scan-history (existing backend endpoint,
+// newest-first). A thin local wrapper calls it via fetch with
+// credentials:'include' so we don't need to modify the shared api.ts file.
+//
+// Empty state: shown when no scan ids are selected.
+// Error state: shown when the diff API call fails (with Retry button).
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Paper,
+  Typography,
+} from '@mui/material';
+import { DataGrid, type GridColDef } from '@mui/x-data-grid';
+import { scanDiffApi } from '../services/api';
+import type { ScanDiffDevice, ScanDiffMoved, ScanDiffResponse, ScanProgress } from '../types';
+import { ScanDiffPicker, type ScanPickerValue } from '../components/ScanDiffPicker';
+
+// ---------------------------------------------------------------------------
+// Minimal local fetch for /scan-history (read-only, no CSRF needed).
+// Uses credentials:'include' so the auth cookie is sent.
+// ---------------------------------------------------------------------------
+async function fetchScanHistory(limit = 100): Promise<ScanProgress[]> {
+  const resp = await fetch(`/scan-history?limit=${limit}`, {
+    credentials: 'include',
+  });
+  if (!resp.ok) {
+    throw new Error(`Failed to load scan history (HTTP ${resp.status})`);
+  }
+  const rows = (await resp.json()) as Array<{
+    id: number;
+    scan_id: number;
+    started_at: string;
+    completed_at: string | null;
+    status: string;
+    trigger: string;
+    switch_count: number | null;
+    device_count: number | null;
+    error_message: string | null;
+  }>;
+  // Map ScanHistoryResponse shape to ScanProgress shape (scan_id is shared).
+  return rows.map((r) => ({
+    scan_id: r.scan_id,
+    status: r.status as ScanProgress['status'],
+    trigger: r.trigger as ScanProgress['trigger'],
+    started_at: r.started_at,
+    completed_at: r.completed_at,
+    switches_done: r.switch_count ?? 0,
+    switches_total: r.switch_count ?? 0,
+    device_count: r.device_count,
+    percent: 100,
+    error_message: r.error_message ?? null,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Column definitions for each panel DataGrid.
+// ---------------------------------------------------------------------------
+
+const addedRemovedColumns: GridColDef<ScanDiffDevice>[] = [
+  { field: 'mac_address', headerName: 'MAC', flex: 1, minWidth: 130 },
+  { field: 'ip_address', headerName: 'IP', flex: 1, minWidth: 120, valueGetter: (value) => value ?? '-' },
+  { field: 'switch_name', headerName: 'Switch', flex: 1, minWidth: 120, valueGetter: (value) => value ?? '-' },
+  { field: 'port', headerName: 'Port', flex: 0.7, minWidth: 80, valueGetter: (value) => value ?? '-' },
+];
+
+const movedColumns: GridColDef<ScanDiffMoved>[] = [
+  { field: 'mac_address', headerName: 'MAC', flex: 1, minWidth: 130 },
+  {
+    field: 'old_port',
+    headerName: 'From Port',
+    flex: 0.8,
+    minWidth: 90,
+    valueGetter: (value) => value ?? '-',
+  },
+  {
+    field: 'new_port',
+    headerName: 'To Port',
+    flex: 0.8,
+    minWidth: 90,
+    valueGetter: (value) => value ?? '-',
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Panel component - one column (Added / Removed / Moved).
+// ---------------------------------------------------------------------------
+interface DiffPanelProps<R extends { id: number }> {
+  title: string;
+  count: number;
+  rows: R[];
+  columns: GridColDef<R>[];
+  headerColor: string;
+}
+
+function DiffPanel<R extends { id: number }>({
+  title,
+  count,
+  rows,
+  columns,
+  headerColor,
+}: DiffPanelProps<R>) {
+  return (
+    <Paper
+      variant="outlined"
+      sx={{ flex: '1 1 300px', minWidth: 280, display: 'flex', flexDirection: 'column' }}
+    >
+      <Box
+        sx={{
+          px: 2,
+          py: 1,
+          background: headerColor,
+          borderRadius: '4px 4px 0 0',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
+        }}
+      >
+        <Typography variant="subtitle2" color="white" sx={{
+          fontWeight: 700
+        }}>
+          {title}
+        </Typography>
+        <Typography variant="subtitle2" color="white">
+          ({count})
+        </Typography>
+      </Box>
+      <Box sx={{ flex: 1, minHeight: 200 }}>
+        <DataGrid<R>
+          rows={rows}
+          columns={columns}
+          density="compact"
+          disableRowSelectionOnClick
+          hideFooterSelectedRowCount
+          pageSizeOptions={[10, 25, 50]}
+          initialState={{ pagination: { paginationModel: { pageSize: 10 } } }}
+          sx={{ border: 0 }}
+        />
+      </Box>
+    </Paper>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Main page component.
+// ---------------------------------------------------------------------------
+interface ScanDiffProps {
+  /** Optional initial ids injected when navigating from the Schedules page. */
+  initialAId?: number | null;
+  initialBId?: number | null;
+}
+
+export const ScanDiff: React.FC<ScanDiffProps> = ({
+  initialAId = null,
+  initialBId = null,
+}) => {
+  const [pickerValue, setPickerValue] = useState<ScanPickerValue>({
+    aId: initialAId,
+    bId: initialBId,
+  });
+
+  // Scan history for the picker selects.
+  const [scans, setScans] = useState<ScanProgress[]>([]);
+  const [scansLoading, setScansLoading] = useState(true);
+  const [scansError, setScansError] = useState<string | null>(null);
+
+  // Diff result state.
+  const [diffResult, setDiffResult] = useState<ScanDiffResponse | null>(null);
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [diffError, setDiffError] = useState<string | null>(null);
+
+  // Load scan history once on mount.
+  useEffect(() => {
+    let cancelled = false;
+    setScansLoading(true);
+    setScansError(null);
+    fetchScanHistory(100)
+      .then((rows) => {
+        if (!cancelled) {
+          setScans(rows);
+          setScansLoading(false);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setScansError(err instanceof Error ? err.message : 'Failed to load scans');
+          setScansLoading(false);
+        }
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Trigger the diff on mount when both initial ids are provided.
+  useEffect(() => {
+    if (initialAId !== null && initialBId !== null) {
+      fetchDiff(initialAId, initialBId);
+    }
+    // Only run on mount; fetchDiff is stable (useCallback with no deps).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Fetch diff whenever both ids are set.
+  const fetchDiff = useCallback((aId: number, bId: number) => {
+    setDiffLoading(true);
+    setDiffError(null);
+    setDiffResult(null);
+    scanDiffApi
+      .diff(aId, bId)
+      .then((result) => {
+        setDiffResult(result);
+        setDiffLoading(false);
+      })
+      .catch((err: unknown) => {
+        setDiffError(err instanceof Error ? err.message : 'Failed to load diff');
+        setDiffLoading(false);
+      });
+  }, []);
+
+  const handlePickerChange = (next: ScanPickerValue) => {
+    setPickerValue(next);
+    if (next.aId !== null && next.bId !== null) {
+      fetchDiff(next.aId, next.bId);
+    } else {
+      setDiffResult(null);
+      setDiffError(null);
+    }
+  };
+
+  const handleRetry = () => {
+    if (pickerValue.aId !== null && pickerValue.bId !== null) {
+      fetchDiff(pickerValue.aId, pickerValue.bId);
+    }
+  };
+
+  return (
+    <Box>
+      <Box sx={{ mb: 2 }}>
+        <Typography variant="h4" component="h1">
+          Compare Scans
+        </Typography>
+        <Typography variant="body2" sx={{
+          color: "text.secondary"
+        }}>
+          Select two scans to see what changed between them: added, removed, and moved devices.
+        </Typography>
+      </Box>
+      {scansError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {scansError}
+        </Alert>
+      )}
+      {scansLoading ? (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+          <CircularProgress size={18} />
+          <Typography variant="body2" sx={{
+            color: "text.secondary"
+          }}>
+            Loading scan history...
+          </Typography>
+        </Box>
+      ) : (
+        <ScanDiffPicker
+          value={pickerValue}
+          onChange={handlePickerChange}
+          scans={scans}
+        />
+      )}
+      {/* Empty state - no ids selected */}
+      {!diffLoading && !diffResult && !diffError && (
+        <Box
+          data-testid="empty-state"
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 200,
+            color: 'text.secondary',
+          }}
+        >
+          <Typography variant="body1">
+            Select Scan A and Scan B above to compare them.
+          </Typography>
+        </Box>
+      )}
+      {/* Loading diff */}
+      {diffLoading && (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 200 }}>
+          <CircularProgress />
+        </Box>
+      )}
+      {/* Error state */}
+      {diffError && !diffLoading && (
+        <Alert
+          severity="error"
+          action={
+            <Button size="small" color="inherit" onClick={handleRetry}>
+              Retry
+            </Button>
+          }
+          sx={{ mb: 2 }}
+        >
+          {diffError}
+        </Alert>
+      )}
+      {/* Diff results */}
+      {diffResult && !diffLoading && (
+        <Box>
+          <Box
+            sx={{
+              display: 'flex',
+              gap: 2,
+              flexWrap: 'wrap',
+              alignItems: 'stretch',
+              mb: 2,
+            }}
+          >
+            <DiffPanel<ScanDiffDevice>
+              title="Added"
+              count={diffResult.added.length}
+              rows={diffResult.added}
+              columns={addedRemovedColumns}
+              headerColor="#388e3c"
+            />
+            <DiffPanel<ScanDiffDevice>
+              title="Removed"
+              count={diffResult.removed.length}
+              rows={diffResult.removed}
+              columns={addedRemovedColumns}
+              headerColor="#c62828"
+            />
+            <DiffPanel<ScanDiffMoved>
+              title="Moved"
+              count={diffResult.moved.length}
+              rows={diffResult.moved}
+              columns={movedColumns}
+              headerColor="#f57c00"
+            />
+          </Box>
+
+          <Typography
+            variant="body2"
+            data-testid="unchanged-count"
+            sx={{
+              color: "text.secondary"
+            }}
+          >
+            Unchanged: {diffResult.unchanged_count} devices.
+          </Typography>
+        </Box>
+      )}
+    </Box>
+  );
+};

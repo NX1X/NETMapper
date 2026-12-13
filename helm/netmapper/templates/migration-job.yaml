@@ -1,0 +1,63 @@
+{{- if .Values.migrations.job.enabled -}}
+# Runs `alembic upgrade heads` with the owner role before every install and
+# upgrade. Helm waits for it to succeed before it changes the Deployment, so
+# the new pods start on a migrated schema. The Deployment never gets the
+# owner URL. On failure Helm stops the release; read the Job log with:
+#   kubectl -n <namespace> logs job/<fullname>-migrate
+# (<fullname> is "netmapper" for a release named netmapper.)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-migrate" (include "netmapper.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
+    app.kubernetes.io/name: {{ printf "%s-migrate" (include "netmapper.name" .) | trunc 63 | trimSuffix "-" }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: migrate
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrations.job.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrations.job.activeDeadlineSeconds }}
+  template:
+    metadata:
+      # Not the Deployment's selector labels, so the Service and the
+      # NetworkPolicy never select the migration pod.
+      labels:
+        app.kubernetes.io/name: {{ printf "%s-migrate" (include "netmapper.name" .) | trunc 63 | trimSuffix "-" }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: migrate
+          image: {{ include "netmapper.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Bypasses docker-entrypoint.sh, the same as scripts/upgrade.sh
+          # does with --entrypoint alembic. alembic/env.py reads
+          # DATABASE_MIGRATION_URL first and falls back to DATABASE_URL.
+          command: ["alembic"]
+          args: ["upgrade", "heads"]
+          workingDir: /app
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            {{- include "netmapper.env" . | trim | nindent 12 }}
+            {{- include "netmapper.migrationEnv" . | trim | nindent 12 }}
+          volumeMounts:
+            {{- include "netmapper.volumeMounts" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrations.job.resources | nindent 12 }}
+      volumes:
+        {{- include "netmapper.volumes" . | nindent 8 }}
+{{- end }}

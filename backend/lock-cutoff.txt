@@ -1,0 +1,11 @@
+# Dependency cooldown cutoff for the hash-locked requirements.
+#
+# The lock scripts (scripts/lock-deps.sh, scripts/lock-deps.ps1) and the CI
+# drift checks pass this value to pip-compile as --uploaded-prior-to. pip
+# then ignores every file uploaded to PyPI after it, for direct AND
+# transitive packages. Change it here, in this one place, then re-run the
+# lock script. Policy: at least 14 days before the day you lock.
+#
+# The first line that is not a comment and not empty is the value. Use
+# ISO 8601 in UTC. A one-off override: NETMAPPER_LOCK_CUTOFF=<value>.
+2026-11-28T00:00:00Z

@@ -1,0 +1,12 @@
+# Defaults for nektos/act (https://github.com/nektos/act) so the GitHub
+# Actions workflows can be dry-run locally before pushing.
+#
+# Medium image: has python, node, git, docker CLI - enough for these
+# workflows without pulling the multi-GB "full" image.
+-P ubuntu-latest=catthehacker/ubuntu:act-latest@sha256:c58e2b364da03b0c804c7d660f2ecbedf2f221a382b9baa0b344b0144780ff43
+
+# Pin arch so it is reproducible on Apple Silicon / arm hosts too.
+--container-architecture linux/amd64
+
+# Keep artifacts (SARIF, security reports) out of the repo tree.
+--artifact-server-path /tmp/act-artifacts

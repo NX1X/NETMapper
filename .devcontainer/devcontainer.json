@@ -1,0 +1,41 @@
+{
+  "name": "NETMapper (hardened)",
+  "build": { "dockerfile": "Dockerfile" },
+
+  // Non-root by default (OPSEC-RULES rule 4: limit blast radius).
+  "remoteUser": "vscode",
+  "containerUser": "vscode",
+  "updateRemoteUserUID": true,
+
+  // Do NOT mount host SSH/AWS/cloud credentials into the container.
+  // An explicit empty mounts list documents that intent.
+  "mounts": [],
+
+  "runArgs": [
+    "--cap-drop=ALL",
+    // NET_ADMIN is the one capability the egress allowlist needs; it is
+    // dropped again after init-firewall.sh has installed the rules.
+    "--cap-add=NET_ADMIN",
+    "--security-opt=no-new-privileges"
+  ],
+
+  "containerEnv": {
+    "PIP_INDEX_URL": "https://pypi.org/simple",
+    "NPM_CONFIG_FUND": "false"
+  },
+
+  // Egress allowlist first, then install local guards. The lock files are
+  // intentionally NOT generated here automatically - that stays a reviewed
+  // step (scripts/lock-deps.*).
+  "postCreateCommand": "sudo /usr/local/bin/init-firewall.sh && pip install --user pre-commit && pre-commit install",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "dbaeumer.vscode-eslint"
+      ]
+    }
+  }
+}

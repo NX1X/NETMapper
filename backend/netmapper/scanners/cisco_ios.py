@@ -1,0 +1,309 @@
+"""
+Cisco IOS Scanner Plugin
+
+Scanner for Cisco IOS and IOS-XE switches.
+Supports: Catalyst 2960, 3560, 3750, 3850, 9300, 9400, etc.
+"""
+
+import re
+import logging
+from typing import List, Dict
+from netmiko import ConnectHandler
+from netmiko.exceptions import NetmikoTimeoutException, NetmikoAuthenticationException
+
+from .base_scanner import BaseScanner
+
+logger = logging.getLogger(__name__)
+
+
+class CiscoIOSScanner(BaseScanner):
+    """
+    Scanner plugin for Cisco IOS and IOS-XE switches.
+
+    Supports both older Catalyst switches (2960, 3560, 3750) and newer
+    models (3850, 9300, 9400, 9500) running IOS-XE.
+    """
+
+    def connect(self) -> bool:
+        """
+        Establish SSH connection to Cisco IOS/IOS-XE switch.
+
+        Returns:
+            True if connection successful, False otherwise
+        """
+        device_config = {
+            "device_type": "cisco_ios",  # Works for both IOS and IOS-XE
+            "host": self.host,
+            "username": self.username,
+            "password": self.password,
+            "port": self.port,
+            "timeout": 30,
+            "session_timeout": 60,
+            "global_delay_factor": 2,  # Slower devices need this
+        }
+
+        try:
+            logger.info(f"🔌 Connecting to Cisco IOS/IOS-XE switch at {self.host}...")
+            self.connection = ConnectHandler(**device_config)
+
+            # Disable paging
+            self.connection.send_command("terminal length 0")
+
+            logger.info(f"✅ Connected to Cisco IOS/IOS-XE switch at {self.host}")
+            return True
+
+        except NetmikoTimeoutException:
+            logger.error(f"❌ Connection timeout to {self.host}")
+            return False
+        except NetmikoAuthenticationException:
+            logger.error(f"❌ Authentication failed for {self.host}")
+            return False
+        except Exception as e:
+            logger.error(f"❌ Connection failed to {self.host}: {str(e)}")
+            return False
+
+    def disconnect(self) -> None:
+        """Close SSH connection to Cisco switch."""
+        if self.connection:
+            try:
+                self.connection.disconnect()
+                logger.info(f"🔌 Disconnected from {self.host}")
+            except Exception as e:
+                logger.warning(f"⚠️ Error during disconnect: {str(e)}")
+
+    def get_mac_address_table(self) -> List[Dict]:
+        """
+        Get MAC address table from Cisco IOS/IOS-XE switch.
+
+        Returns:
+            List of dictionaries with MAC address information
+        """
+        if not self.connection:
+            logger.error("❌ Not connected to switch")
+            return []
+
+        try:
+            logger.info("📡 Fetching MAC address table...")
+
+            # Cisco command to show MAC address table
+            output = self.connection.send_command("show mac address-table")
+
+            devices = self._parse_mac_table(output)
+            logger.info(f"✅ Found {len(devices)} MAC addresses")
+            return devices
+
+        except Exception as e:
+            logger.error(f"❌ Failed to get MAC table: {str(e)}")
+            return []
+
+    def get_arp_table(self) -> List[Dict]:
+        """
+        Get ARP table from Cisco IOS/IOS-XE switch.
+
+        Returns:
+            List of dictionaries with IP to MAC mappings
+        """
+        if not self.connection:
+            logger.error("❌ Not connected to switch")
+            return []
+
+        try:
+            logger.info("📡 Fetching ARP table...")
+
+            # Cisco command to show ARP table
+            output = self.connection.send_command("show ip arp")
+
+            arp_entries = self._parse_arp_table(output)
+            logger.info(f"✅ Found {len(arp_entries)} ARP entries")
+            return arp_entries
+
+        except Exception as e:
+            logger.error(f"❌ Failed to get ARP table: {str(e)}")
+            return []
+
+    def _parse_mac_table(self, output: str) -> List[Dict]:
+        """
+        Parse MAC address table output from Cisco IOS/IOS-XE.
+
+        Example output:
+        Mac Address Table
+        -------------------------------------------
+        Vlan    Mac Address       Type        Ports
+        ----    -----------       --------    -----
+          1     0011.2233.4455    DYNAMIC     Gi1/0/1
+          1     aabb.ccdd.eeff    DYNAMIC     Gi1/0/2
+
+        Or newer format (IOS-XE):
+        Legend: * - primary entry
+                age - seconds since last seen
+                n/a - not available
+
+          vlan   mac address     type    learn     age              ports
+        ------+----------------+--------+-----+----------+--------------------------
+        *    1   0011.2233.4455   dynamic  Yes          0   GigabitEthernet1/0/1
+
+        Args:
+            output: Raw command output
+
+        Returns:
+            List of parsed MAC entries
+        """
+        devices = []
+
+        # Pattern 1: Traditional IOS format (0011.2233.4455)
+        # Pattern 2: IOS-XE format with detailed columns
+
+        # Cisco MAC format: 0011.2233.4455 or 00:11:22:33:44:55
+        mac_pattern1 = (
+            r"(\d+)\s+([0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4})\s+\S+\s+(\S+)"
+        )
+        mac_pattern2 = r"\*?\s*(\d+)\s+([0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4})\s+\S+\s+\S+\s+\d+\s+(\S+)"
+
+        for line in output.split("\n"):
+            # Skip header lines and separators
+            if any(
+                skip in line.lower()
+                for skip in ["vlan", "mac address", "---", "legend", "type"]
+            ):
+                continue
+
+            # Try both patterns
+            match = re.search(mac_pattern1, line) or re.search(mac_pattern2, line)
+
+            if match:
+                vlan = match.group(1)
+                mac = match.group(2)
+                port = match.group(3)
+
+                # Normalize MAC address using base class method
+                mac_standard = self.normalize_mac(mac)
+
+                if mac_standard:
+                    devices.append(
+                        {
+                            "mac_address": mac_standard,
+                            "vlan": vlan,
+                            "port": port,
+                        }
+                    )
+                    logger.debug(
+                        f"  📌 MAC: {mac_standard}, VLAN: {vlan}, Port: {port}"
+                    )
+
+        return devices
+
+    def _parse_arp_table(self, output: str) -> List[Dict]:
+        """
+        Parse ARP table output from Cisco IOS/IOS-XE.
+
+        Example output:
+        Protocol  Address          Age (min)  Hardware Addr   Type   Interface
+        Internet  192.168.1.1            73   0011.2233.4455  ARPA   Vlan1
+        Internet  192.168.1.10            0   aabb.ccdd.eeff  ARPA   Vlan1
+
+        Args:
+            output: Raw command output
+
+        Returns:
+            List of parsed ARP entries
+        """
+        arp_entries = []
+
+        # Pattern to match ARP lines
+        # Cisco ARP format: IP address followed by MAC (0011.2233.4455)
+        arp_pattern = r"Internet\s+(\d+\.\d+\.\d+\.\d+)\s+\d+\s+([0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4})"
+
+        for line in output.split("\n"):
+            match = re.search(arp_pattern, line)
+            if match:
+                ip = match.group(1)
+                mac = match.group(2)
+
+                # Normalize MAC address using base class method
+                mac_standard = self.normalize_mac(mac)
+
+                if mac_standard:
+                    arp_entries.append(
+                        {
+                            "ip_address": ip,
+                            "mac_address": mac_standard,
+                        }
+                    )
+                    logger.debug(f"  📌 IP: {ip} -> MAC: {mac_standard}")
+
+        return arp_entries
+
+    def get_interface_details(self) -> Dict[str, Dict]:
+        """Cisco IOS / IOS-XE: ``show interfaces status``.
+
+        Returns ``{port: {status, speed, duplex, description}}``. Status is
+        ``up`` when the switch reports ``connected``; ``down`` otherwise
+        (``notconnect`` / ``disabled`` / ``err-disabled`` / etc.). Speed is
+        stripped of the ``a-`` auto-negotiate prefix and returned as the
+        raw value (e.g. ``1000``, ``10000``); ``auto`` when the link is
+        not up.
+        """
+        if not self.connection:
+            logger.error("❌ Not connected to switch")
+            return {}
+        try:
+            logger.info("📡 Fetching interface details (Cisco IOS)...")
+            output = self.connection.send_command("show interfaces status")
+            interfaces = self._parse_interface_status(output)
+            logger.info(f"✅ Found details for {len(interfaces)} interfaces")
+            return interfaces
+        except Exception as e:  # noqa: BLE001
+            logger.error(f"❌ Failed to get interface details: {str(e)}")
+            return {}
+
+    def _parse_interface_status(self, output: str) -> Dict[str, Dict]:
+        """Parse ``show interfaces status`` output.
+
+        Sample:
+            Port      Name               Status       Vlan       Duplex  Speed Type
+            Gi1/0/1   server-uplink      connected    10         a-full  a-1000 10/100/1000BaseTX
+            Gi1/0/2                      notconnect   1          auto    auto   10/100/1000BaseTX
+        """
+        interfaces: Dict[str, Dict] = {}
+        # The Name column may be empty AND contain spaces, which whitespace-
+        # splitting cannot disambiguate. Anchor on the known status tokens.
+        status_tokens = (
+            "connected",
+            "notconnect",
+            "disabled",
+            "err-disabled",
+            "monitoring",
+            "sfpAbsent",
+            "xcvrInval",
+            "inactive",
+            "suspended",
+        )
+        for raw in output.splitlines():
+            line = raw.rstrip()
+            if not line or line.lower().startswith("port"):
+                continue
+            tokens = line.split()
+            if len(tokens) < 4:
+                continue
+            port = tokens[0]
+            # Find the status token; everything before it (after port) is the Name.
+            status_idx = None
+            for i, tok in enumerate(tokens):
+                if tok in status_tokens:
+                    status_idx = i
+                    break
+            if status_idx is None:
+                continue
+            name = " ".join(tokens[1:status_idx]) if status_idx > 1 else ""
+            status = "up" if tokens[status_idx] == "connected" else "down"
+            # Remaining columns: vlan, duplex, speed, type. Walk from the right.
+            tail = tokens[status_idx + 1 :]
+            duplex = tail[1] if len(tail) > 1 else "auto"
+            speed = tail[2] if len(tail) > 2 else "auto"
+            interfaces[port] = {
+                "status": status,
+                "speed": speed.removeprefix("a-"),
+                "duplex": duplex.removeprefix("a-"),
+                "description": name or None,
+            }
+        return interfaces

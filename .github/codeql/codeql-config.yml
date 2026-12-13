@@ -1,0 +1,14 @@
+name: NETMapper CodeQL config
+paths:
+  - backend
+  - frontend/src
+paths-ignore:
+  - backend/tests
+  - backend/netmapper/alembic/versions
+  - frontend/src/**/*.test.tsx
+  - frontend/src/**/*.test.ts
+  - frontend/dist
+  - node_modules
+query-filters:
+  - exclude:
+      id: js/incomplete-sanitization

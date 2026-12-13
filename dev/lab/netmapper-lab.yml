@@ -1,0 +1,142 @@
+name: netmapper-lab
+
+# Three-node multi-vendor lab for NETMapper scanner verification.
+#
+# Nodes:
+# - nokia-switch  (Nokia SR Linux) - scanned via the nokia_srl driver.
+# - sonic-switch  (SONiC VS)       - scanned via the sonic driver.
+# - frr-switch    (FRR / Linux)    - LLDP peer + Cisco-IOS-style CLI for
+#                                    scanner testing.
+#
+# Ports published to the host (for ad-hoc ssh from your laptop):
+#   50022 -> Nokia SSH      50023 -> FRR SSH      50024 -> SONiC SSH
+# Inside the netmapper backend container, talk to the lab on the
+# host-routable IPs 172.20.20.{2,3,4} directly - that's the
+# netmapper-mgmt docker network containerlab creates.
+#
+# Credentials after this topology deploys:
+#   Nokia SR Linux:  admin / NokiaSrl1!   (vendor default; baked into the
+#                                          container image, changing it
+#                                          requires a startup-config file
+#                                          and was deferred)
+#   SONiC VS:        admin / admin        (set by exec block below)
+#   FRR:             admin / admin        (set by exec block below; SSH
+#                                          installed at the same time)
+#
+# Lab-only credentials, NOT production secrets.
+
+topology:
+  kinds:
+    nokia_srlinux:
+      image: ghcr.io/nokia/srlinux:26.7.2@sha256:0096fe3ebcafabb7253492e2060425fe027a168e0e066766d1e85efbb0b48be8
+    sonic-vs:
+      # `docker-sonic-vs:latest` is the result of `docker load -i
+      # docker-sonic-vs.gz` on the artifact published by Microsoft's
+      # Azure pipeline (Azure.sonic-buildimage.official.vs, branch=master).
+      # See dev/lab/README.md for the download path.
+      # Loaded locally with `docker load` (there is no registry to pull
+      # from), so it cannot be pinned by digest. Verify the download's
+      # checksum as described in dev/lab/README.md.
+      image: docker-sonic-vs:latest
+
+  nodes:
+    nokia-switch:
+      kind: nokia_srlinux
+      # Pin the management IP. Without this, containerlab assigns IPs in
+      # container-creation order which varies across redeploys (observed
+      # Nokia bouncing between .2 and .3 across runs). Pinning keeps the
+      # NETMapper switch entries valid across `lab-setup.sh` runs.
+      mgmt-ipv4: 172.20.20.2
+      ports:
+        - 50022:22
+
+    sonic-switch:
+      kind: sonic-vs
+      mgmt-ipv4: 172.20.20.4
+      ports:
+        - 50024:22
+      # docker-sonic-vs (Microsoft Azure pipeline artifact) ships in a
+      # minimal state - the `admin` user that SONiC documentation assumes
+      # does NOT exist in this image. Only `root` is present, with a
+      # disabled password. sshd is installed but neither autostarted nor
+      # supplied with its privilege-separation directory. The exec block
+      # below normalises ALL of that. Each step was caught the hard way:
+      #
+      #   1. `useradd -m -s /bin/bash admin` creates the user with a home
+      #      and a real shell. Without this, every subsequent chpasswd
+      #      or login attempt failed with PAM "Authentication token
+      #      manipulation error" - PAM's way of saying "user not found".
+      #   2. `echo admin:$(openssl passwd -6 admin) | chpasswd -e` sets
+      #      the password using a pre-hashed SHA-512 entry. SONiC's PAM
+      #      stack rejects plaintext-via-chpasswd; the `-e` flag bypasses
+      #      that by accepting an already-encrypted entry directly.
+      #   3. NOPASSWD sudo for the admin user so the NETMapper scanner
+      #      can run `show mac`, `show ip arp`, etc. (SONiC `show`
+      #      family wrappers may shell out to root-only paths).
+      #   4. `mkdir -p /run/sshd` - without it sshd refuses to start
+      #      with "Missing privilege separation directory".
+      #   5. `ssh-keygen -A` generates host keys (idempotent).
+      #   6. `/usr/sbin/sshd` finally starts the daemon, binding :22.
+      exec:
+        - sh -c "useradd -m -s /bin/bash admin 2>/dev/null || true"
+        - sh -c "echo \"admin:$(openssl passwd -6 admin)\" | chpasswd -e"
+        # Note: sudoers entry uses "NOPASSWD:ALL" (no space after the colon)
+        # not "NOPASSWD: ALL" - the space variant trips YAML's flow-scalar
+        # mapping detection on this exec line (": " is the mapping pair
+        # separator). Sudo accepts both forms; the no-space form keeps the
+        # YAML parse clean without needing outer YAML quotes.
+        - sh -c "mkdir -p /etc/sudoers.d && echo 'admin ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/admin && chmod 0440 /etc/sudoers.d/admin"
+        - sh -c "mkdir -p /run/sshd"
+        - sh -c "ssh-keygen -A 2>/dev/null || true"
+        - sh -c "/usr/sbin/sshd"
+        # docker-sonic-vs does NOT ship lldpd. Production SONiC runs LLDP
+        # in a dedicated docker container; the test VS image is monolithic
+        # and the lldp container is not included. Install + start lldpd
+        # directly so this node advertises itself on the data-plane links
+        # and Nokia + FRR can see it as a neighbour. Without this, A5's
+        # Topology edges only show Nokia<->FRR, missing both SONiC edges.
+        # Install sudo + lldpd. sudo is needed for the SonicScanner's
+        # `sudo lldpcli -f keyvalue show neighbors` call - lldpcli
+        # speaks to /var/run/lldpd.socket which is root-only; admin's
+        # NOPASSWD sudoers entry lets the scanner read it without
+        # exposing root SSH. apt-get is silenced because docker-sonic-vs
+        # boot is already noisy.
+        - sh -c "apt-get update >/dev/null 2>&1 && apt-get install -y sudo lldpd >/dev/null 2>&1 || true"
+        - sh -c "lldpd 2>/dev/null || true"
+
+    frr-switch:
+      kind: linux
+      image: frrouting/frr:v8.4.1@sha256:0f8c174d95add7916101077d4716822552c758b8ff3d2dcb55104f6534202e3e
+      mgmt-ipv4: 172.20.20.3
+      ports:
+        - 50023:22
+      # frrouting/frr:latest is ALPINE-based and ships with NO sshd at all -
+      # the container is purpose-built for daemons (zebra, ospfd, ...) and
+      # the FRR `vtysh` shell, not interactive SSH. The exec block below:
+      #   1) installs lldpd so the node announces itself to LLDP neighbours
+      #      (kept from the previous version of this file - load-bearing for
+      #      the LLDP-discovery side of nokia-switch + sonic-switch tests)
+      #   2) installs openssh-server, creates the `admin` user, generates
+      #      host keys, sets admin/admin, allows password auth, starts sshd
+      # `apk` (not apt-get) - this image is Alpine, not Debian.
+      exec:
+        - apk add --no-cache lldpd openssh openssh-server shadow
+        - sh -c "lldpd &"
+        - sh -c "ssh-keygen -A 2>/dev/null || true"
+        - sh -c "id admin >/dev/null 2>&1 || adduser -D -s /bin/sh admin"
+        - sh -c "echo 'admin:admin' | chpasswd"
+        - sh -c "sed -i 's/^#\\?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config"
+        - sh -c "sed -i 's/^#\\?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config"
+        - sh -c "/usr/sbin/sshd"
+
+  links:
+    # Triangle so each scannable switch sees two LLDP neighbours (one
+    # vendor peer + the FRR linux peer). This exercises the LLDP
+    # neighbour parser more thoroughly than a single point-to-point link.
+    - endpoints: ["nokia-switch:e1-1", "sonic-switch:eth1"]
+    - endpoints: ["nokia-switch:e1-2", "frr-switch:eth1"]
+    - endpoints: ["sonic-switch:eth2", "frr-switch:eth2"]
+
+mgmt:
+  network: netmapper-mgmt
+  ipv4-subnet: 172.20.20.0/24

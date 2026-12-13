@@ -1,0 +1,261 @@
+# NETMapper Helm chart - default values.
+#
+# Override these via `helm install -f my-values.yaml` or `--set key=value`.
+# Don't commit secrets to your override file; use a sealed-secrets /
+# external-secrets / SOPS path for production.
+
+# --- Image -----------------------------------------------------------------
+image:
+  # The backend image. This chart deploys the backend only; serve the
+  # frontend separately or use the Compose stack.
+  repository: ghcr.io/nx1x/netmapper-backend
+  tag: ""  # defaults to `.Chart.AppVersion` if empty
+  # Required. The image is always pulled by digest; the tag only keeps the
+  # version legible. Each release lists its digest in the release notes, or
+  # read it with: docker buildx imagetools inspect <repository>:<tag>
+  digest: ""  # sha256:...
+  pullPolicy: IfNotPresent
+  # pullSecrets: [{name: ghcr-pull-secret}]  # rendered as imagePullSecrets
+
+# --- Replicas / resources --------------------------------------------------
+# v0.1.0 ships single-replica: the in-process APScheduler and the
+# in-memory throttle / quiet-hours state are per-process. Increasing
+# replicas without a Redis-backed coordination layer will fire the
+# scheduler multiple times and drop in-flight throttle counters.
+# Redis-backed coordination is on the roadmap (see ROADMAP.md).
+replicaCount: 1
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+
+# --- Pod hardening ---------------------------------------------------------
+# The image runs as uid/gid 1001 (user "netmapper"). The root filesystem is
+# read-only; /tmp and /var/lib/netmapper (the IEEE vendor cache) are
+# emptyDir volumes. The pod gets no Kubernetes API token
+# (automountServiceAccountToken: false, always).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+
+# Size limits for the two writable emptyDir volumes.
+tmpVolumeSizeLimit: 64Mi
+cacheVolumeSizeLimit: 64Mi
+
+# --- Database --------------------------------------------------------------
+# This chart does not bundle Postgres. Run PostgreSQL 16 yourself (a managed
+# service or an operator such as CloudNativePG) and give the chart a Secret.
+#
+# NETMapper uses two database roles:
+#   - the runtime role (DATABASE_URL): SELECT, INSERT, UPDATE and DELETE on
+#     tables, USAGE and SELECT on sequences. The app runs with this one.
+#   - the owner role (DATABASE_MIGRATION_URL): owns the schema and runs the
+#     migrations (`alembic upgrade heads`).
+# Create both with deploy/postgres-init/netmapper-roles.psql and
+# netmapper-grants.psql (see docs/install/helm.md).
+externalDatabase:
+  # Required. Name of an existing Secret that holds the connection strings
+  # (`postgresql+psycopg://user:pass@host:5432/db`).
+  existingSecret: ""
+  # Key in that Secret with the runtime role URL.
+  urlKey: database-url
+  # Key with the owner role URL, used only by the migrations. Empty: no
+  # owner URL, so the migrations run with the runtime role (single-role
+  # setup, not recommended: the runtime role then needs DDL rights).
+  migrationUrlKey: database-migration-url
+  # Secret that holds migrationUrlKey. Empty: existingSecret. Use a separate
+  # Secret to keep the owner credentials away from anything else that reads
+  # the runtime Secret.
+  migrationSecret: ""
+
+# --- Migrations ------------------------------------------------------------
+migrations:
+  job:
+    # A Helm hook Job runs `alembic upgrade heads` with the owner role
+    # before every install and upgrade. The Deployment then gets
+    # NETMAPPER_SKIP_MIGRATIONS=true and never sees the owner URL.
+    # false: the backend container migrates at start, with the owner URL in
+    # its environment (the entrypoint removes it before uvicorn starts).
+    enabled: true
+    # Seconds the hook Job may run before Kubernetes stops it.
+    activeDeadlineSeconds: 600
+    backoffLimit: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 512Mi
+
+# --- Secrets ---------------------------------------------------------------
+secrets:
+  # Required. Name of an existing Secret with these keys:
+  #   encryption-key: the Fernet key for switch credentials, notification
+  #     config and AI provider keys. Losing it makes every stored secret
+  #     unrecoverable; back it up. Generate one with:
+  #       python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+  #   jwt-secret: signs login sessions (at least 32 bytes). Generate one with:
+  #       python -c "import secrets; print(secrets.token_urlsafe(48))"
+  #   metrics-token: bearer token for GET /metrics (see metricsTokenKey).
+  # The chart sets NETMAPPER_ENV=production, so the backend refuses to start
+  # if the encryption key or the JWT secret is missing or weak.
+  existingSecret: ""
+  # Key in existingSecret with the /metrics bearer token. Required by
+  # default: without a token, /metrics is open to every pod that can reach
+  # the backend Service. Set to "" only if a NetworkPolicy already limits
+  # who can reach port 8000.
+  metricsTokenKey: metrics-token
+
+# --- Proxy and public URL --------------------------------------------------
+# Addresses that uvicorn trusts to set X-Forwarded-For and
+# X-Forwarded-Proto: a comma-separated list of IPs or CIDRs. Set it to the
+# pod CIDR (or the pod IPs) of your ingress controller, so the audit log and
+# the login rate limit see the real client IP. The default trusts only the
+# pod itself: the app then sees the ingress controller IP for every request.
+# Too wide an entry fails the render, because it would let any client forge
+# its IP: "*", 0.0.0.0, ::, an IPv4 prefix shorter than /8 or an IPv6
+# prefix shorter than /16.
+forwardedAllowIps: "127.0.0.1"
+
+# Public URL of the app, for example https://netmapper.example.com. Used in
+# password-reset links. Empty: the chart uses https://<first ingress TLS
+# host> when the Ingress is on and has TLS; otherwise no URL is set and
+# password-reset email is disabled.
+baseUrl: ""
+
+# --- Service ---------------------------------------------------------------
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8000
+
+# --- Ingress ---------------------------------------------------------------
+# The Ingress routes only the API paths in `apiPaths` to the backend.
+# /metrics, /docs, /redoc and /openapi.json are not routed, so they are not
+# reachable through the Ingress.
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    # Recommended: TLS via cert-manager + a ClusterIssuer named
+    # letsencrypt-prod. The cert-manager annotation provisions the TLS
+    # cert automatically.
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+  # One entry per host name. Do not set `paths` here: the routed paths come
+  # from `apiPaths` below, and the chart refuses a host with `paths`.
+  hosts:
+    - host: netmapper.example.com
+  # Strongly recommended. Without TLS, passwords and session cookies cross
+  # the network in clear text.
+  tls: []
+  # tls:
+  #   - secretName: netmapper-tls
+  #     hosts:
+  #       - netmapper.example.com
+  # Backend path prefixes the web frontend calls. Keep in sync with the
+  # backend prefix list in frontend/nginx.conf, without /metrics and
+  # /openapi.json. Each is a Prefix match on whole path segments, so
+  # /me does not match /metrics.
+  apiPaths:
+    - /devices
+    - /devices.csv
+    - /switches
+    - /scan
+    - /scans
+    - /scan-schedules
+    - /scan-history
+    - /neighbors
+    - /history
+    - /health
+    - /ready
+    - /capabilities
+    - /system
+    - /auth
+    - /login
+    - /me
+    - /users
+    - /alerts
+    - /alert-rules
+    - /alert-rule-templates
+    - /alert-deliveries
+    - /notification-channels
+    - /audit-log
+    - /audit-logs
+    - /admin
+    - /tools
+    - /dhcp
+    - /update-check
+    - /stats
+    - /ai
+    - /organization
+    - /legal
+
+# --- NetworkPolicy ---------------------------------------------------------
+# Off by default: it needs a CNI that enforces NetworkPolicy, and the right
+# `ingressFrom` peers depend on your ingress controller. When on, only the
+# peers in `ingressFrom` may reach port 8000. Egress stays open: the backend
+# must reach the database, DNS, your switches over SSH, and notification
+# webhooks.
+networkPolicy:
+  enabled: false
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+  # Add a Prometheus peer here if it scrapes /metrics, for example:
+  #   - namespaceSelector:
+  #       matchLabels:
+  #         kubernetes.io/metadata.name: monitoring
+
+# --- App config ------------------------------------------------------------
+env:
+  # The chart sets these itself and ignores them in this map:
+  # NETMAPPER_ENV (always "production", secret gate on), DATABASE_URL,
+  # DATABASE_MIGRATION_URL, NETMAPPER_SKIP_MIGRATIONS,
+  # NETMAPPER_FORWARDED_ALLOW_IPS, NETMAPPER_BASE_URL,
+  # NETMAPPER_METRICS_TOKEN, NETMAPPER_ENCRYPTION_KEY, NETMAPPER_JWT_SECRET.
+  # Scheduler runs in this replica (per the single-replica caveat above).
+  NETMAPPER_SCHEDULER_ENABLED: "true"
+  # Optional: DHCP visibility via Kea Control Agent. Leave unset to
+  # disable the feature (the backend returns 503 from /dhcp/leases).
+  # DHCP_KEA_URL: "http://kea-ca:8000/"
+  # DHCP_KEA_USERNAME: "admin"
+  # DHCP_KEA_PASSWORD: ""  # via Secret, never hardcoded
+  # DHCP_KEA_REFRESH_INTERVAL_SECONDS: "300"
+
+# --- Probes ---------------------------------------------------------------
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8000
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 5
+
+readinessProbe:
+  httpGet:
+    path: /ready
+    port: 8000
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5

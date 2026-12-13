@@ -1,0 +1,24 @@
+{
+  "arp-entries": [
+    {
+      "ip-address": "192.168.10.1",
+      "mac-address": "aa:bb:cc:dd:ee:01",
+      "vlan-tag": 10
+    },
+    {
+      "ip-address": "192.168.20.1",
+      "mac-address": "aa:bb:cc:dd:ee:02",
+      "vlan-tag": 20
+    },
+    {
+      "ip-address": "10.0.0.254",
+      "mac-address": "aa:bb:cc:dd:ee:03",
+      "vlan-tag": 100
+    },
+    {
+      "ip-address": "172.16.1.1",
+      "mac-address": "aa:bb:cc:dd:ee:04",
+      "vlan-tag": 0
+    }
+  ]
+}

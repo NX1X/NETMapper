@@ -1,0 +1,470 @@
+# NETMapper - the stack for running a release.
+#
+#   1. Copy .env.example to .env and fill in the values it marks as required.
+#   2. docker compose up -d
+#   3. Read the one-time setup code: docker compose logs backend | grep "SETUP CODE"
+#   4. Open the app and enter the code on the first-setup page.
+#
+# This file works on its own: download it, write .env next to it, run
+# "docker compose up -d". The minimum .env is in docs/install/docker-compose.md.
+# Needs Docker Compose 2.23.1 or later (inline configs).
+#
+# Nothing here is built from source: the images are the published release,
+# pinned by version AND digest (a tag can be repointed upstream, a digest
+# cannot). Each release lists its digests in the GitHub release notes.
+#
+# Recommended for any host: the HTTPS overlay.
+#   docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
+# The first certificate needs one extra step: see docs/operations/https.md.
+# Without it, port 80 is plain HTTP on every interface (NETMAPPER_BIND),
+# so passwords and session cookies cross the network in clear text.
+#
+# Database roles (the netmapper_init_* configs at the end of this file create
+# them on the first start):
+#   POSTGRES_USER        superuser. Stays inside the db container.
+#   POSTGRES_OWNER_USER  owns the schema; the backend runs the migrations
+#                        with it (DATABASE_MIGRATION_URL).
+#   POSTGRES_APP_USER    runtime role; the app connects with it
+#                        (DATABASE_URL). SELECT, INSERT, UPDATE, DELETE only.
+#
+# Backup, upgrade and rollback: scripts/backup.sh, scripts/upgrade.sh and
+# scripts/rollback.sh run against this file (docs/operations/upgrade.md).
+#
+# Contributors: docker-compose.dev.yml builds from source with hot reload.
+services:
+  db:
+    image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-netmapper}
+      # Read by 10-netmapper-roles.sh (the netmapper_init_roles_sh config),
+      # which creates the two roles when the volume is first created.
+      POSTGRES_OWNER_USER: ${POSTGRES_OWNER_USER:-netmapper_owner}
+      POSTGRES_OWNER_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?set POSTGRES_OWNER_PASSWORD in .env}
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-netmapper_app}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    # The role scripts. The postgres image runs them once, when pg_data is
+    # first created. They stay in the container, so this re-runs them on an
+    # existing volume (for example after a password change in .env):
+    #   docker compose exec db sh /docker-entrypoint-initdb.d/10-netmapper-roles.sh
+    configs:
+      - source: netmapper_init_roles_sh
+        target: /docker-entrypoint-initdb.d/10-netmapper-roles.sh
+        mode: 0555
+      - source: netmapper_init_roles_psql
+        target: /docker-entrypoint-initdb.d/netmapper-roles.psql
+        mode: 0444
+      - source: netmapper_init_roles_env_psql
+        target: /docker-entrypoint-initdb.d/netmapper-roles-env.psql
+        mode: 0444
+      - source: netmapper_init_grants_psql
+        target: /docker-entrypoint-initdb.d/netmapper-grants.psql
+        mode: 0444
+    healthcheck:
+      # Over TCP on purpose: during the first-start init the server listens
+      # on the socket only, so this stays unhealthy until the roles exist.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - netmapper
+
+  backend:
+    image: nx1x/netmapper-backend:${NETMAPPER_VERSION:?set NETMAPPER_VERSION in .env (see the release notes)}@${NETMAPPER_BACKEND_DIGEST:?set NETMAPPER_BACKEND_DIGEST in .env (see the release notes)}
+    volumes:
+      # Keeps the 6 MB IEEE vendor database across restarts, so a
+      # restart does not re-download it.
+      - oui_cache:/var/lib/netmapper
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Derived from the POSTGRES_* values above; no need to repeat them.
+      # Runtime role: the app connects with it.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_APP_USER:-netmapper_app}:${POSTGRES_APP_PASSWORD}@db:5432/${POSTGRES_DB:-netmapper}
+      # Owner role: only for `alembic upgrade heads` at start and in
+      # scripts/upgrade.sh. The entrypoint removes it before uvicorn starts.
+      DATABASE_MIGRATION_URL: postgresql+psycopg://${POSTGRES_OWNER_USER:-netmapper_owner}:${POSTGRES_OWNER_PASSWORD}@db:5432/${POSTGRES_DB:-netmapper}
+      # Server-side limits for the app's sessions, in ms. Empty: the
+      # defaults (60 s per statement, 30 s lock wait, 10 min idle in a
+      # transaction). The migrations are not limited.
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-}
+      DB_LOCK_TIMEOUT_MS: ${DB_LOCK_TIMEOUT_MS:-}
+      DB_IDLE_IN_TX_TIMEOUT_MS: ${DB_IDLE_IN_TX_TIMEOUT_MS:-}
+      NETMAPPER_ENV: production
+      # Public URL of the app, for example https://netmapper.example.com.
+      # Used in password-reset links. Empty: password-reset email is
+      # disabled until you set it.
+      NETMAPPER_BASE_URL: ${NETMAPPER_BASE_URL:-}
+      # uvicorn trusts X-Forwarded-For only from the frontend nginx (its
+      # fixed address below). With docker-compose.https.yml too: the frontend
+      # nginx takes the client address from the overlay nginx, so the
+      # backend still trusts only the frontend.
+      NETMAPPER_FORWARDED_ALLOW_IPS: ${NETMAPPER_SUBNET_PREFIX:-10.247.53}.10
+      NETMAPPER_JWT_SECRET: ${NETMAPPER_JWT_SECRET:?set NETMAPPER_JWT_SECRET in .env}
+      NETMAPPER_ENCRYPTION_KEY: ${NETMAPPER_ENCRYPTION_KEY:?set NETMAPPER_ENCRYPTION_KEY in .env}
+      # Empty means unset: the value from Settings > Advanced (default 60) applies.
+      NETMAPPER_JWT_EXPIRE_MINUTES: ${NETMAPPER_JWT_EXPIRE_MINUTES:-}
+      # Cookies are Secure by default. Set false in .env only for plain HTTP.
+      NETMAPPER_COOKIE_SECURE: ${NETMAPPER_COOKIE_SECURE:-true}
+      # The one registry setting that keeps a compose default. A release
+      # install is expected to run its scan schedules, and the operator
+      # can still turn scheduled scans off with the separate
+      # NETMAPPER_AUTO_SCAN_ENABLED kill switch in Settings > Advanced.
+      NETMAPPER_SCHEDULER_ENABLED: ${NETMAPPER_SCHEDULER_ENABLED:-true}
+      NETMAPPER_AUDIT_RETENTION_DAYS: ${NETMAPPER_AUDIT_RETENTION_DAYS:-}
+      # Empty on purpose: these are managed in Settings > Advanced, and a
+      # value here pins them read-only in the UI. An empty value is
+      # treated as unset, so the application default applies.
+      NETMAPPER_LOGIN_RATELIMIT: ${NETMAPPER_LOGIN_RATELIMIT:-}
+      NETMAPPER_SCAN_COOLDOWN_SECONDS: ${NETMAPPER_SCAN_COOLDOWN_SECONDS:-}
+      NETMAPPER_SCAN_USER_HOURLY_LIMIT: ${NETMAPPER_SCAN_USER_HOURLY_LIMIT:-}
+      # Anonymous usage statistics (on by default). Set false in .env to opt out.
+      NETMAPPER_TELEMETRY_ENABLED: ${NETMAPPER_TELEMETRY_ENABLED:-}
+      # PostHog destination for the daily ping. No defaults: the ping goes to
+      # PostHog only when both the key and the host are set.
+      NETMAPPER_TELEMETRY_POSTHOG_KEY: ${NETMAPPER_TELEMETRY_POSTHOG_KEY:-}
+      NETMAPPER_TELEMETRY_POSTHOG_HOST: ${NETMAPPER_TELEMETRY_POSTHOG_HOST:-}
+      # Self-hosted collector for the daily ping. Empty: not used.
+      NETMAPPER_TELEMETRY_URL: ${NETMAPPER_TELEMETRY_URL:-}
+      # Crash reporting. Has no effect in 0.1.0: the backend never starts
+      # the Sentry client (see PRIVACY.md).
+      NETMAPPER_SENTRY_DSN: ${NETMAPPER_SENTRY_DSN:-}
+      # Cross-origin callers allowed, comma-separated. Empty: none, which is
+      # right when the browser reaches the app and API on the same origin.
+      NETMAPPER_CORS_ORIGINS: ${NETMAPPER_CORS_ORIGINS:-}
+      # Bearer token for /metrics. Empty: /metrics needs no token. The
+      # frontend does not serve /metrics on the published port either way.
+      NETMAPPER_METRICS_TOKEN: ${NETMAPPER_METRICS_TOKEN:-}
+      # DEBUG, INFO, WARNING, ERROR or CRITICAL. Must not be empty.
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - |
+          python -c "import urllib.request, sys
+          try:
+              r = urllib.request.urlopen('http://localhost:8000/ready', timeout=3)
+              sys.exit(0 if 200 <= r.status < 300 else 1)
+          except Exception:
+              sys.exit(1)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    networks:
+      - netmapper
+
+  frontend:
+    image: nx1x/netmapper-frontend:${NETMAPPER_VERSION:?set NETMAPPER_VERSION in .env (see the release notes)}@${NETMAPPER_FRONTEND_DIGEST:?set NETMAPPER_FRONTEND_DIGEST in .env (see the release notes)}
+    restart: always
+    depends_on:
+      backend:
+        condition: service_healthy
+    # The frontend's nginx serves the app and proxies the API to the backend,
+    # so this is the only published port. Plain HTTP. NETMAPPER_BIND picks
+    # the host address: 0.0.0.0 (the default) is every interface, so other
+    # machines on the LAN can reach it; 127.0.0.1 is this host only.
+    ports:
+      - "${NETMAPPER_BIND:-0.0.0.0}:${NETMAPPER_HTTP_PORT:-80}:8080"
+    # The frontend nginx closes the connection (444) for a Host it does not
+    # know. It knows localhost, IP addresses and "frontend". This drop-in adds
+    # the DNS names in NETMAPPER_SERVER_NAMES.
+    configs:
+      - source: frontend_server_names
+        target: /etc/nginx/netmapper.d/server-names.conf
+    networks:
+      netmapper:
+        # Fixed, so the backend can trust X-Forwarded-For from this address
+        # only (NETMAPPER_FORWARDED_ALLOW_IPS above).
+        ipv4_address: ${NETMAPPER_SUBNET_PREFIX:-10.247.53}.10
+
+configs:
+  # Space-separated DNS names users type to reach the app over plain HTTP,
+  # for example "netmapper netmapper.lan". Empty: only localhost and IP
+  # addresses work. netmapper.invalid is a placeholder that can never
+  # resolve (the .invalid domain is reserved), so it accepts nothing extra.
+  #
+  # NETMAPPER_TRUSTED_PROXY: address of your own reverse proxy in front of
+  # the frontend. The frontend then takes the client address from that
+  # proxy's X-Forwarded-For. Empty: no proxy is trusted. For a proxy on this
+  # host, set NETMAPPER_BIND=127.0.0.1 and NETMAPPER_TRUSTED_PROXY to the
+  # network gateway, <NETMAPPER_SUBNET_PREFIX>.1 (docs/operations/https.md).
+  # One address or CIDR. The frontend refuses to start with "*", 0.0.0.0,
+  # ::, an IPv4 prefix shorter than /8 or an IPv6 prefix shorter than /16
+  # (frontend/docker-entrypoint.d/05-netmapper-check-real-ip.sh).
+  frontend_server_names:
+    content: |
+      server_name ${NETMAPPER_SERVER_NAMES:-netmapper.invalid};
+      ${NETMAPPER_TRUSTED_PROXY:+set_real_ip_from ${NETMAPPER_TRUSTED_PROXY};}
+
+  # Database init scripts for the db service. GENERATED: copies of the files
+  # in deploy/postgres-init/, which are the source. Do not edit them here.
+  # Edit the file, then run scripts/check-compose-init.sh --fix. CI fails
+  # when a copy differs from its file. Every "$" of a file is "$$" here,
+  # because Compose would otherwise read it as a variable. They hold no
+  # secrets: the scripts read the passwords from the db environment.
+  netmapper_init_roles_sh:
+    content: |
+      #!/bin/sh
+      # 10-netmapper-roles.sh - create the NETMapper database roles in the
+      # postgres container.
+      #
+      # docker-compose.yml holds an inline copy of this file and of the three
+      # .psql files (the netmapper_init_* configs), and puts them in
+      # /docker-entrypoint-initdb.d. The files in deploy/postgres-init/ are the
+      # source. After a change here, run scripts/check-compose-init.sh --fix.
+      # The postgres image runs this script once, when the database volume is
+      # first created, as the postgres OS user, with a temporary server that
+      # listens on the local socket only.
+      #
+      # It is idempotent. To add the roles to an existing volume (an install from
+      # before the role split), or to apply changed role passwords from .env:
+      #   docker compose exec db sh /docker-entrypoint-initdb.d/10-netmapper-roles.sh
+      #
+      # Reads from the container environment (set by docker-compose.yml):
+      #   POSTGRES_USER            superuser, used only here
+      #   POSTGRES_DB              database name
+      #   POSTGRES_OWNER_USER      owner role (schema owner, runs migrations)
+      #   POSTGRES_OWNER_PASSWORD
+      #   POSTGRES_APP_USER        runtime role (the app connects with it)
+      #   POSTGRES_APP_PASSWORD
+      #
+      # No "exit" on success: the postgres image sources this file when it is not
+      # executable, and an exit would end its entrypoint.
+
+      # Only -e: when sourced, a -u here would leak into the image entrypoint.
+      set -e
+
+      _nm_dir="$$(dirname "$$0")"
+      # When sourced, $$0 is the entrypoint, not this file.
+      [ -f "$$_nm_dir/netmapper-roles.psql" ] || _nm_dir=/docker-entrypoint-initdb.d
+
+      : "$${POSTGRES_OWNER_USER:?POSTGRES_OWNER_USER is not set}"
+      : "$${POSTGRES_OWNER_PASSWORD:?POSTGRES_OWNER_PASSWORD is not set}"
+      : "$${POSTGRES_APP_USER:?POSTGRES_APP_USER is not set}"
+      : "$${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is not set}"
+
+      if [ "$$POSTGRES_OWNER_USER" = "$$POSTGRES_APP_USER" ] \
+        || [ "$$POSTGRES_OWNER_USER" = "$$POSTGRES_USER" ] \
+        || [ "$$POSTGRES_APP_USER" = "$$POSTGRES_USER" ]; then
+        echo "netmapper-roles: POSTGRES_USER, POSTGRES_OWNER_USER and POSTGRES_APP_USER must be three different names." >&2
+        exit 1
+      fi
+
+      echo "netmapper-roles: creating roles $$POSTGRES_OWNER_USER (owner) and $$POSTGRES_APP_USER (runtime) in $$POSTGRES_DB"
+
+      # Local socket, so the superuser needs no password inside the container.
+      # The role passwords are not on the command line (where any process could
+      # read them): netmapper-roles.psql reads POSTGRES_OWNER_PASSWORD and
+      # POSTGRES_APP_PASSWORD from the environment with \getenv.
+      POSTGRES_OWNER_PASSWORD="$$POSTGRES_OWNER_PASSWORD" \
+      POSTGRES_APP_PASSWORD="$$POSTGRES_APP_PASSWORD" \
+      psql -X -q -v ON_ERROR_STOP=1 \
+        -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" \
+        -v db="$$POSTGRES_DB" \
+        -v owner="$$POSTGRES_OWNER_USER" -v app="$$POSTGRES_APP_USER" \
+        -f "$$_nm_dir/netmapper-roles.psql"
+
+      # Grants run as the owner, so the default privileges are FOR ROLE owner.
+      psql -X -q -v ON_ERROR_STOP=1 \
+        -U "$$POSTGRES_OWNER_USER" -d "$$POSTGRES_DB" \
+        -v owner="$$POSTGRES_OWNER_USER" -v app="$$POSTGRES_APP_USER" \
+        -f "$$_nm_dir/netmapper-grants.psql"
+
+      echo "netmapper-roles: done"
+  netmapper_init_roles_psql:
+    content: |
+      -- netmapper-roles.psql - create the two NETMapper database roles.
+      --
+      -- Run as a superuser (or, on a managed database, the admin role the provider
+      -- gives you), connected to the NETMapper database. Idempotent: run it again
+      -- to reset the passwords or to repair ownership.
+      --
+      --   POSTGRES_OWNER_PASSWORD='...' POSTGRES_APP_PASSWORD='...' \
+      --   psql -v ON_ERROR_STOP=1 -d netmapper \
+      --     -v db=netmapper -v owner=netmapper_owner -v app=netmapper_app \
+      --     -f netmapper-roles.psql
+      --
+      -- Passwords: from the environment variables POSTGRES_OWNER_PASSWORD and
+      -- POSTGRES_APP_PASSWORD, so they do not show in the process list.
+      -- netmapper-roles-env.psql, in the same folder, reads them with \getenv
+      -- (psql 15 or later). With an older psql, give both passwords with
+      -- -v owner_password=... -v app_password=... (or \set): when both are set
+      -- this way, the environment file is not read. A missing password stops the
+      -- script.
+      --
+      -- Then run netmapper-grants.psql as the owner role.
+      --
+      -- Roles:
+      --   owner  Owns the database, the public schema and every table. Runs the
+      --          migrations (DATABASE_MIGRATION_URL). Not a superuser.
+      --   app    The runtime role (DATABASE_URL). Can connect and use the public
+      --          schema; netmapper-grants.psql gives it SELECT, INSERT, UPDATE and
+      --          DELETE on tables and USAGE and SELECT on sequences. It cannot
+      --          create, alter or drop anything, and cannot create temp tables.
+      --
+      -- The Docker Compose stack runs this file from 10-netmapper-roles.sh when the
+      -- database volume is first created.
+
+      \set ON_ERROR_STOP 1
+
+      -- Passwords from the environment, unless both are already set (see the
+      -- header). \getenv is in its own file because psql before 15 refuses an
+      -- unknown command even in a skipped \if branch; \ir is known to every psql.
+      \set nm_read_env true
+      \if :{?owner_password}
+      \if :{?app_password}
+      \set nm_read_env false
+      \endif
+      \endif
+      \if :nm_read_env
+      \ir netmapper-roles-env.psql
+      \endif
+      \if :{?owner_password}
+      \else
+      DO $$$$ BEGIN RAISE EXCEPTION 'netmapper-roles.psql: no owner password: set POSTGRES_OWNER_PASSWORD'; END $$$$;
+      \endif
+      \if :{?app_password}
+      \else
+      DO $$$$ BEGIN RAISE EXCEPTION 'netmapper-roles.psql: no app password: set POSTGRES_APP_PASSWORD'; END $$$$;
+      \endif
+
+      -- Create the roles when they are missing. CREATE ROLE has no IF NOT EXISTS,
+      -- so build the statement and run it with \gexec.
+      SELECT format('CREATE ROLE %I LOGIN', :'owner')
+       WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'owner')
+      \gexec
+      SELECT format('CREATE ROLE %I LOGIN', :'app')
+       WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app')
+      \gexec
+
+      -- Always (re)set the attributes and passwords, so a re-run repairs drift.
+      ALTER ROLE :"owner" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'owner_password';
+      ALTER ROLE :"app"   WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
+
+      -- The owner role owns the database and the public schema. On a managed
+      -- database whose admin is not a superuser, the admin may first need
+      -- "GRANT <owner> TO <admin>" for these two statements.
+      ALTER DATABASE :"db" OWNER TO :"owner";
+      ALTER SCHEMA public OWNER TO :"owner";
+
+      -- Nobody else may connect or create temporary tables. Only the app role gets
+      -- CONNECT back. Nobody but the owner may create objects in public.
+      REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+      GRANT CONNECT ON DATABASE :"db" TO :"app";
+      REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      REVOKE ALL ON SCHEMA public FROM :"app";
+      GRANT USAGE ON SCHEMA public TO :"app";
+
+      -- Repair an install from before the role split: hand every object in public
+      -- that the owner role does not own yet to it. A fresh database has none.
+      -- Sequences that belong to a table column move with their table.
+      SELECT format('ALTER TABLE public.%I OWNER TO %I', c.relname, :'owner')
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public'
+         AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+         AND pg_get_userbyid(c.relowner) <> :'owner'
+      \gexec
+      SELECT format('ALTER SEQUENCE public.%I OWNER TO %I', c.relname, :'owner')
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public'
+         AND c.relkind = 'S'
+         AND pg_get_userbyid(c.relowner) <> :'owner'
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_depend d
+            WHERE d.objid = c.oid AND d.classid = 'pg_class'::regclass
+              AND d.deptype IN ('a', 'i'))
+      \gexec
+      SELECT format('ALTER TYPE public.%I OWNER TO %I', t.typname, :'owner')
+        FROM pg_type t
+        JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE n.nspname = 'public'
+         AND t.typtype IN ('e', 'd')
+         AND pg_get_userbyid(t.typowner) <> :'owner'
+      \gexec
+  netmapper_init_roles_env_psql:
+    content: |
+      -- netmapper-roles-env.psql - read the role passwords from the environment.
+      --
+      -- Included by netmapper-roles.psql (\ir) unless both passwords were given
+      -- with -v or \set. Needs psql 15 or later (\getenv). A variable that is not
+      -- in the environment leaves the psql variable as it is.
+      --
+      -- The postgres image ignores *.psql files in /docker-entrypoint-initdb.d,
+      -- so this file runs only through netmapper-roles.psql.
+
+      \getenv owner_password POSTGRES_OWNER_PASSWORD
+      \getenv app_password POSTGRES_APP_PASSWORD
+  netmapper_init_grants_psql:
+    content: |
+      -- netmapper-grants.psql - give the runtime role its table rights.
+      --
+      -- Run as the OWNER role, connected to the NETMapper database, after
+      -- netmapper-roles.psql. Idempotent. Run it again after a restore, or any time
+      -- the runtime role seems to miss a right.
+      --
+      --   psql -v ON_ERROR_STOP=1 -d netmapper -U netmapper_owner \
+      --     -v owner=netmapper_owner -v app=netmapper_app \
+      --     -f netmapper-grants.psql
+      --
+      -- The runtime role gets SELECT, INSERT, UPDATE and DELETE on tables and
+      -- USAGE and SELECT on sequences. Nothing else: no CREATE, ALTER, DROP,
+      -- TRUNCATE, REFERENCES or TRIGGER. Two exceptions, below:
+      --   audit_log       SELECT, INSERT and DELETE only. No UPDATE, so the app
+      --                   cannot rewrite a past audit row. DELETE stays because
+      --                   the retention job (netmapper/audit_retention.py) prunes
+      --                   old rows as the runtime role.
+      --   alembic_version SELECT only. Only the owner role runs migrations.
+      -- Migration 0053 applies the same two exceptions, for a database where
+      -- this file ran before the tables existed (the Compose first start).
+
+      \set ON_ERROR_STOP 1
+
+      GRANT USAGE ON SCHEMA public TO :"app";
+
+      -- Tables and sequences that exist now.
+      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app";
+      GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app";
+
+      -- Tables and sequences that later migrations create. The migrations run as
+      -- the owner role, so default privileges FOR ROLE owner cover them.
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app";
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
+        GRANT USAGE, SELECT ON SEQUENCES TO :"app";
+
+      -- The two exceptions. Each statement runs only when its table exists, so the
+      -- file still works on an empty database.
+      SELECT format('REVOKE UPDATE, TRUNCATE ON public.audit_log FROM %I', :'app')
+       WHERE to_regclass('public.audit_log') IS NOT NULL
+      \gexec
+      SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.alembic_version FROM %I', :'app')
+       WHERE to_regclass('public.alembic_version') IS NOT NULL
+      \gexec
+
+volumes:
+  oui_cache:
+  pg_data:
+
+networks:
+  netmapper:
+    ipam:
+      config:
+        # A /24 for this stack only. Change NETMAPPER_SUBNET_PREFIX in .env if
+        # it clashes with a network you use (three octets, for example
+        # 10.247.53). .10 is the frontend and .11 the HTTPS overlay nginx;
+        # the other containers get addresses from .128 up, so they never
+        # take a fixed one.
+        - subnet: ${NETMAPPER_SUBNET_PREFIX:-10.247.53}.0/24
+          ip_range: ${NETMAPPER_SUBNET_PREFIX:-10.247.53}.128/25
+          gateway: ${NETMAPPER_SUBNET_PREFIX:-10.247.53}.1

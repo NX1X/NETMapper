@@ -1,0 +1,105 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in NETMapper
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fill out every required field. Remove any switch passwords, tokens,
+        or credentials before submitting - they will be visible to the public.
+
+  - type: checkboxes
+    id: existing_search
+    attributes:
+      label: Pre-flight check
+      options:
+        - label: I searched existing issues and this has not been reported before
+          required: true
+
+  - type: input
+    id: summary
+    attributes:
+      label: Bug summary
+      description: One sentence describing the problem.
+      placeholder: "Scanner returns empty interface list for Nokia SRL after upgrade to v0.x.y"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: NETMapper version
+      description: >
+        Open /api/capabilities on your instance - it returns {"version": "..."}.
+        Paste the value here, or the git SHA if you are running from source.
+      placeholder: "0.1.0  or  git:a1b2c3d"
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version (frontend bugs only)
+      description: >
+        For API / scanner / backend-only bugs write "backend only".
+      placeholder: "Firefox 126  /  Chrome 124  /  backend only"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment mode
+      options:
+        - Docker Compose
+        - Helm
+        - Bare-metal
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal, numbered steps. Include the exact API call or UI action.
+      placeholder: |
+        1. Add a switch (vendor: Nokia SRL, IP: 192.168.1.1)
+        2. POST /scan
+        3. GET /switches/{id}/interfaces
+        4. Response body is []
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should have happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include error messages and HTTP status codes.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >
+        If scripts/collect-diagnostics.sh exists, run it and paste the output.
+        Otherwise paste the relevant docker logs output:
+        `docker compose logs --tail=100 backend`.
+        Strip credentials before pasting.
+      render: text
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Attach screenshots for UI issues. Leave blank for backend-only bugs.

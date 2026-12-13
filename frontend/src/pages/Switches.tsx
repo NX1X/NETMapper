@@ -1,0 +1,833 @@
+// Switches Management Page
+// Includes SSH key auth UI (auth_method radio + key fields + has_ssh_key chip).
+// Column definitions live in Switches.columns.ts; ImportDialog lives in Switches.dialog.tsx.
+
+import React, { useEffect, useState } from 'react';
+import {
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CircularProgress,
+  Chip,
+  Divider,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  FormControlLabel,
+  FormLabel,
+  IconButton,
+  MenuItem,
+  Paper,
+  Radio,
+  RadioGroup,
+  TextField,
+  Typography,
+  Alert,
+  Tooltip,
+  Stack,
+  useTheme,
+} from '@mui/material';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import {
+  Add as AddIcon,
+  Edit as EditIcon,
+  Delete as DeleteIcon,
+  FileUpload as FileUploadIcon,
+  Refresh as RefreshIcon,
+  PlayArrow as ScanIcon,
+  Key as KeyIcon,
+  HelpOutlined as HelpIcon,
+  RotateRight as RotateIcon,
+} from '@mui/icons-material';
+import { ContextHelpDrawer } from '../components/ContextHelpDrawer';
+import { PageTour } from '../components/PageTour';
+import { EmptyState } from '../components/EmptyState';
+import { PageSettingsLink } from '../components/PageSettingsLink';
+import { getTourForPage, isTourSeen } from '../hooks/usePageTours';
+import { DataGrid, type GridRowSelectionModel } from '@mui/x-data-grid';
+import { switchApi, switchRotationApi } from '../services/api';
+import { usePolling } from '../hooks/usePolling';
+import { useToast } from '../hooks/useToast';
+import type { Switch, SwitchInput, EntityStatus } from '../types';
+import { DEVICE_TYPES } from '../types';
+import { formatDistanceToNow } from 'date-fns';
+import { makeSwitchColumns } from './Switches.columns';
+import { ImportDialog } from './Switches.dialog';
+import { StatusChip } from '../components/StatusChip';
+import { STATUS_FILTER_OPTIONS } from '../components/statusChipOptions';
+
+interface SwitchesProps {
+  /** Whether a scan is currently in-flight (controls button disabled state). */
+  scanning: boolean;
+  /** Start a network scan. Provided by App.tsx from the global useStartScan instance. */
+  handleScan: () => Promise<void>;
+  /** Optional callback to open the per-switch detail page. */
+  onNavigateToDetail?: (switchId: number) => void;
+}
+
+export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavigateToDetail }) => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const pushToast = useToast();
+
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingSwitch, setEditingSwitch] = useState<Switch | null>(null);
+  const [formData, setFormData] = useState<SwitchInput>({
+    name: '',
+    ip_address: '',
+    username: '',
+    password: '',
+    device_type: null,
+    port: 22,
+    auth_method: 'password',
+  });
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  // SSH key auth state
+  const [authMethod, setAuthMethod] = useState<'password' | 'ssh_key'>('password');
+  const [sshKeyPrivate, setSshKeyPrivate] = useState('');
+  const [sshKeyPassphrase, setSshKeyPassphrase] = useState('');
+  const [showReplaceKey, setShowReplaceKey] = useState(false);
+  // Show the key fields unless we edit a switch that already has a stored key
+  // and the user has not asked to replace it.
+  const needKeyInput = showReplaceKey || !editingSwitch?.has_ssh_key;
+
+  const { data: switches, loading, error, refetch } = usePolling<Switch[]>(
+    switchApi.getAll,
+    { interval: 10000, enabled: true }
+  );
+
+  // Status filter for the "Filter by status" dropdown.
+  const [statusFilter, setStatusFilter] = useState<'all' | EntityStatus>('all');
+  const filteredSwitches = React.useMemo(() => {
+    if (!switches) return [];
+    if (statusFilter === 'all') return switches;
+    return switches.filter((s) => (s.status ?? 'unknown') === statusFilter);
+  }, [switches, statusFilter]);
+
+  // Row selection for bulk rotation.
+  // GridRowSelectionModel v8: { type: 'include'|'exclude', ids: Set<GridRowId> }.
+  const [selectionModel, setSelectionModel] = useState<GridRowSelectionModel>({ type: 'include', ids: new Set() });
+  const [rotating, setRotating] = useState(false);
+
+  // Derive the numeric IDs from the include-type selection model.
+  // Exclude-type (select-all) is treated as "none selected" for safety.
+  const selectedRowIds: number[] = selectionModel.type === 'include'
+    ? Array.from(selectionModel.ids).filter((id): id is number => typeof id === 'number')
+    : [];
+
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [tourActive, setTourActive] = useState(false);
+  const switchesTourSteps = getTourForPage('switches') ?? [];
+
+  // Auto-fire the tour on first visit.
+  useEffect(() => {
+    if (switchesTourSteps.length > 0 && !isTourSeen('switches')) {
+      setTourActive(true);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleOpenDialog = (switchToEdit?: Switch) => {
+    if (switchToEdit) {
+      setEditingSwitch(switchToEdit);
+      const method = switchToEdit.auth_method ?? 'password';
+      setAuthMethod(method);
+      setSshKeyPrivate('');
+      setSshKeyPassphrase('');
+      setShowReplaceKey(false);
+      // The API does not return username or port, so they may be missing.
+      // Blank means "keep the stored value" on update.
+      setFormData({
+        name: switchToEdit.name,
+        ip_address: switchToEdit.ip_address,
+        username: switchToEdit.username ?? '',
+        password: '',
+        device_type: switchToEdit.device_type ?? null,
+        port: switchToEdit.port,
+        auth_method: method,
+      });
+    } else {
+      setEditingSwitch(null);
+      setAuthMethod('password');
+      setSshKeyPrivate('');
+      setSshKeyPassphrase('');
+      setShowReplaceKey(false);
+      setFormData({
+        name: '',
+        ip_address: '',
+        username: '',
+        password: '',
+        device_type: null,
+        port: 22,
+        auth_method: 'password',
+      });
+    }
+    setFormErrors({});
+    setDialogOpen(true);
+  };
+
+  const handleCloseDialog = () => {
+    setDialogOpen(false);
+    setEditingSwitch(null);
+    setFormErrors({});
+    setAuthMethod('password');
+    setSshKeyPrivate('');
+    setSshKeyPassphrase('');
+    setShowReplaceKey(false);
+  };
+
+  const validateForm = (): boolean => {
+    const errors: Record<string, string> = {};
+
+    if (!formData.name.trim()) {
+      errors.name = 'Name is required';
+    }
+
+    if (!formData.ip_address.trim()) {
+      errors.ip_address = 'IP Address is required';
+    } else if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(formData.ip_address)) {
+      errors.ip_address = 'Invalid IP Address format';
+    }
+
+    // For edit, a blank username keeps the stored one.
+    if (!editingSwitch && !formData.username.trim()) {
+      errors.username = 'Username is required';
+    }
+
+    if (authMethod === 'password') {
+      // For a new switch, password is required. For edit, blank = keep existing.
+      if (!editingSwitch && !formData.password.trim()) {
+        errors.password = 'Password is required';
+      }
+    } else {
+      // ssh_key: key is required for new switches, and for an edit of a switch
+      // that has no stored key. Otherwise it is only required when the user
+      // explicitly requested a key replacement.
+      if (!editingSwitch && !sshKeyPrivate.trim()) {
+        errors.ssh_key_private = 'SSH private key (PEM) is required';
+      } else if (editingSwitch && needKeyInput && !sshKeyPrivate.trim()) {
+        errors.ssh_key_private = 'Enter the new SSH private key (PEM)';
+      }
+    }
+
+    if (formData.port && (formData.port < 1 || formData.port > 65535)) {
+      errors.port = 'Port must be between 1 and 65535';
+    }
+
+    setFormErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  const handleSubmit = async () => {
+    if (!validateForm()) return;
+
+    try {
+      if (editingSwitch) {
+        // Omitted fields keep their stored values on the server.
+        const updateData: Partial<SwitchInput> = {
+          name: formData.name,
+          ip_address: formData.ip_address,
+          device_type: formData.device_type || null,
+          auth_method: authMethod,
+        };
+        if (formData.username.trim()) updateData.username = formData.username;
+        if (formData.port) updateData.port = formData.port;
+        if (authMethod === 'password') {
+          if (formData.password) updateData.password = formData.password;
+        } else {
+          // ssh_key: only include key fields when the user entered a new key
+          if (needKeyInput && sshKeyPrivate) {
+            updateData.ssh_key_private = sshKeyPrivate;
+            if (sshKeyPassphrase) updateData.ssh_key_passphrase = sshKeyPassphrase;
+          }
+        }
+        await switchApi.update(editingSwitch.id, updateData);
+      } else {
+        const createData: SwitchInput = {
+          ...formData,
+          device_type: formData.device_type || null,
+          auth_method: authMethod,
+        };
+        if (authMethod === 'ssh_key') {
+          createData.ssh_key_private = sshKeyPrivate;
+          if (sshKeyPassphrase) createData.ssh_key_passphrase = sshKeyPassphrase;
+          // password is not sent for ssh_key auth
+          createData.password = '';
+        }
+        await switchApi.create(createData);
+      }
+      refetch();
+      handleCloseDialog();
+    } catch (err) {
+      setFormErrors({
+        submit: err instanceof Error ? err.message : 'Failed to save switch',
+      });
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (confirm('Are you sure you want to delete this switch?')) {
+      try {
+        await switchApi.delete(id);
+        refetch();
+      } catch (err) {
+        alert('Failed to delete switch: ' + (err instanceof Error ? err.message : 'Unknown error'));
+      }
+    }
+  };
+
+  // Bulk mark-rotated for selected switches
+  const handleBulkRotate = async () => {
+    if (selectedRowIds.length === 0) return;
+    setRotating(true);
+    try {
+      const result = await switchRotationApi.bulkMarkRotated({ switch_ids: selectedRowIds });
+      pushToast(
+        `Marked ${result.updated} switch${result.updated !== 1 ? 'es' : ''} as rotated.`,
+        'success',
+      );
+      setSelectionModel({ type: 'include', ids: new Set() });
+      refetch();
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'Failed to mark switches as rotated.',
+        'error',
+      );
+    } finally {
+      setRotating(false);
+    }
+  };
+
+  // Columns are defined in Switches.columns.ts; assembled here
+  // with useMemo so the array reference is stable across re-renders that
+  // don't change the callbacks.
+  const columns = React.useMemo(
+    () =>
+      makeSwitchColumns({
+        onEdit: handleOpenDialog,
+        onDelete: handleDelete,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  if (error) {
+    return (
+      <EmptyState
+        variant="error"
+        title="Couldn't load switches"
+        description={error.message}
+        onRetry={() => refetch()}
+      />
+    );
+  }
+
+  const renderMobileCards = () => (
+    <Stack spacing={1.5} data-testid="switch-card-list">
+      {(!filteredSwitches || filteredSwitches.length === 0) && (
+        <Typography
+          align="center"
+          sx={{
+            color: "text.secondary",
+            py: 4
+          }}>
+          {statusFilter === 'all'
+            ? 'No switches configured. Add one with the button above.'
+            : 'No switches match the selected status filter.'}
+        </Typography>
+      )}
+      {filteredSwitches.map((sw) => (
+        <Card key={sw.id} variant="outlined">
+          <CardContent sx={{ pb: '12px !important' }}>
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "flex-start"
+              }}>
+              <Box>
+                <Typography variant="subtitle2">{sw.name}</Typography>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    color: "text.secondary",
+                    fontFamily: 'monospace',
+                    fontSize: '0.8rem'
+                  }}>
+                  {sw.ip_address}
+                </Typography>
+              </Box>
+              {/* Status chip drives the visible state; is_active
+                  is shown further down as an "Enabled" line so the two
+                  concepts do not collide. */}
+              <StatusChip
+                status={sw.status}
+                tooltip={sw.last_scan_error ?? undefined}
+                dense
+              />
+            </Box>
+            <Divider sx={{ my: 1 }} />
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 0.5
+              }}>
+              {sw.device_type && (
+                <Typography variant="body2">
+                  <strong>Type:</strong>{' '}
+                  {DEVICE_TYPES.find((dt) => dt.value === sw.device_type)?.label ?? sw.device_type}
+                </Typography>
+              )}
+              {(sw.has_ssh_key || sw.auth_method === 'ssh_key') ? (
+                <Chip icon={<KeyIcon />} label="SSH key" size="small" color="info" variant="outlined" sx={{ alignSelf: 'flex-start' }} />
+              ) : (
+                <Typography variant="caption" sx={{
+                  color: "text.secondary"
+                }}>Password auth</Typography>
+              )}
+              {sw.last_scan && (
+                <Typography variant="body2">
+                  <strong>Last scan:</strong>{' '}
+                  {(() => { try { return formatDistanceToNow(new Date(sw.last_scan), { addSuffix: true }); } catch { return sw.last_scan; } })()}
+                </Typography>
+              )}
+            </Box>
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "flex-end",
+                mt: 1,
+                gap: 1
+              }}>
+              <Tooltip title="Edit switch">
+                <IconButton color="primary" size="small" onClick={() => handleOpenDialog(sw)} aria-label={`Edit switch ${sw.name}`}>
+                  <EditIcon />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Delete switch">
+                <IconButton color="error" size="small" onClick={() => handleDelete(sw.id)} aria-label={`Delete switch ${sw.name}`}>
+                  <DeleteIcon />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          </CardContent>
+        </Card>
+      ))}
+    </Stack>
+  );
+
+  return (
+    <Box>
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          mb: 3
+        }}>
+        <Typography variant="h4" component="h1">
+          Switches
+        </Typography>
+        <Box
+          sx={{
+            display: "flex",
+            gap: 2,
+            alignItems: "center",
+            flexWrap: "wrap"
+          }}>
+          <PageSettingsLink
+            target="schedules"
+            label="Open Scan Schedules settings"
+            size="small"
+          />
+          <Tooltip title="Page help and tour">
+            <IconButton
+              onClick={() => setHelpOpen(true)}
+              aria-label="Open Switches help"
+              size="small"
+            >
+              <HelpIcon />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Manually trigger a scan of all active switches">
+            <span data-tour="switches-scan">
+              <Button
+                variant="contained"
+                color="primary"
+                startIcon={scanning ? <CircularProgress size={20} color="inherit" /> : <ScanIcon />}
+                onClick={handleScan}
+                disabled={scanning}
+              >
+                {scanning ? 'Scanning...' : 'Start Scan'}
+              </Button>
+            </span>
+          </Tooltip>
+          <Tooltip title="Add a new switch to the inventory">
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => handleOpenDialog()}
+              data-tour="switches-add"
+            >
+              Add Switch
+            </Button>
+          </Tooltip>
+          <Tooltip title="Import switches from a CSV, JSON, or YAML file">
+            <Button
+              variant="outlined"
+              startIcon={<FileUploadIcon />}
+              onClick={() => setImportDialogOpen(true)}
+              data-tour="switches-import"
+            >
+              Import switches
+            </Button>
+          </Tooltip>
+          <Tooltip title="Refresh the switch list">
+            <span>
+              <Button
+                variant="outlined"
+                startIcon={<RefreshIcon />}
+                onClick={() => refetch()}
+                disabled={loading}
+              >
+                Refresh
+              </Button>
+            </span>
+          </Tooltip>
+          {/* Filter by status. */}
+          <TextField
+            select
+            size="small"
+            label="Status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | EntityStatus)}
+            sx={{ minWidth: 160 }}
+            data-testid="switches-status-filter"
+          >
+            {STATUS_FILTER_OPTIONS.map((opt) => (
+              <MenuItem key={opt.value} value={opt.value}>
+                {opt.label}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Box>
+      </Box>
+      {/* Bulk rotation action bar */}
+      {!isMobile && selectedRowIds.length > 0 && (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            mb: 2,
+            px: 2,
+            py: 1,
+            bgcolor: 'primary.50',
+            border: 1,
+            borderColor: 'primary.200',
+            borderRadius: 1,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Typography
+            variant="body2"
+            sx={{
+              fontWeight: "medium",
+              flexGrow: 1
+            }}>
+            {selectedRowIds.length} switch{selectedRowIds.length !== 1 ? 'es' : ''} selected
+          </Typography>
+          <Tooltip title="Record that credentials were rotated on the selected switches now">
+            <Button
+              size="small"
+              variant="outlined"
+              color="primary"
+              startIcon={rotating ? <CircularProgress size={16} color="inherit" /> : <RotateIcon />}
+              onClick={handleBulkRotate}
+              disabled={rotating}
+              aria-label="Mark selected switches rotated"
+            >
+              Mark rotated
+            </Button>
+          </Tooltip>
+          <Button
+            size="small"
+            variant="text"
+            color="inherit"
+            onClick={() => setSelectionModel({ type: 'include', ids: new Set() })}
+            disabled={rotating}
+            aria-label="Clear selection"
+          >
+            Clear
+          </Button>
+        </Box>
+      )}
+      {/* When the list is empty and not loading, render the EmptyState in
+          place of the grid: an empty role="grid" with only a no-rows overlay
+          has no row children and fails the axe aria-required-children rule. */}
+      {isMobile ? renderMobileCards() : filteredSwitches.length === 0 && !loading ? (
+        <Paper sx={{ width: '100%' }} data-tour="switches-grid">
+          <EmptyState
+            title="No switches configured"
+            description="Add a switch to start scanning your network."
+          />
+        </Paper>
+      ) : (
+        <Paper sx={{ height: 600, width: '100%' }} data-tour="switches-grid">
+          <DataGrid
+            rows={filteredSwitches}
+            columns={columns}
+            loading={loading}
+            checkboxSelection
+            rowSelectionModel={selectionModel}
+            onRowSelectionModelChange={(model: GridRowSelectionModel) => {
+              setSelectionModel(model);
+            }}
+            disableRowSelectionOnClick={false}
+            onRowClick={onNavigateToDetail ? (params) => {
+              // Only navigate if no checkbox was clicked (avoid double-fire)
+              onNavigateToDetail(params.row.id);
+            } : undefined}
+            sx={onNavigateToDetail ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : undefined}
+            initialState={{
+              pagination: {
+                paginationModel: { pageSize: 25 },
+              },
+              sorting: {
+                sortModel: [{ field: 'name', sort: 'asc' }],
+              },
+            }}
+            pageSizeOptions={[10, 25, 50]}
+          />
+        </Paper>
+      )}
+      {/* Batch import dialog */}
+      <ImportDialog
+        open={importDialogOpen}
+        onClose={() => setImportDialogOpen(false)}
+        onImported={refetch}
+      />
+      {/* Add/Edit Dialog */}
+      <Dialog open={dialogOpen} onClose={handleCloseDialog} maxWidth="sm" fullWidth>
+        <DialogTitle>{editingSwitch ? 'Edit Switch' : 'Add Switch'}</DialogTitle>
+        <DialogContent>
+          {formErrors.submit && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {formErrors.submit}
+            </Alert>
+          )}
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField
+              fullWidth
+              label="Name"
+              value={formData.name}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              error={!!formErrors.name}
+              helperText={formErrors.name}
+              required
+            />
+            <Stack direction="row" spacing={2}>
+              <TextField
+                fullWidth
+                label="IP Address"
+                value={formData.ip_address}
+                onChange={(e) => setFormData({ ...formData, ip_address: e.target.value })}
+                error={!!formErrors.ip_address}
+                helperText={formErrors.ip_address}
+                placeholder="192.168.1.1"
+                required
+              />
+              <TextField
+                label="Port"
+                type="number"
+                value={formData.port ?? ''}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    // On edit, a blank port keeps the stored port.
+                    port: parseInt(e.target.value) || (editingSwitch ? undefined : 22),
+                  })
+                }
+                error={!!formErrors.port}
+                helperText={
+                  formErrors.port ||
+                  (editingSwitch && formData.port === undefined ? 'Blank keeps stored port' : undefined)
+                }
+                sx={{ width: 120 }}
+              />
+            </Stack>
+            <TextField
+              fullWidth
+              select
+              label="Device Type"
+              value={formData.device_type ?? ''}
+              onChange={(e) =>
+                setFormData({ ...formData, device_type: e.target.value || null })
+              }
+              helperText={
+                editingSwitch
+                  ? 'Leave blank to keep the stored device type.'
+                  : 'Leave blank to auto-detect the vendor from the SSH banner.'
+              }
+            >
+              <MenuItem value="">
+                <em>Auto-detect</em>
+              </MenuItem>
+              {DEVICE_TYPES.map((type) => (
+                <MenuItem key={type.value} value={type.value}>
+                  {type.label}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              fullWidth
+              label="Username"
+              value={formData.username}
+              onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+              error={!!formErrors.username}
+              helperText={
+                formErrors.username ||
+                (editingSwitch ? 'Leave blank to keep the stored username' : undefined)
+              }
+              required={!editingSwitch}
+            />
+            {/* Auth method radio */}
+            <FormControl component="fieldset">
+              <FormLabel component="legend">Auth method</FormLabel>
+              <RadioGroup
+                row
+                value={authMethod}
+                onChange={(e) => {
+                  const val = e.target.value as 'password' | 'ssh_key';
+                  setAuthMethod(val);
+                  setFormErrors({});
+                }}
+              >
+                <FormControlLabel value="password" control={<Radio />} label="Use password" />
+                <FormControlLabel
+                  value="ssh_key"
+                  control={<Radio />}
+                  label={
+                    <Box
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 0.5
+                      }}>
+                      Use SSH key
+                      <Tooltip title="Per-vendor SSH key support varies. Tested on Cisco IOS, Nokia SR Linux, SONiC.">
+                        <Chip
+                          label="Experimental"
+                          size="small"
+                          color="warning"
+                          variant="outlined"
+                          sx={{ fontSize: '0.65rem', height: 18 }}
+                        />
+                      </Tooltip>
+                    </Box>
+                  }
+                />
+              </RadioGroup>
+            </FormControl>
+            {authMethod === 'password' && (
+              <TextField
+                fullWidth
+                label="Password"
+                type="password"
+                value={formData.password}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                error={!!formErrors.password}
+                helperText={editingSwitch ? 'Leave blank to keep existing password' : formErrors.password}
+                required={!editingSwitch}
+                autoComplete="new-password"
+              />
+            )}
+            {authMethod === 'ssh_key' && (
+              <>
+                {editingSwitch && !needKeyInput ? (
+                  <Box>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        color: "text.secondary",
+                        mb: 1
+                      }}>
+                      SSH key is stored securely on the server (not shown).
+                    </Typography>
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      onClick={() => setShowReplaceKey(true)}
+                      startIcon={<KeyIcon />}
+                    >
+                      Replace key
+                    </Button>
+                  </Box>
+                ) : (
+                  <>
+                    <TextField
+                      fullWidth
+                      multiline
+                      minRows={5}
+                      label="SSH Private Key (PEM)"
+                      placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;..."
+                      value={sshKeyPrivate}
+                      onChange={(e) => setSshKeyPrivate(e.target.value)}
+                      error={!!formErrors.ssh_key_private}
+                      helperText={formErrors.ssh_key_private || 'Paste the full PEM-encoded private key. Never stored in your browser.'}
+                      slotProps={{
+                        htmlInput: {
+                          autoComplete: 'new-password',
+                          spellCheck: false,
+                          'aria-label': 'SSH private key PEM',
+                        }
+                      }}
+                    />
+                    <TextField
+                      fullWidth
+                      label="Key passphrase (optional)"
+                      type="password"
+                      value={sshKeyPassphrase}
+                      onChange={(e) => setSshKeyPassphrase(e.target.value)}
+                      helperText="Leave blank if the key has no passphrase"
+                      slotProps={{
+                        htmlInput: { autoComplete: 'new-password' }
+                      }}
+                    />
+                  </>
+                )}
+              </>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleCloseDialog}>Cancel</Button>
+          <Button onClick={handleSubmit} variant="contained">
+            {editingSwitch ? 'Update' : 'Add'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {/* Context help drawer */}
+      <ContextHelpDrawer
+        open={helpOpen}
+        page="switches"
+        onClose={() => setHelpOpen(false)}
+        onStartTour={() => setTourActive(true)}
+        hasTour={switchesTourSteps.length > 0}
+      />
+      {/* Page tour */}
+      {tourActive && switchesTourSteps.length > 0 && (
+        <PageTour
+          steps={switchesTourSteps}
+          pageKey="switches"
+          onClose={() => setTourActive(false)}
+        />
+      )}
+    </Box>
+  );
+};

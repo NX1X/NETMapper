@@ -1,0 +1,27 @@
+# gitleaks configuration. Extends the default rules; the allowlist covers
+# fixtures that look like secrets but are not. Keep it narrow: every entry
+# must name what it excuses.
+title = "NETMapper gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and documentation placeholders"
+# Match the regexes below against the whole line, not just the captured value.
+regexTarget = "line"
+paths = [
+  # Fake credentials, routing keys and a truncated (unparseable) PEM stub.
+  '''backend/tests/.*\.py$''',
+  '''frontend/src/.*\.test\.tsx?$''',
+  '''frontend/e2e/.*''',
+]
+regexes = [
+  # Documentation placeholder for a DigitalOcean token.
+  '''dop_v1_REDACTED''',
+  # pysnmp keyword argument, not a key.
+  '''privKey=self\._v3_priv_key''',
+  # OCI PostgreSQL credentials block: the attribute naming the password
+  # format, not a password (the password comes from a variable).
+  '''password_type\s*=\s*"PLAIN_TEXT"''',
+]

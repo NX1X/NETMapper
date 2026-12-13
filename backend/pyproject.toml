@@ -1,0 +1,118 @@
+# pyproject.toml - backend dev-tooling config.
+#
+# This file carries the package metadata and [tool.mutmut]. Pytest config still lives in
+# pytest.ini, black is configured globally, ruff's rule set is pinned in
+# [tool.ruff.lint] below, and the dependency
+# pins live in requirements.in / requirements.txt. We are NOT migrating
+# everything here in one go - this file exists because mutmut 3.5
+# refuses to read [mutmut] from setup.cfg and silently does nothing when
+# no [tool.mutmut] block is present.
+#
+# The mutmut config used to live in setup.cfg. That worked under mutmut
+# 2.x but mutmut 3.x changed the discovery path. See
+# tests/MUTMUT_BASELINE.md for the failure-mode notes that motivated this
+# relocation.
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+# The `netmapper` package. Runtime dependencies are NOT declared here on
+# purpose: the hash-locked requirements.txt is the single source of truth and
+# is what Docker and CI install (--require-hashes). Install this package with
+# `pip install --no-deps -e .` after the locked requirements.
+[project]
+name = "netmapper"
+version = "0.1.0"
+description = "Self-hosted network discovery, inventory and topology"
+requires-python = ">=3.13"
+license = "AGPL-3.0-only"
+
+[project.scripts]
+netmapper-create-admin = "netmapper.create_admin:main"
+
+[tool.setuptools.packages.find]
+include = ["netmapper*"]
+
+[tool.setuptools.package-data]
+netmapper = ["config/*.yaml", "alembic/**/*"]
+
+[tool.ruff.lint]
+# ruff 0.17 widened its default rule set (about 3,400 new findings in this
+# tree, mostly pyupgrade and import-order style). This pins the rule set that
+# ruff's defaults had up to 0.15.x, so the lint gate keeps its meaning across
+# the 2026-12 tooling bump. Adopting more rules is its own change.
+select = ["E4", "E7", "E9", "F"]
+
+[tool.mypy]
+python_version = "3.13"
+# mutmut copies the whole tree into mutants/ (see [tool.mutmut] below); that
+# copy would otherwise be type-checked twice with duplicate module names.
+exclude = ["^mutants/"]
+
+[tool.mutmut]
+
+# Files whose source mutmut should mutate. Restricted to the three
+# security-critical modules whose surviving mutants are the
+# highest-signal regressions.
+paths_to_mutate = [
+    "netmapper/security.py",
+    "netmapper/audit.py",
+    "netmapper/notifications.py",
+]
+
+# Command mutmut runs against each generated mutant. Notes:
+#
+# 1. mutmut copies the entire backend/ tree to backend/mutants/ before
+#    running. From inside mutants/, the source `dhcp_providers` package
+#    still resolves (because mutants/dhcp_providers/ exists in the copy)
+#    but the test conftest.py reaches into the live process namespace
+#    expecting the project's top-level packages, which causes the
+#    ModuleNotFoundError that blocked the original baseline run.
+#
+#    The fix is to pass --ignore=tests/dhcp_providers (and any other
+#    sub-package test directories that import code requiring the
+#    project's full sys.path layout). For now `tests/dhcp_providers/` is
+#    the only such directory; the other tests/fixtures/ folder is data,
+#    not test code, and pytest does not collect from there.
+#
+# 2. -x stops at the first failing mutant test so mutmut can move on to
+#    the next mutant immediately. --no-cov shaves a measurable amount of
+#    wall-clock off each iteration.
+#
+# 3. The seven positional test files are the ones that directly exercise
+#    the three mutated modules. Listing them explicitly (rather than just
+#    pointing pytest at tests/) keeps the runner's per-mutant runtime
+#    short - mutmut runs THIS command for every mutant in turn.
+runner = """python -m pytest --no-cov -x -q \
+  --ignore=tests/dhcp_providers \
+  --deselect tests/test_security.py::TestCheckPwned \
+  --deselect tests/test_security.py::TestValidatePasswordStrengthBreach \
+  tests/test_security.py \
+  tests/test_audit_log.py \
+  tests/test_audit_export.py \
+  tests/test_audit_retention.py \
+  tests/test_notifications.py \
+  tests/test_notification_channel_dispatchers.py \
+  tests/test_notification_crypto.py"""
+
+# Test files mutmut hands to pytest during stats collection (the one-off
+# run mutmut does before mutating, to learn which tests cover which lines).
+#
+# Two important constraints:
+# 1. Must be a TOML array even with one entry - mutmut 3.x unpacks this with
+#    *tests_dir into pytest args, so a bare string gets iterated char-by-char
+#    and pytest sees ['t', 'e', 's', 't', 's', '/'].
+# 2. mutmut's --ignore on the runner does NOT apply during stats collection.
+#    Pointing at `tests/` (the whole dir) reintroduces the
+#    `from dhcp_providers...` import failure inside the mutants/ subtree.
+#    So we explicitly list the 7 files that cover the three mutated modules.
+tests_dir = [
+    "tests/test_security.py",
+    "tests/test_audit_log.py",
+    "tests/test_audit_export.py",
+    "tests/test_audit_retention.py",
+    "tests/test_notifications.py",
+    "tests/test_notification_channel_dispatchers.py",
+    "tests/test_notification_crypto.py",
+]
