@@ -39,7 +39,7 @@ RUN VITE_APP_VERSION="${APP_VERSION}" npm run build
 # privileged port. The compose files map the host port to 8080. These are
 # the same changes the nginxinc/nginx-unprivileged image makes; that image
 # lags the official one by weeks, including security releases.
-FROM nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
+FROM nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
 
 # 1. Take the Alpine security fixes published after the base image was built.
 # 2. Drop what this site never uses: the extra nginx modules (none is loaded)
