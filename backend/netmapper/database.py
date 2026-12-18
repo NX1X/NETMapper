@@ -2886,4 +2886,4 @@ if __name__ == "__main__":
         print(f"  Overflow: {status['overflow']}")
     except Exception as e:
         print(f"❌ Error: {str(e)}")
-        exit(1)
+        raise SystemExit(1)

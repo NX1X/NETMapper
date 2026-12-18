@@ -159,12 +159,12 @@ def _clear_auth_cookies(response: Response) -> None:
 
 # Login rate-limit configuration. The limit string follows slowapi/Limits syntax
 # (e.g. ``5/minute``, ``100/hour``). Env override + a sane default match the
-# .env.example contract. The default value is read at module-import time so a
-# test that sets it via monkeypatch BEFORE import sees the override; tests that
-# need a different limit per-test should call ``_reset_login_limiter()`` after
-# changing the env var.
+# .env.example contract; the default ("5/minute") lives in the settings
+# registry (``login_rate_limit``). The default value is read at module-import
+# time so a test that sets it via monkeypatch BEFORE import sees the override;
+# tests that need a different limit per-test should call
+# ``_reset_login_limiter()`` after changing the env var.
 ENV_LOGIN_RATELIMIT = "NETMAPPER_LOGIN_RATELIMIT"
-_DEFAULT_LOGIN_RATELIMIT = "5/minute"
 
 
 def _login_rate_limit() -> str:

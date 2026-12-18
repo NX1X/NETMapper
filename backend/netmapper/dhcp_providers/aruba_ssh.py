@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional
 
 from .base import DhcpProvider, LeaseDict, ProviderError
 from .factory import DhcpProviderFactory
+from .ssh_host_keys import apply_host_key_policy
 
 logger = logging.getLogger(__name__)
 
@@ -139,11 +140,9 @@ class ArubaSshProvider(DhcpProvider):
 
         def _run() -> str:
             client = paramiko.SSHClient()
-            # nosec B507 - AutoAddPolicy is intentional for a discovery tool.
-            # Operators register Aruba credentials via the admin UI; we
-            # cannot require a pre-provisioned known_hosts entry for every
-            # new controller. The host string is operator-controlled.
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # nosec B507
+            # Host key checking follows NETMAPPER_SSH_HOST_KEY_POLICY
+            # (default auto-add, see ssh_host_keys).
+            apply_host_key_policy(client)
             try:
                 client.connect(
                     hostname=host,

@@ -1,8 +1,9 @@
 """Shared secret masking (netmapper.redaction) and its consumers.
 
 Covers the sensitive-key policy, the masked-value merge used by channel
-edits, free-text redaction, the logging filter, the CSV formula guard, and
-the audit writer / audit export / devices.csv using them.
+edits, free-text redaction, the logging filter, the CSV formula guard, the
+log-injection guard, and the audit writer / audit export / devices.csv using
+them.
 """
 
 from __future__ import annotations
@@ -16,6 +17,9 @@ import pytest
 
 from netmapper import redaction
 from netmapper.redaction import REDACTED
+
+LINE_SEP = chr(0x2028)  # Unicode LINE SEPARATOR
+PARA_SEP = chr(0x2029)  # Unicode PARAGRAPH SEPARATOR
 
 
 @pytest.mark.unit
@@ -163,6 +167,69 @@ class TestCsvSafe:
     @pytest.mark.parametrize("value", ["ok", "", "-", 5, -5, None, True])
     def test_untouched(self, value):
         assert redaction.csv_safe_cell(value) == value
+
+
+@pytest.mark.unit
+class TestLogSafe:
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "sw-01",
+            "",
+            "10.0.0.1",
+            "aa:bb:cc:dd:ee:ff",
+            "Zurich " + chr(0xFC),
+            "a b\"c'd",
+        ],
+    )
+    def test_printable_text_unchanged(self, value):
+        assert redaction.log_safe(value) == value
+
+    @pytest.mark.parametrize(
+        "value,expected",
+        [(None, "None"), (5, "5"), (True, "True"), (["a"], "['a']")],
+    )
+    def test_non_strings_match_percent_s(self, value, expected):
+        assert redaction.log_safe(value) == expected == "%s" % (value,)
+
+    @pytest.mark.parametrize(
+        "value,expected",
+        [
+            ("a\nb", "a\\nb"),
+            ("a\rb", "a\\rb"),
+            ("a\r\nb", "a\\r\\nb"),
+            ("a\tb", "a\\x09b"),
+            ("a\x00b", "a\\x00b"),
+            ("a\x1b[31mb", "a\\x1b[31mb"),
+            ("a\x7fb", "a\\x7fb"),
+            ("a\x85b", "a\\x85b"),
+            ("a" + LINE_SEP + "b", "a\\u2028b"),
+            ("a" + PARA_SEP + "b", "a\\u2029b"),
+        ],
+    )
+    def test_control_characters_escaped(self, value, expected):
+        assert redaction.log_safe(value) == expected
+
+    def test_forged_line_stays_on_one_line(self):
+        forged = "admin\n2026-01-01 INFO auth: login ok user=root"
+        out = redaction.log_safe(forged)
+        assert "\n" not in out and "\r" not in out
+        assert out.startswith("admin\\n2026-01-01")
+
+    def test_non_string_with_newline_in_str(self):
+        class Odd:
+            def __str__(self):
+                return "x\ny"
+
+        assert redaction.log_safe(Odd()) == "x\\ny"
+
+    def test_result_has_no_control_characters(self):
+        every = "".join(chr(c) for c in range(0, 0x2030))
+        out = redaction.log_safe(every)
+        assert not any(
+            ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F or ch in (LINE_SEP, PARA_SEP)
+            for ch in out
+        )
 
 
 @pytest.mark.unit

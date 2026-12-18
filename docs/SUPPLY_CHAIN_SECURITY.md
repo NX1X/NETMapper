@@ -53,6 +53,33 @@ as the Dockerfile and CI.
 - `ci.yml`, `dependencies.yml` and `security.yml`: Bandit, Trivy
   (`exit-code: 1`), and dependency review (`fail-on-severity: high` in
   `dependencies.yml`, `moderate` in `security.yml`).
+- `ci.yml`, job "Frontend tests": `npm ci --ignore-scripts`, ESLint, the
+  TypeScript type check (`tsc -b`), vitest and the production build.
+- `core-boundary.yml`, job "Core boundary": runs
+  `scripts/check-core-boundary.sh` on every pull request and every push to
+  `main`. See "Core boundary check" below.
+
+### Core boundary check
+
+This repository holds only NETMapper Core. `scripts/check-core-boundary.sh`
+proves it and fails on any of these:
+
+- an import of the Pro package or the Pro UI module, or the Pro package name
+- a Pro path (`ee/`, `frontend/src/pro/`) or a private working file
+- private key material, or a `.env`, database, `.pem` or `.key` file
+- licensing-server code or a personal filesystem path
+- a LICENSE that is not the AGPL
+
+The maintainer can add private patterns in the repository secret
+`CORE_LEAK_PATTERNS`, one `grep -E` pattern per line. On a hit, the job
+prints only the file and line number, never the pattern. Pull requests from
+forks get no secrets, so they run only the checks above. Run the same checks
+locally:
+
+```bash
+bash scripts/check-core-boundary.sh                      # generic checks
+bash scripts/check-core-boundary.sh --patterns my.txt    # plus your patterns
+```
 
 Some checks are advisory (`continue-on-error: true`): the Codecov upload in
 `ci.yml`, the `zizmor` job in `security.yml`, and a step in

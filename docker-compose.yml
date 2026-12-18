@@ -143,6 +143,11 @@ services:
       # Bearer token for /metrics. Empty: /metrics needs no token. The
       # frontend does not serve /metrics on the published port either way.
       NETMAPPER_METRICS_TOKEN: ${NETMAPPER_METRICS_TOKEN:-}
+      # SSH host key checking for the SSH DHCP sources: auto-add (empty,
+      # the default), accept-new or strict. The last two need the
+      # known-hosts file, for example /var/lib/netmapper/ssh_known_hosts.
+      NETMAPPER_SSH_HOST_KEY_POLICY: ${NETMAPPER_SSH_HOST_KEY_POLICY:-}
+      NETMAPPER_SSH_KNOWN_HOSTS_FILE: ${NETMAPPER_SSH_KNOWN_HOSTS_FILE:-}
       # DEBUG, INFO, WARNING, ERROR or CRITICAL. Must not be empty.
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     healthcheck:

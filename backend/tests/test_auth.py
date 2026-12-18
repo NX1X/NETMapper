@@ -182,7 +182,7 @@ class TestAuthEndpoints:
 class TestLoginRateLimit:
     """slowapi rate-limit applied to the two login routes.
 
-    The default budget is 5/minute (see auth._DEFAULT_LOGIN_RATELIMIT and
+    The default budget is 5/minute (see settings_registry login_rate_limit and
     .env.example). Each test resets the limiter explicitly so we don't rely
     on the conftest's reset alone in case of fixture ordering.
     """

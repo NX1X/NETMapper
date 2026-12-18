@@ -175,6 +175,11 @@ USER root
 #    Several are marked Essential or protected in Debian, hence the force
 #    flags. The
 #    container keeps sh, coreutils, ping, traceroute and Python.
+# 3. dpkg itself, as the very last step: nothing installs or queries packages
+#    at runtime. It goes after the checks, because they use dpkg-query.
+#    --force-bad-path because tar is already gone. Its removal script calls
+#    deb-systemd-helper, which is not in the image; dpkg only warns about that.
+#    /var/lib/dpkg/status stays, so image scanners still see the package list.
 # The check after it fails the build if the app no longer imports or if a
 # removed package is still listed.
 RUN python -m pip uninstall --yes pip \
@@ -194,6 +199,13 @@ RUN python -m pip uninstall --yes pip \
         python -c "import netmapper.main" \
     && ! dpkg-query -W -f='${db:Status-Abbrev}\n' bash util-linux perl-base \
         libsqlite3-0 libacl1 libsystemd0 2>/dev/null | grep -q '^ii' \
-    && command -v ping traceroute tr
+    && for c in ping traceroute tr; do command -v "$c" >/dev/null || exit 1; done \
+    && dpkg --purge --force-remove-essential --force-remove-protected \
+        --force-depends --force-bad-path --no-triggers \
+        dpkg \
+    && ! grep -qx 'Package: dpkg' /var/lib/dpkg/status \
+    && ! test -e /usr/bin/dpkg \
+    && DATABASE_URL=postgresql+psycopg://check:check@localhost/check \
+        python -c "import netmapper.main"
 
 USER netmapper

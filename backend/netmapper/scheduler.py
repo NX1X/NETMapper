@@ -65,6 +65,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from netmapper import extensions as _extensions
 from netmapper.database import ScanSchedule, SessionLocal
+from netmapper.redaction import log_safe
 
 from netmapper import settings_registry as _settings
 
@@ -123,11 +124,6 @@ def is_active_active_enabled() -> bool:
 def _job_id_for_switch(switch_id: int) -> str:
     """Stable APScheduler job id for a per-switch scheduled scan."""
     return f"scan_switch_{switch_id}"
-
-
-# Keep the old name as an alias so existing callers (test_scheduler.py etc.)
-# continue to work without modification.
-_job_id = _job_id_for_switch
 
 
 def _job_id_for_all(schedule_id: int) -> str:
@@ -378,8 +374,8 @@ def register_switch(switch_id: int, interval_seconds: int) -> None:
         logger.warning(
             "scheduler.register_switch: refusing interval_seconds=%s "
             "for switch_id=%s (floor is %s)",
-            interval_seconds,
-            switch_id,
+            log_safe(interval_seconds),
+            log_safe(switch_id),
             MIN_INTERVAL_SECONDS,
         )
         return
@@ -405,9 +401,9 @@ def register_switch(switch_id: int, interval_seconds: int) -> None:
     )
     logger.info(
         "scheduler.register_switch: switch_id=%s every %ss schedule_target=%s",
-        switch_id,
-        interval_seconds,
-        switch_id,
+        log_safe(switch_id),
+        log_safe(interval_seconds),
+        log_safe(switch_id),
     )
 
 
@@ -426,8 +422,8 @@ def register_all_switches(schedule_id: int, interval_seconds: int) -> None:
         logger.warning(
             "scheduler.register_all_switches: refusing interval_seconds=%s "
             "for schedule_id=%s (floor is %s)",
-            interval_seconds,
-            schedule_id,
+            log_safe(interval_seconds),
+            log_safe(schedule_id),
             MIN_INTERVAL_SECONDS,
         )
         return
@@ -447,8 +443,8 @@ def register_all_switches(schedule_id: int, interval_seconds: int) -> None:
     )
     logger.info(
         "scheduler.register_all_switches: schedule_id=%s every %ss schedule_target=all",
-        schedule_id,
-        interval_seconds,
+        log_safe(schedule_id),
+        log_safe(interval_seconds),
     )
 
 
@@ -459,12 +455,12 @@ def unregister_switch(switch_id: int) -> None:
         _scheduler.remove_job(job_id)
         logger.info(
             "scheduler.unregister_switch: removed job for switch_id=%s",
-            switch_id,
+            log_safe(switch_id),
         )
     except Exception:  # noqa: BLE001 - apscheduler raises JobLookupError, just shrug
         logger.debug(
             "scheduler.unregister_switch: no job for switch_id=%s",
-            switch_id,
+            log_safe(switch_id),
         )
 
 
@@ -476,12 +472,12 @@ def unregister_all_switches(schedule_id: int) -> None:
         logger.info(
             "scheduler.unregister_all_switches: removed all-switches job "
             "for schedule_id=%s",
-            schedule_id,
+            log_safe(schedule_id),
         )
     except Exception:  # noqa: BLE001
         logger.debug(
             "scheduler.unregister_all_switches: no job for schedule_id=%s",
-            schedule_id,
+            log_safe(schedule_id),
         )
 
 

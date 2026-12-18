@@ -106,7 +106,7 @@ except ImportError:
 # Application version (read from main.py FastAPI app at import time if available,
 # fall back to the static string in main.py's source docstring)
 # ---------------------------------------------------------------------------
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.1.2"
 
 # ---------------------------------------------------------------------------
 # Metric definitions

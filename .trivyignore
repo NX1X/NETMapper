@@ -1,0 +1,18 @@
+# Trivy ignore list for the NETMapper images (backend and frontend).
+#
+# Trivy reads this file from the working directory. The image-scan workflow
+# applies it to our own images only, never to the third-party images.
+#
+# Every entry needs: the package, why the finding does not apply or cannot be
+# fixed yet, who decided and when, and a review date. The `exp:` date makes
+# Trivy report the finding again after that day, so an entry cannot stay
+# forever by accident. On the review date, check for a fixed package first.
+
+# libc6, libc-bin 2.41-12+deb13u6 (backend, Debian 13): MB_CUR_MAX is 1 for
+# the CP1255 character set, so wcrtomb()/wcsrtombs() can overflow a buffer
+# sized with MB_CUR_MAX. Only the yi_US locale uses CP1255. The image has
+# only the C.utf8 locale (LANG=C.UTF-8). It has no locale sources
+# (/usr/share/i18n), so localedef cannot build yi_US. No fixed Debian package on
+# 2026-12-18. HIGH only in Oracle's OVAL data; Debian has no rating yet.
+# Decided 2026-12-18 for release 0.1.2. Review by 2027-01-18.
+CVE-2026-146838 exp:2027-01-18

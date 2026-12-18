@@ -94,6 +94,54 @@ jobs:
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  frontend-test:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Frontend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      # The repo has no .nvmrc and no "engines" field. Node 24 matches the
+      # frontend/Dockerfile build stage and the other workflows.
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install exactly from the lockfile
+        # --ignore-scripts: no dependency lifecycle code runs in CI.
+        run: npm ci --ignore-scripts
+
+      - name: Lint (blocking on errors)
+        run: npm run lint
+
+      - name: Type check
+        run: npx --no-install tsc -b
+
+      - name: Unit tests (vitest)
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
   alembic-postgres:
     # Never runs in the private Enterprise repository (no Actions minutes).
     if: github.repository == 'NX1X/NETMapper'

@@ -38,6 +38,7 @@ from typing import Any, Dict, List, Optional
 
 from .base import DhcpProvider, LeaseDict, ProviderError
 from .factory import DhcpProviderFactory
+from .ssh_host_keys import apply_host_key_policy
 
 logger = logging.getLogger(__name__)
 
@@ -193,12 +194,9 @@ class WindowsServerProvider(DhcpProvider):
 
         def _run() -> str:
             client = paramiko.SSHClient()
-            # nosec B507 - AutoAddPolicy is intentional for a discovery tool.
-            # Production users should pre-load known_hosts; the AutoAdd
-            # policy here mirrors the existing scanner SSH client and is
-            # documented as a known limitation. Host string is
-            # operator-controlled (DhcpSource row).
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # nosec B507
+            # Host key checking follows NETMAPPER_SSH_HOST_KEY_POLICY
+            # (default auto-add, see ssh_host_keys).
+            apply_host_key_policy(client)
             try:
                 client.connect(
                     hostname=host,
@@ -293,7 +291,7 @@ class WindowsServerProvider(DhcpProvider):
                     if isinstance(extra.get("cert_validation"), bool):
                         cert_validation = extra["cert_validation"]
             except (ValueError, TypeError):
-                pass
+                logger.debug("windows: extra_json is not valid JSON; using defaults")
 
         def _run() -> str:
             try:

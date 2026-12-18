@@ -154,6 +154,7 @@ from netmapper import (
 )  # read-only tool whitelist for AI queries
 from netmapper import outbound as _outbound  # outbound target policy
 from netmapper import redaction as _redaction  # shared secret masking
+from netmapper.redaction import log_safe  # log-injection guard
 from netmapper import (
     update_check as _update_check,
 )  # auto-update check (notify-only)
@@ -172,7 +173,6 @@ from netmapper.hostname_lookup import (
 # password, token, api_key, url, webhook_url, routing_key, hmac_secret,
 # bot_token, headers, ... A masked value sent back on edit means "keep the
 # stored value" (see ``_merge_channel_config``).
-_NC_CONFIG_REDACTED = _redaction.REDACTED
 
 
 def _redact_channel_config(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -215,7 +215,7 @@ _API_DOCS_ENABLED = security.api_docs_enabled()
 app = FastAPI(
     title="NETMapper",
     description="Network Device Scanner for Managed Switches",
-    version="0.1.1",
+    version="0.1.2",
     docs_url="/docs" if _API_DOCS_ENABLED else None,
     redoc_url="/redoc" if _API_DOCS_ENABLED else None,
     openapi_url="/openapi.json" if _API_DOCS_ENABLED else None,
@@ -324,8 +324,12 @@ class AdminIpAllowlistMiddleware:
                                             allowed = True
                                             break
                                     except ValueError:
+                                        # A malformed allowlist entry matches
+                                        # nothing; try the next one.
                                         pass
                             except ValueError:
+                                # Unparseable client address: stay denied
+                                # (fail closed, allowed is still False).
                                 pass
 
                         if not allowed:
@@ -1466,7 +1470,7 @@ async def add_switch(
     """
     logger.info(
         f"➕ user={current_user.username!r} adding switch: "
-        f"{switch.name} ({switch.ip_address})"
+        f"{log_safe(switch.name)} ({log_safe(switch.ip_address)})"
     )
     _validate_switch_target(switch.ip_address, switch.port)
 
@@ -1499,7 +1503,8 @@ async def add_switch(
     resolved_device_type = switch.device_type
     if resolved_device_type is None:
         logger.info(
-            f"device_type not supplied for {switch.ip_address}; attempting SSH auto-detect"
+            f"device_type not supplied for {log_safe(switch.ip_address)}; "
+            "attempting SSH auto-detect"
         )
         # Blocking SSH probe: run it off the event loop.
         resolved_device_type = await asyncio.to_thread(
@@ -1521,7 +1526,8 @@ async def add_switch(
                 },
             )
         logger.info(
-            f"Auto-detected device_type={resolved_device_type!r} for {switch.ip_address}"
+            f"Auto-detected device_type={resolved_device_type!r} "
+            f"for {log_safe(switch.ip_address)}"
         )
 
     # Create new switch
@@ -1695,8 +1701,8 @@ async def import_switches(
         "📦 user=%r switches.import mode=%s on_conflict=%s "
         "total=%d added=%d updated=%d skipped=%d failed=%d",
         current_user.username,
-        mode,
-        on_conflict,
+        log_safe(mode),
+        log_safe(on_conflict),
         summary.total,
         summary.added,
         summary.updated,
@@ -1966,7 +1972,7 @@ async def update_switch(
 
     logger.info(
         f"📝 user={current_user.username!r} updated switch: "
-        f"{switch.name} ({switch.ip_address})"
+        f"{log_safe(switch.name)} ({log_safe(switch.ip_address)})"
     )
     return _switch_response(switch)
 
@@ -3439,7 +3445,9 @@ async def get_switch_ports(
         )
     except Exception as exc:
         logger.warning(
-            "Failed to construct SNMPScanner for switch %s: %s", switch_id, exc
+            "Failed to construct SNMPScanner for switch %s: %s",
+            log_safe(switch_id),
+            log_safe(exc),
         )
         raise HTTPException(status_code=503, detail="Failed to initialise SNMP scanner")
 
@@ -3447,7 +3455,9 @@ async def get_switch_ports(
         scanner.connect()
         port_entries = scanner.get_port_entries()
     except Exception as exc:
-        logger.warning("SNMP port poll failed for switch %s: %s", switch_id, exc)
+        logger.warning(
+            "SNMP port poll failed for switch %s: %s", log_safe(switch_id), log_safe(exc)
+        )
         raise HTTPException(status_code=503, detail="SNMP device unreachable")
 
     if not scanner._reachable and not port_entries:
@@ -4052,7 +4062,7 @@ async def kickoff_tool_run(
     logger.info(
         "kickoff_tool_run: user=%r kind=%s task_id=%s",
         current_user.username,
-        kind,
+        log_safe(kind),
         row.id,
     )
     return ToolRunKickoffResponse(
@@ -4734,16 +4744,11 @@ def update_my_profile(
         v = (updates["timezone"] or "").strip() or None
         if v is not None:
             # Validate against IANA zoneinfo. Cheap; runs once per PUT.
-            try:
-                from zoneinfo import available_timezones
-
-                if v not in available_timezones():
-                    _bail(
-                        "timezone",
-                        "timezone must be a valid IANA name (e.g. 'Europe/London').",
-                    )
-            except ImportError:  # pragma: no cover - Python 3.9+
-                pass
+            if v not in zoneinfo.available_timezones():
+                _bail(
+                    "timezone",
+                    "timezone must be a valid IANA name (e.g. 'Europe/London').",
+                )
         updates["timezone"] = v
 
     if "locale" in updates:
@@ -5363,7 +5368,7 @@ async def update_notification_channel(
     db.refresh(channel)
     logger.info(
         f"📝 user={current_user.username!r} updated notification "
-        f"channel id={channel_id} ({channel.name})"
+        f"channel id={log_safe(channel_id)} ({log_safe(channel.name)})"
     )
     return _channel_response(channel)
 
@@ -5400,7 +5405,7 @@ async def delete_notification_channel(
     db.commit()
     logger.info(
         f"🗑️ user={current_user.username!r} deleted notification "
-        f"channel id={channel_id} ({deleted_name})"
+        f"channel id={log_safe(channel_id)} ({log_safe(deleted_name)})"
     )
     return {"message": "Notification channel deleted successfully"}
 
@@ -5507,10 +5512,10 @@ async def test_notification_channel(
     db.commit()
 
     logger.info(
-        "user=%r sent test notification via channel id=%d (%s) delivered=%s",
+        "user=%r sent test notification via channel id=%s (%s) delivered=%s",
         current_user.username,
-        channel_id,
-        channel.type,
+        log_safe(channel_id),
+        log_safe(channel.type),
         delivered,
     )
     return NotificationTestResponse(
@@ -5626,7 +5631,7 @@ async def update_alert_rule(
     db.refresh(rule)
     logger.info(
         f"📝 user={current_user.username!r} updated alert rule "
-        f"id={rule_id} ({rule.name})"
+        f"id={log_safe(rule_id)} ({log_safe(rule.name)})"
     )
     return rule
 
@@ -5717,10 +5722,10 @@ async def patch_alert_rule(
     db.commit()
     db.refresh(rule)
     logger.info(
-        "user=%r patched alert rule id=%d changes=%r",
+        "user=%r patched alert rule id=%s changes=%s",
         current_user.username,
-        rule_id,
-        changed,
+        log_safe(rule_id),
+        log_safe(repr(changed)),
     )
     return rule
 
@@ -5828,10 +5833,10 @@ async def test_alert_rule(
     db.commit()
 
     logger.info(
-        "user=%r test-fired alert rule id=%d (%s) delivered=%s",
+        "user=%r test-fired alert rule id=%s (%s) delivered=%s",
         current_user.username,
-        rule_id,
-        rule.name,
+        log_safe(rule_id),
+        log_safe(rule.name),
         any_delivered,
     )
     return AlertRuleTestResponse(fired=any_delivered, channels=channel_results)
@@ -5939,7 +5944,7 @@ async def delete_alert_rule(
     db.commit()
     logger.info(
         f"🗑️ user={current_user.username!r} deleted alert rule "
-        f"id={rule_id} ({deleted_name})"
+        f"id={log_safe(rule_id)} ({log_safe(deleted_name)})"
     )
     return {"message": "Alert rule deleted successfully"}
 
@@ -6009,9 +6014,9 @@ async def acknowledge_alert(
         logger.warning(
             "Ack: ignoring client-supplied acknowledged_by=%r; recording "
             "authenticated user %r for alert id=%s",
-            acknowledged_by,
+            log_safe(acknowledged_by),
             current_user.username,
-            alert_id,
+            log_safe(alert_id),
         )
 
     ack_name = current_user.username
@@ -6041,7 +6046,7 @@ async def acknowledge_alert(
     db.commit()
     logger.info(
         f"✅ user={current_user.username!r} acknowledged alert "
-        f"id={alert_id} (recorded as {ack_name!r})"
+        f"id={log_safe(alert_id)} (recorded as {ack_name!r})"
     )
 
     # PagerDuty auto-resolve on ack.
@@ -6079,14 +6084,14 @@ async def acknowledge_alert(
                 logger.warning(
                     "PagerDuty resolve failed for channel id=%s alert id=%s: %s",
                     _pd_ch.id,
-                    alert_id,
-                    _pd_exc,
+                    log_safe(alert_id),
+                    log_safe(_pd_exc),
                 )
     except Exception as _pd_outer_exc:  # noqa: BLE001
         logger.warning(
             "PagerDuty resolve outer error for alert id=%s: %s",
-            alert_id,
-            _pd_outer_exc,
+            log_safe(alert_id),
+            log_safe(_pd_outer_exc),
         )
 
     return {"message": f"Alert acknowledged by {ack_name}"}
@@ -6118,7 +6123,9 @@ async def delete_alert(
         request_ip=_request_ip(request),
     )
     db.commit()
-    logger.info(f"🗑️ user={current_user.username!r} deleted alert id={alert_id}")
+    logger.info(
+        f"🗑️ user={current_user.username!r} deleted alert id={log_safe(alert_id)}"
+    )
     return {"message": "Alert deleted successfully"}
 
 
@@ -7193,10 +7200,10 @@ def patch_admin_user(
     db.commit()
     db.refresh(target)
     logger.info(
-        "Admin: user %r patched user %r changes=%r",
+        "Admin: user %r patched user %r changes=%s",
         current_user.username,
         target.username,
-        changed,
+        log_safe(repr(changed)),
     )
     return target
 
@@ -7681,6 +7688,7 @@ def get_audit_log_retention(
             try:
                 last_prune_count = int(raw_count)
             except (TypeError, ValueError):
+                # A malformed audit context leaves the count unknown (None).
                 pass
 
     # Surface legal hold flag so the admin UI can show a banner.
@@ -7803,6 +7811,7 @@ def get_admin_system(
             size_bytes = os.path.getsize(sqlite_path)
             db_size_mb = round(size_bytes / (1024 * 1024), 3)
         except OSError:
+            # In-memory or unreadable file: the size stays unknown (None).
             pass
 
     uptime_seconds = int(time.monotonic() - _PROCESS_START_TIME)
@@ -8041,9 +8050,9 @@ def patch_log_settings(
     db.commit()
     db.refresh(row)
     logger.info(
-        "user=%r updated log_settings changes=%r",
+        "user=%r updated log_settings changes=%s",
         current_user.username,
-        changed,
+        log_safe(repr(changed)),
     )
     return row
 
@@ -9065,7 +9074,7 @@ def create_my_ai_config(
     logger.info(
         "ai_config: user=%r created config for provider=%r",
         current_user.username,
-        body.provider,
+        log_safe(body.provider),
     )
     return _ai_config_response(row)
 
@@ -12635,8 +12644,8 @@ _COMPLIANCE_MODES = {"none", "hipaa", "sox", "pci"}
 _TAG_RE = re.compile(r"^[a-zA-Z0-9_-]{1,40}$")
 # Compliance fields
 _DATA_EXPORT_FORMATS = {"json", "csv", "parquet"}
-# Region tag: 2-3 lowercase letters, optional dash + 2-4 lowercase letters (e.g. us, eu, us-east, eu-west).
-_DATA_RESIDENCY_REGION_RE = re.compile(r"^[a-z]{2,3}(-[a-z]{2,4})?$")
+# The region tag (e.g. us, eu, us-east, eu-west) is validated by the pattern
+# on the ``data_residency_region`` request field.
 _ARCHIVE_URL_SCHEMES = {"s3", "sftp", "https"}
 
 

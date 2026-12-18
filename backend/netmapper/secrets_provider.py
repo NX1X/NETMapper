@@ -61,12 +61,10 @@ class SecretsProvider(ABC):
     @abstractmethod
     def get_secret(self, name: str) -> Optional[str]:
         """Return the secret value for ``name``, or None if not found."""
-        ...
 
     @abstractmethod
     def name(self) -> str:
         """Human-readable provider name for logging."""
-        ...
 
 
 class EnvSecretsProvider(SecretsProvider):

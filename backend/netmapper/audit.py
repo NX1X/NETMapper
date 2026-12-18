@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from netmapper.database import AuditLog, User
 from netmapper.redaction import REDACTED as _REDACTED
-from netmapper.redaction import is_sensitive_key
+from netmapper.redaction import is_sensitive_key, log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -163,9 +163,9 @@ def write_audit(
         logger.warning(
             "audit.write_audit: failed to persist audit row "
             "(action=%r target=%s:%s); continuing without audit",
-            action,
-            target_type,
-            target_id,
+            log_safe(action),
+            log_safe(target_type),
+            log_safe(target_id),
             exc_info=True,
         )
         return None

@@ -601,8 +601,9 @@ function AppInner() {
         {/* Legal-acceptance gate. Blocks the SPA until every active
             LegalDocument has been accepted at its current version.
             Administrators publish their own documents; the gate is inert
-            until one is published. */}
-        <LegalGate authenticated={user !== null} />
+            until one is published. The !user branch above returned
+            early, so the user is always signed in here. */}
+        <LegalGate authenticated />
       </>
     );
   };

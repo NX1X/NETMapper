@@ -137,7 +137,7 @@ class OpnsenseProvider(DhcpProvider):
             if isinstance(extra, dict) and isinstance(extra.get("verify_tls"), bool):
                 return extra["verify_tls"]
         except (ValueError, TypeError):
-            pass
+            logger.debug("opnsense: extra_json is not valid JSON; using defaults")
         return True
 
     # ------------------------------------------------------------------
