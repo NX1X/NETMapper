@@ -14,6 +14,7 @@ on:
       - 'docker-compose.yml'
       - 'docker-compose.*.yml'
       - 'deploy/postgres-init/**'
+      - 'deploy/postgres/**'
       - '.github/workflows/ci.yml'
       - '.github/workflows/requirements/**'
       - '.pre-commit-config.yaml'
@@ -39,18 +40,18 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout code
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.13'
           cache: 'pip'
@@ -63,11 +64,6 @@ jobs:
           # so nothing unpinned is fetched at CI time.
           pip install --require-hashes --only-binary :all: -r requirements.txt
           pip install --require-hashes --only-binary :all: -r requirements-dev.txt
-
-      # docker-compose.yml carries inline copies of deploy/postgres-init/.
-      # Fails when a copy differs from its file (pytest checks it again).
-      - name: Check the inline init scripts in docker-compose.yml
-        run: bash scripts/check-compose-init.sh
 
       - name: Run linting (blocking)
         run: |
@@ -88,7 +84,7 @@ jobs:
         # enforced in-pytest via --cov-fail-under in backend/pytest.ini.
         if: success()
         continue-on-error: true
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ./backend/coverage.xml
           fail_ci_if_error: false
@@ -107,22 +103,22 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout code
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
-      # The repo has no .nvmrc and no "engines" field. Node 24 matches the
+      # The repo has no .nvmrc and no "engines" field. Node 26 matches the
       # frontend/Dockerfile build stage and the other workflows.
       - name: Set up Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: '24'
+          node-version: '26'
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
@@ -180,18 +176,18 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout code
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.13'
           cache: 'pip'
@@ -262,11 +258,13 @@ jobs:
     # T12 deployment-stack gate: prove the release stack (docker-compose.yml:
     # postgres + backend + frontend) reaches a healthy /ready state on a
     # clean volume, with the database role split: the db service creates
-    # the owner and app roles from its inline init scripts, the backend
-    # entrypoint runs `alembic upgrade heads` as the owner role, and the app
-    # serves as the app role. The backend and frontend images are built
-    # from this checkout (an override file replaces the published images),
-    # so this is also the only CI job that exercises the entrypoint script
+    # the owner and app roles with the role scripts built into its image,
+    # the backend entrypoint runs `alembic upgrade heads` as the owner role,
+    # and the app serves as the app role. The db, backend and frontend
+    # images are built from this checkout (an override file replaces the
+    # published images), so the db runs read-only as in a release, and the
+    # job works before the first release of nx1x/netmapper-postgres. This
+    # is also the only CI job that exercises the entrypoint script
     # and the depends_on/service_healthy ordering end-to-end. Intentionally
     # independent of `test` and `alembic-postgres` (no needs:, nothing
     # needs: this) - a failure must surface as its own red check.
@@ -276,25 +274,20 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout code
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Python (for generating ephemeral secrets)
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.13'
-
-      # docker-compose.yml carries inline copies of deploy/postgres-init/.
-      # The stack below runs those copies, so check them first.
-      - name: Check the inline init scripts in docker-compose.yml
-        run: bash scripts/check-compose-init.sh
 
       - name: Generate ephemeral .env for the smoke run
         # Ephemeral, per-run secrets. NEVER reused, NEVER echoed to logs.
@@ -304,10 +297,12 @@ jobs:
         # `cryptography.fernet.Fernet.generate_key()` produces, but does not
         # require the cryptography wheel to be installed in this job.
         # Every `:?` guard of docker-compose.yml and docker-compose.dev.yml
-        # gets a value here. The three release pins are placeholders: the
-        # override file below replaces both published images with images
-        # built from this checkout. POSTGRES_USER must differ from the owner
-        # and app role names (10-netmapper-roles.sh refuses otherwise).
+        # gets a value here. The four release pins are placeholders: the
+        # override file below replaces the three published images (db,
+        # backend, frontend) with images built from this checkout, so the
+        # smoke run works before a release with nx1x/netmapper-postgres
+        # exists. POSTGRES_USER must differ from the owner and app role
+        # names (10-netmapper-roles.sh refuses otherwise).
         run: |
           set +x
           gen() { python -c "import secrets;print(secrets.token_urlsafe($1))"; }
@@ -316,6 +311,7 @@ jobs:
             echo "NETMAPPER_VERSION=0.0.0-ci"
             echo "NETMAPPER_BACKEND_DIGEST=sha256:0"
             echo "NETMAPPER_FRONTEND_DIGEST=sha256:0"
+            echo "NETMAPPER_POSTGRES_DIGEST=sha256:0"
             echo "POSTGRES_USER=postgres"
             echo "POSTGRES_PASSWORD=$(gen 24)"
             echo "POSTGRES_DB=netmapper"
@@ -333,14 +329,20 @@ jobs:
           echo "Wrote .env with ephemeral secrets (values omitted from log)."
 
       - name: Write the build override and select the compose files
-        # Builds the backend (production target, what the release publishes)
-        # and the frontend from this checkout instead of pulling the
-        # published images. COMPOSE_FILE makes every later `docker compose`
-        # call in this job use the release file plus this override.
+        # Builds the database image (deploy/postgres/Dockerfile, context
+        # deploy/), the backend (production target, what the release
+        # publishes) and the frontend from this checkout instead of pulling
+        # the published images. COMPOSE_FILE makes every later `docker
+        # compose` call in this job use the release file plus this override.
         run: |
           override="${RUNNER_TEMP}/compose-ci-build.yml"
           cat > "$override" <<EOF
           services:
+            db:
+              image: netmapper-postgres:ci-smoke
+              build:
+                context: ${GITHUB_WORKSPACE}/deploy
+                dockerfile: postgres/Dockerfile
             backend:
               image: netmapper-backend:ci-smoke
               build:
@@ -455,18 +457,18 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout code
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build the production image
         # --target production is what the release workflow publishes. It is
@@ -572,18 +574,18 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout code
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.13'
 
@@ -632,12 +634,12 @@ jobs:
         # Guard mirrors the zizmor/scorecard pattern in security.yml so this
         # step is a no-op on private repos instead of a hard failure.
         if: always() && github.event.repository.visibility == 'public'
-        uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4.36.2
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: 'trivy-results.sarif'
 
       - name: Upload security reports
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: security-reports

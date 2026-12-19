@@ -88,6 +88,14 @@ describe('<PageTour />', () => {
     expect(backBtn).toBeDisabled();
   });
 
+  it('"Back" button accessible name contains its visible text', () => {
+    // axe label-content-name-mismatch: the aria-label must include "Back".
+    render(<PageTour steps={STEPS} pageKey="test-page" onClose={vi.fn()} />);
+    const backBtn = screen.getByRole('button', { name: /previous step/i });
+    expect(backBtn).toHaveTextContent(/^back$/i);
+    expect(backBtn).toHaveAccessibleName(/^back\b/i);
+  });
+
   it('calls onClose and marks tour seen when "Done" is clicked on the last step', () => {
     const onClose = vi.fn();
     render(<PageTour steps={STEPS} pageKey="test-page" onClose={onClose} />);

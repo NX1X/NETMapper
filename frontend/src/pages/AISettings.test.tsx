@@ -14,6 +14,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AISettings } from './AISettings';
 import type { UserAIConfig } from '../types';
+import { renderFast } from '../test/fastMui';
 
 vi.mock('../services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/api')>();
@@ -102,21 +103,20 @@ describe('<AISettings />', () => {
     expect(screen.getAllByText('Not configured').length).toBe(6);
   });
 
+  // The save tests paste a key with one change event and click with
+  // fireEvent. Typing key by key with user-event re-rendered all seven
+  // provider cards per keystroke and made these the slowest tests here.
+  // renderFast() turns off MUI transitions and ripples (src/test/fastMui.tsx).
   it('Save button calls POST /me/ai-configs when no existing config', async () => {
-    const user = userEvent.setup();
-    render(<AISettings />);
+    renderFast(<AISettings />);
 
-    await waitFor(() => {
-      expect(screen.getAllByText('Not configured').length).toBe(7);
-    });
+    expect(await screen.findAllByText('Not configured')).toHaveLength(7);
 
-    // Type into the first API key field (OpenAI card)
+    // Paste into the first API key field (OpenAI card)
     const keyInputs = screen.getAllByPlaceholderText(/paste your api key/i);
-    await user.type(keyInputs[0], 'sk-test-key');
+    fireEvent.change(keyInputs[0], { target: { value: 'sk-test-key' } });
 
-    // Click the first Save button
-    const saveButtons = screen.getAllByRole('button', { name: /save openai.*credentials/i });
-    await user.click(saveButtons[0]);
+    fireEvent.click(screen.getByRole('button', { name: /save openai.*credentials/i }));
 
     await waitFor(() => {
       expect(mockCreate).toHaveBeenCalledWith(
@@ -126,42 +126,34 @@ describe('<AISettings />', () => {
   });
 
   it('api_key field is cleared after successful save', async () => {
-    const user = userEvent.setup();
-    render(<AISettings />);
+    renderFast(<AISettings />);
 
-    await waitFor(() => {
-      expect(screen.getAllByText('Not configured').length).toBe(7);
-    });
+    expect(await screen.findAllByText('Not configured')).toHaveLength(7);
 
     const keyInputs = screen.getAllByPlaceholderText(/paste your api key/i);
-    await user.type(keyInputs[0], 'sk-test-key');
+    fireEvent.change(keyInputs[0], { target: { value: 'sk-test-key' } });
 
-    const saveButtons = screen.getAllByRole('button', { name: /save openai.*credentials/i });
-    await user.click(saveButtons[0]);
-
-    await waitFor(() => {
-      expect(mockCreate).toHaveBeenCalled();
-    });
+    fireEvent.click(screen.getByRole('button', { name: /save openai.*credentials/i }));
 
     // API key field should be cleared after save.
-    expect(keyInputs[0]).toHaveValue('');
+    await waitFor(() => {
+      expect(keyInputs[0]).toHaveValue('');
+    });
+    expect(mockCreate).toHaveBeenCalledTimes(1);
   });
 
   it('Save calls PATCH when config already exists', async () => {
     mockList.mockResolvedValue([makeConfig({ provider: 'openai', has_key: true })]);
-    const user = userEvent.setup();
 
-    render(<AISettings />);
+    renderFast(<AISettings />);
 
-    await waitFor(() => {
-      expect(screen.getByText('Connected')).toBeInTheDocument();
-    });
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
 
     // The key input for OpenAI shows placeholder for replacement.
     const keyInput = screen.getByPlaceholderText(/key stored - paste to replace/i);
-    await user.type(keyInput, 'sk-new-key');
+    fireEvent.change(keyInput, { target: { value: 'sk-new-key' } });
 
-    await user.click(screen.getByRole('button', { name: /save openai.*credentials/i }));
+    fireEvent.click(screen.getByRole('button', { name: /save openai.*credentials/i }));
 
     await waitFor(() => {
       expect(mockUpdate).toHaveBeenCalledWith(

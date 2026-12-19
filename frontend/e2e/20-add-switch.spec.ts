@@ -13,10 +13,10 @@ import { test, expect } from '@playwright/test';
 import { loginAndGoto } from './helpers/auth';
 import { apiLogin, listSwitches, deleteSwitch } from './helpers/api';
 
-// Toolbar buttons are wrapped in Tooltips, so their accessible name is the
-// tooltip text ("Add a new switch to the inventory"), not the visible label.
+// The Add Switch Tooltip uses describeChild, so the button's accessible name
+// is its visible label; the tooltip text is only its description.
 const addSwitchButton = (page: import('@playwright/test').Page) =>
-  page.getByRole('button', { name: /add a new switch/i });
+  page.getByRole('button', { name: /^add switch$/i });
 
 test.describe('Add Switch dialog', () => {
   const createdNames: string[] = [];

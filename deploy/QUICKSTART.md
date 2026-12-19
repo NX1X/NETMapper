@@ -99,11 +99,11 @@ The `scripts/` folder holds `backup.sh`, `restore.sh`, `upgrade.sh` and
 `rollback.sh`. They need only Docker. Run them in this folder.
 
 - Back up the database into `./backups`: `scripts/backup.sh`.
-- Upgrade: copy the version and the two digests from the new release notes,
-  then run:
+- Upgrade: copy the version and the three digests from the new release
+  notes, then run:
 
   ```bash
-  scripts/upgrade.sh <version> <backend-digest> <frontend-digest>
+  scripts/upgrade.sh <version> <backend-digest> <frontend-digest> <postgres-digest>
   ```
 
   It takes a backup first. If a step fails, it prints the

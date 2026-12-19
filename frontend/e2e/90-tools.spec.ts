@@ -7,15 +7,23 @@
 // run that ended in status "error". What must not happen is a run that never
 // settles or a client-side validation error for valid input.
 //
+// The probe target is 192.0.2.1 (TEST-NET-1, RFC 5737, never routed). The
+// outbound policy rejects loopback targets with 422, so 127.0.0.1 is not an
+// option. Private and documentation addresses are allowed, and an unrouted
+// one gives the same outcome on every machine.
+//
 // Manual equivalent:
 //   1. Open #/tools. DNS: "example.com", Run: a table with a Resolver column.
-//   2. Ping / Traceroute / MTU: "127.0.0.1", Run: statistics or an error.
-//   3. Port Scan: "127.0.0.1" + "22,80,443", Run: a table with a Port column.
+//   2. Ping / Traceroute / MTU: "192.0.2.1", Run: statistics or an error.
+//   3. Port Scan: "192.0.2.1" + "22,80,443", Run: a table with a Port column.
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { loginAndGoto } from './helpers/auth';
 
 const TOOL_TABS = ['DNS', 'Ping', 'Traceroute', 'Port Scan', 'MTU'];
+
+/** Never routed, so probes time out instead of reaching a host. */
+const PROBE_TARGET = '192.0.2.1';
 
 /** The panel of the currently selected tab (the others are hidden). */
 function activePanel(page: Page): Locator {
@@ -50,6 +58,10 @@ async function runAndAwaitOutcome(page: Page, kind: string, resultSignature: Loc
 }
 
 test.describe('Tools page', () => {
+  // A probe to an unrouted target runs until its per-tool timeout (the MTU
+  // search takes about 20 s), on top of the login.
+  test.describe.configure({ timeout: 90_000 });
+
   test.beforeEach(async ({ page }) => {
     await loginAndGoto(page, '/tools', /network tools/i);
   });
@@ -76,7 +88,7 @@ test.describe('Tools page', () => {
   test('Ping: probes a target', async ({ page }) => {
     await page.getByRole('tab', { name: 'Ping', exact: true }).click();
     const panel = activePanel(page);
-    await panel.getByLabel(/^target/i).fill('127.0.0.1');
+    await panel.getByLabel(/^target/i).fill(PROBE_TARGET);
     await panel.getByLabel(/^count/i).fill('1');
     await runAndAwaitOutcome(page, 'ping', panel.getByText(/^received$/i));
   });
@@ -84,7 +96,7 @@ test.describe('Tools page', () => {
   test('Traceroute: traces a target', async ({ page }) => {
     await page.getByRole('tab', { name: 'Traceroute', exact: true }).click();
     const panel = activePanel(page);
-    await panel.getByLabel(/^target/i).fill('127.0.0.1');
+    await panel.getByLabel(/^target/i).fill(PROBE_TARGET);
     await runAndAwaitOutcome(
       page,
       'traceroute',
@@ -95,7 +107,7 @@ test.describe('Tools page', () => {
   test('Port Scan: scans a port list', async ({ page }) => {
     await page.getByRole('tab', { name: 'Port Scan', exact: true }).click();
     const panel = activePanel(page);
-    await panel.getByLabel(/^target/i).fill('127.0.0.1');
+    await panel.getByLabel(/^target/i).fill(PROBE_TARGET);
     await panel.getByLabel(/^ports/i).fill('22,80,443');
     await runAndAwaitOutcome(
       page,
@@ -107,7 +119,7 @@ test.describe('Tools page', () => {
   test('MTU: probes path MTU', async ({ page }) => {
     await page.getByRole('tab', { name: 'MTU', exact: true }).click();
     const panel = activePanel(page);
-    await panel.getByLabel(/^target/i).fill('127.0.0.1');
+    await panel.getByLabel(/^target/i).fill(PROBE_TARGET);
     await runAndAwaitOutcome(page, 'mtu', panel.getByText(/^path mtu$/i));
   });
 });

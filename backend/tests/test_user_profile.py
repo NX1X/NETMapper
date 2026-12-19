@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from netmapper.database import AuditLog, User
+from tests._session import as_cookie_session
 
 
 @pytest.fixture
@@ -159,7 +160,9 @@ class TestAdminUserCRUDProfileFields:
             "job_title": "Analyst",
             "phone": "+1-555-9999",
         }
-        resp = client.post("/admin/users", json=payload, headers=_csrf_hdrs)
+        resp = client.post(
+            "/admin/users", json=payload, headers=as_cookie_session(_csrf_hdrs)
+        )
         assert resp.status_code == 201, resp.text
         body = resp.json()
         assert body["first_name"] == "New"
@@ -173,7 +176,7 @@ class TestAdminUserCRUDProfileFields:
         resp = client.patch(
             f"/admin/users/{viewer_user.id}",
             json={"first_name": "Patched", "job_title": "Manager"},
-            headers=_csrf_hdrs,
+            headers=as_cookie_session(_csrf_hdrs),
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()

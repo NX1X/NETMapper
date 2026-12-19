@@ -40,3 +40,31 @@ export function supportLabel(orgSupportEmail?: string | null): string {
 export function isExternalSupportHref(orgSupportEmail?: string | null): boolean {
   return !orgSupportEmail;
 }
+
+/**
+ * Public repositories for planned companion projects. All three are planned
+ * and hold no code yet. Extensions only add features and options; they never
+ * replace Core features.
+ */
+export const RELATED_PROJECTS: ReadonlyArray<{
+  name: string;
+  url: string;
+  description: string;
+}> = [
+  {
+    name: 'netmapper-cli',
+    url: 'https://github.com/NX1X/netmapper-cli',
+    description:
+      'Command-line tool, later with an MCP server for AI assistants (read-only by default). Planned for 1.1.',
+  },
+  {
+    name: 'netmapper-extension-sdk',
+    url: 'https://github.com/NX1X/netmapper-extension-sdk',
+    description: 'Toolkit for extension authors. First draft planned with 0.6.0.',
+  },
+  {
+    name: 'netmapper-catalog',
+    url: 'https://github.com/NX1X/netmapper-catalog',
+    description: 'Public list of free extensions. Planned for 1.1.',
+  },
+];

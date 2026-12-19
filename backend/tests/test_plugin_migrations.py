@@ -40,9 +40,15 @@ _DUMMY_REVISION = textwrap.dedent('''\
     ''')
 
 
+class _FakeDist:
+    def __init__(self, name):
+        self.name, self.version = name, "0.0.1"
+
+
 class _FakeEntryPoint:
     def __init__(self, name, obj):
         self.name, self.value, self._obj = name, f"fake:{name}", obj
+        self.dist = _FakeDist(name)
 
     def load(self):
         return self._obj
@@ -55,10 +61,25 @@ def plugins(monkeypatch):
     monkeypatch.setattr(extensions, "_plugins", None)
     monkeypatch.delenv(extensions.ENV_DISABLE, raising=False)
 
+    # extensions.metadata is the importlib.metadata module itself, so the
+    # patch is process-wide. Answer only the NETMapper plugin group and pass
+    # every other group to the real function: pydantic looks up its own
+    # plugin group on first import (env.py imports fastapi), and run alone
+    # this file used to hand it DummyPlugin as a pydantic plugin.
+    real_entry_points = extensions.metadata.entry_points
+
     def install(*eps):
-        monkeypatch.setattr(
-            extensions.metadata, "entry_points", lambda group: list(eps)
+        # Only allowlisted distributions load; allow the fakes.
+        monkeypatch.setenv(
+            extensions.ENV_ALLOWLIST, ",".join(ep.dist.name for ep in eps)
         )
+
+        def fake_entry_points(**kwargs):
+            if kwargs.get("group") == extensions.ENTRY_POINT_GROUP:
+                return list(eps)
+            return real_entry_points(**kwargs)
+
+        monkeypatch.setattr(extensions.metadata, "entry_points", fake_entry_points)
 
     yield install
     extensions._plugins = saved

@@ -1,0 +1,72 @@
+# Trivy ignore list for the NETMapper database image (nx1x/netmapper-postgres).
+#
+# For this image only. Use it with:
+#   trivy image --ignorefile deploy/postgres/.trivyignore nx1x/netmapper-postgres:<version>@<digest>
+# The repository-root .trivyignore covers the backend and frontend images.
+# The entries go by CVE ID, not by package, so a separate file keeps them
+# from hiding the same CVE in another image.
+#
+# Every entry needs: the package, why the finding does not apply or cannot be
+# fixed yet, who decided and when, and a review date. The `exp:` date makes
+# Trivy report the finding again after that day, so an entry cannot stay
+# forever by accident. On the review date, check for a fixed package first.
+#
+# Every package below is one that postgres, psql or the image entrypoint
+# links or runs, so the image cannot remove it (deploy/postgres/Dockerfile).
+# None has a fixed Debian package on 2026-12-18.
+# Proposed 2026-12-18 for release 0.1.3, in the merge request that adds the
+# image; the operator decides by merging it. Review by 2027-01-18.
+
+# libc6, libc-bin 2.41-12+deb13u6: MB_CUR_MAX is 1 for the CP1255 character
+# set, so wcrtomb()/wcsrtombs() can overflow a buffer sized with MB_CUR_MAX.
+# Only the yi_US locale uses CP1255. The image has only the C, C.utf8 and
+# en_US.utf8 locales (LANG=en_US.utf8). The locale sources (/usr/share/i18n,
+# package locales) are removed, so localedef cannot build yi_US. HIGH only in
+# Oracle's OVAL data; Debian has no rating yet. Same entry as for the backend
+# image in the root .trivyignore.
+CVE-2026-146838 exp:2027-01-18
+
+# libxml2 2.12.7+dfsg+really2.9.14-2.1+deb13u3: postgres links libxml2 for
+# its XML functions (xmlparse, xpath, xmltable and the xml type). Only a
+# logged-in database role can call them, and NETMapper never does. The
+# roles: the superuser (socket inside the container only), the owner and the
+# runtime role (password, from the stack's network only). An attacker would
+# first need one of these passwords, or SQL injection in the backend.
+# CVE-2026-74860 is in the Python bindings of libxml2, which are not in the
+# image. Replace this entry with a fixed libxml2 as soon as Debian ships one:
+# the image runs apt-get upgrade at build time, so a rebuild takes it.
+CVE-2026-6653 exp:2027-01-18
+CVE-2026-74860 exp:2027-01-18
+CVE-2026-86138 exp:2027-01-18
+CVE-2026-86140 exp:2027-01-18
+CVE-2026-86142 exp:2027-01-18
+CVE-2026-86143 exp:2027-01-18
+CVE-2026-86144 exp:2027-01-18
+
+# libsystemd0 257.13-1~deb13u1: the flaw is in systemd-homed, a daemon. The
+# image has no systemd and no systemd-homed (the systemd package is removed);
+# postgres links only the libsystemd0 client library (sd_notify).
+CVE-2026-16742 exp:2027-01-18
+
+# libtinfo6 6.5+20250216-2: the flaw is in the infocmp command-line tool
+# (package ncurses-bin), which the image removes. psql links libtinfo6
+# through readline for interactive line editing; it does not run infocmp.
+CVE-2025-69720 exp:2027-01-18
+
+# libacl1 2.3.2-2+b1: symlink traversal in libacl functions, a privilege
+# escalation when a privileged process uses them on paths an attacker
+# controls. In this image coreutils (`ls` in the entrypoint) links libacl1.
+# Nothing runs as root or with a capability: the container runs as uid 999
+# with every capability dropped and no-new-privileges, and the image has no
+# setuid programs from the removed packages (login, passwd, mount).
+CVE-2026-54369 exp:2027-01-18
+
+# libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0 1.21.3-5+deb13u2:
+# a denial of service through stack exhaustion in the Kerberos KDC (the
+# Kerberos server). The image has no KDC: no krb5kdc, kadmind, libkdb5 or
+# libkadm5srv (checked 2026-12-19). postgres links only the client libraries,
+# for the optional GSSAPI login. pg_hba.conf allows only "peer" (socket) and
+# "scram-sha-256" logins, never "gss", so postgres does not use them for a
+# login. No fixed Debian package on 2026-12-19. Accepted by the operator
+# 2026-12-19 for release 0.1.3. Review by 2027-01-18.
+CVE-2026-137717 exp:2027-01-18

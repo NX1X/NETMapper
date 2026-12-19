@@ -85,12 +85,15 @@ def _jwt_secret() -> str:
     secret = _secrets_provider.resolve(ENV_JWT_SECRET)
     if secret:
         return secret
+    # The setting name is written out, not passed as ENV_JWT_SECRET: CodeQL
+    # reads a variable called *SECRET as a secret value
+    # (py/clear-text-logging-sensitive-data). Only the name is logged.
+    # test_jwt_dev_secret_warning_names_setting keeps the text in step.
     logger.warning(
-        "SECURITY: %s is not set. Using a DETERMINISTIC INSECURE development "
-        "JWT secret derived from source. Issued tokens are forgeable by anyone "
-        "with this file. Set %s before any production use.",
-        ENV_JWT_SECRET,
-        ENV_JWT_SECRET,
+        "SECURITY: NETMAPPER_JWT_SECRET is not set. Using a DETERMINISTIC "
+        "INSECURE development JWT secret derived from source. Issued tokens "
+        "are forgeable by anyone with this file. Set NETMAPPER_JWT_SECRET "
+        "before any production use."
     )
     return _DEV_JWT_SECRET
 
@@ -393,9 +396,14 @@ def check_pwned(password: str) -> Optional[int]:
     exception type is logged so operators have a breadcrumb for repeated
     HIBP outages without any credential exposure.
     """
-    # nosec B324 - SHA1 required by HIBP k-anonymity API spec
-    # (https://haveibeenpwned.com/API/v3#PwnedPasswords). The full hash
-    # is never sent; only the first 5 hex chars (k-anonymity prefix).
+    # This is NOT password storage (passwords are stored with bcrypt, see
+    # hash_password). The Pwned Passwords range API requires the SHA-1 of
+    # the password: GET https://api.pwnedpasswords.com/range/{first 5 hex}
+    # (https://haveibeenpwned.com/API/v3#SearchingPwnedPasswordsByRange).
+    # Only the 5-character prefix leaves the process; the suffix is
+    # compared locally. usedforsecurity=False records that intent.
+    # CodeQL py/weak-sensitive-data-hashing still reports this line; the
+    # alert is dismissed as a false positive. Bandit: nosec B324.
     sha1 = (
         hashlib.sha1(password.encode("utf-8"), usedforsecurity=False)
         .hexdigest()

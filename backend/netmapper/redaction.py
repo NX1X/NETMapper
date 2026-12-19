@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from typing import Any, Iterable, List, Mapping, Optional
 
 REDACTED = "***REDACTED***"
@@ -297,28 +298,56 @@ def csv_safe_row(values: Iterable[Any]) -> list:
 # Log injection
 # ---------------------------------------------------------------------------
 
-# C0 controls, DEL, C1 controls (includes NEL U+0085) and the Unicode line and
-# paragraph separators. Any of these in a user-controlled value can fake a new
-# log line or hide text in a terminal.
-_LOG_CONTROL_RE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+# C0 controls, DEL, C1 controls (includes NEL U+0085), the Unicode line and
+# paragraph separators, and the bidi and invisible format characters: zero
+# width space, ZWNJ, ZWJ, LRM, RLM (U+200B to U+200F), the bidi embeddings and
+# overrides (U+202A to U+202E), word joiner and invisible operators (U+2060 to
+# U+2064), the bidi isolates (U+2066 to U+2069) and the BOM (U+FEFF). Any of
+# these in a user-controlled value can fake a new log line, hide text in a
+# terminal or reorder what a reader sees ("Trojan Source", CVE-2021-42574).
+# The explicit ranges do not depend on the Unicode database of the running
+# Python; every other format character (category Cf) is caught in log_safe.
+_LOG_CONTROL_RE = re.compile(
+    "[\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e"
+    "\u2060-\u2064\u2066-\u2069\ufeff]"
+)
+
+
+def _escape_char(char: str) -> str:
+    code = ord(char)
+    if code <= 0x9F:
+        return f"\\x{code:02x}"
+    if code <= 0xFFFF:
+        return f"\\u{code:04x}"
+    return f"\\U{code:08x}"
 
 
 def _escape_control(match: "re.Match[str]") -> str:
-    code = ord(match.group(0))
-    return f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}"
+    return _escape_char(match.group(0))
 
 
 def log_safe(value: Any) -> str:
     """Return ``value`` as text that cannot break or forge a log line.
 
     Use it on every user-controlled value before it goes into a log message.
-    CR and LF become the visible escapes ``\\r`` and ``\\n``; every other
-    control character becomes ``\\xNN`` or ``\\uNNNN``. Printable text,
-    including non-ASCII letters, is unchanged, so ``log_safe("sw-01")`` is
-    ``"sw-01"`` and ``log_safe(None)`` is ``"None"``, as ``%s`` would give.
+    CR and LF become the visible escapes ``\\r`` and ``\\n``. Other C0 and C1
+    control characters become ``\\xNN``. Line and paragraph separators, bidi
+    controls and every other Unicode format character (category Cf, for
+    example U+202E or U+2066) become ``\\uNNNN`` (``\\UNNNNNNNN`` above
+    U+FFFF). Printable text, including non-ASCII letters, is unchanged, so
+    ``log_safe("sw-01")`` is ``"sw-01"`` and ``log_safe(None)`` is
+    ``"None"``, as ``%s`` would give.
     """
     text = value if isinstance(value, str) else str(value)
     # The literal "\r\n" / "\n" replace calls are what static analysers
     # (CodeQL py/log-injection) recognise as a line-break sanitiser.
     text = text.replace("\r\n", "\\r\\n").replace("\n", "\\n").replace("\r", "\\r")
-    return _LOG_CONTROL_RE.sub(_escape_control, text)
+    text = _LOG_CONTROL_RE.sub(_escape_control, text)
+    if text.isascii():
+        return text
+    # Remaining format characters (soft hyphen, Arabic letter mark, Mongolian
+    # vowel separator, interlinear annotation, tag characters and so on). The
+    # escapes above are ASCII, so nothing is escaped twice.
+    return "".join(
+        _escape_char(c) if unicodedata.category(c) == "Cf" else c for c in text
+    )

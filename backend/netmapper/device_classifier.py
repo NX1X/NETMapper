@@ -8,7 +8,7 @@ decide confidently.
 Rules fire in priority order; first match wins.  Each rule is documented
 with a one-line rationale comment.
 
-Valid kind values (also exported as ``_VALID_DEVICE_KINDS``):
+Valid kind values (also exported as ``VALID_DEVICE_KINDS``):
   workstation, server, printer, mobile, iot, network-equipment
 
 The caller is responsible for persisting the result into
@@ -27,7 +27,7 @@ from typing import Optional
 
 # The complete set of recognised kind values.  Any PATCH /devices/{id}/kind
 # must validate against this set (422 if not in set or not None).
-_VALID_DEVICE_KINDS: frozenset[str] = frozenset(
+VALID_DEVICE_KINDS: frozenset[str] = frozenset(
     {
         "workstation",
         "server",

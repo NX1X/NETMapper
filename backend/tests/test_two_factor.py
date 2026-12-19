@@ -29,6 +29,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from tests._session import cookie_session
+
 from netmapper.database import (
     Base,
     User,
@@ -72,6 +74,7 @@ def test_db():
     finally:
         db.close()
         Base.metadata.drop_all(bind=engine)
+        engine.dispose()
 
 
 @pytest.fixture(scope="function")
@@ -84,13 +87,19 @@ def client_2fa(test_db):
     except Exception:
         pass
 
+    # FastAPI caches every dependency callable it sees, so the closure must
+    # not keep test_db alive after the test. See the ``client`` fixture in
+    # conftest.py.
+    session_holder = [test_db]
+
     def override_get_db():
-        yield test_db
+        yield session_holder[0]
 
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+    session_holder.clear()
     try:
         from netmapper.auth import reset_login_rate_limiter
 
@@ -300,7 +309,7 @@ class TestSetupEndpoint:
         resp = client_2fa.post(
             "/me/2fa/setup",
             json={"password": "SecurePass123!!"},
-            headers={"Authorization": f"Bearer {token}", "X-CSRF-Token": csrf},
+            headers=cookie_session(token, csrf),
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
@@ -319,7 +328,7 @@ class TestSetupEndpoint:
         client_2fa.post(
             "/me/2fa/setup",
             json={"password": "SecurePass123!!"},
-            headers={"Authorization": f"Bearer {token}", "X-CSRF-Token": csrf},
+            headers=cookie_session(token, csrf),
         )
 
         test_db.refresh(user)
@@ -337,7 +346,7 @@ class TestVerifyEndpoint:
         setup_resp = client_2fa.post(
             "/me/2fa/setup",
             json={"password": "SecurePass123!!"},
-            headers={"Authorization": f"Bearer {token}", "X-CSRF-Token": csrf},
+            headers=cookie_session(token, csrf),
         )
         assert setup_resp.status_code == 200
         secret = setup_resp.json()["secret"]
@@ -350,7 +359,7 @@ class TestVerifyEndpoint:
         verify_resp = client_2fa.post(
             "/me/2fa/verify",
             json={"code": valid_code},
-            headers={"Authorization": f"Bearer {token}", "X-CSRF-Token": csrf},
+            headers=cookie_session(token, csrf),
         )
         assert verify_resp.status_code == 200, verify_resp.text
         assert verify_resp.json()["enabled"] is True
@@ -369,13 +378,13 @@ class TestVerifyEndpoint:
         client_2fa.post(
             "/me/2fa/setup",
             json={"password": "SecurePass123!!"},
-            headers={"Authorization": f"Bearer {token}", "X-CSRF-Token": csrf},
+            headers=cookie_session(token, csrf),
         )
 
         verify_resp = client_2fa.post(
             "/me/2fa/verify",
             json={"code": "000000"},
-            headers={"Authorization": f"Bearer {token}", "X-CSRF-Token": csrf},
+            headers=cookie_session(token, csrf),
         )
         assert verify_resp.status_code == 422
 

@@ -49,8 +49,9 @@ the matching key.
 
 The release stack uses three PostgreSQL roles. The scripts in
 `deploy/postgres-init/` create them when the database volume is first
-created. `docker-compose.yml` carries an inline copy of these scripts and
-puts it in the db container at `/docker-entrypoint-initdb.d/`.
+created. The db image of `docker-compose.yml` (`nx1x/netmapper-postgres`,
+from 0.1.3) has a copy of these scripts built in, at
+`/docker-entrypoint-initdb.d/`.
 
 | Role | Name in `.env` and compose | Used for |
 |---|---|---|

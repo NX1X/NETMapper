@@ -19,8 +19,8 @@
 # Without it, port 80 is plain HTTP on every interface (NETMAPPER_BIND),
 # so passwords and session cookies cross the network in clear text.
 #
-# Database roles (the netmapper_init_* configs at the end of this file create
-# them on the first start):
+# Database roles (the role scripts built into the db image create them on
+# the first start):
 #   POSTGRES_USER        superuser. Stays inside the db container.
 #   POSTGRES_OWNER_USER  owns the schema; the backend runs the migrations
 #                        with it (DATABASE_MIGRATION_URL).
@@ -33,37 +33,55 @@
 # Contributors: docker-compose.dev.yml builds from source with hot reload.
 services:
   db:
-    image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    # The hardened NETMapper database image (deploy/postgres/Dockerfile):
+    # the official postgres:16.16 image with the Debian security fixes, no
+    # gosu and no packages the server never runs. Same PostgreSQL 16, same
+    # data directory, so a pg_data volume made by the official image of an
+    # older release starts here unchanged.
+    image: nx1x/netmapper-postgres:${NETMAPPER_VERSION:?set NETMAPPER_VERSION in .env (see the release notes)}@${NETMAPPER_POSTGRES_DIGEST:?set NETMAPPER_POSTGRES_DIGEST in .env (see the release notes)}
     restart: always
+    # Runtime hardening. The server runs as the postgres user (uid 999, the
+    # owner of the data in pg_data), never as root, so it needs no Linux
+    # capability: cap_drop ALL adds none back. The root file system is
+    # read-only: Postgres writes only to pg_data, its socket directory and
+    # /tmp, and the last two are tmpfs. The image runs only as uid 999 (it
+    # has no gosu), so do not start it as root.
+    user: "999:999"
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql:uid=999,gid=999,mode=0775
+      - /tmp:uid=999,gid=999,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Built into the image (its CMD), so there is no command: here:
+    #   - Authentication from /etc/netmapper/pg_hba.conf and pg_ident.conf
+    #     (deploy/postgres/; the pg_hba.conf in pg_data is not used):
+    #     passwords as scram-sha-256 over TCP from 127.0.0.1 and this stack's
+    #     network only, and peer on the socket inside the container. No
+    #     "trust" anywhere.
+    #   - password_encryption=scram-sha-256.
+    #   - Every connection and disconnection is logged.
+    # No ports: section, so the database is reachable only from the
+    # netmapper network.
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-netmapper}
-      # Read by 10-netmapper-roles.sh (the netmapper_init_roles_sh config),
-      # which creates the two roles when the volume is first created.
+      # Read by /docker-entrypoint-initdb.d/10-netmapper-roles.sh (built
+      # into the image from deploy/postgres-init/), which creates the two
+      # roles when the volume is first created.
       POSTGRES_OWNER_USER: ${POSTGRES_OWNER_USER:-netmapper_owner}
       POSTGRES_OWNER_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?set POSTGRES_OWNER_PASSWORD in .env}
       POSTGRES_APP_USER: ${POSTGRES_APP_USER:-netmapper_app}
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}
     volumes:
       - pg_data:/var/lib/postgresql/data
-    # The role scripts. The postgres image runs them once, when pg_data is
+    # The role scripts are in the image. It runs them once, when pg_data is
     # first created. They stay in the container, so this re-runs them on an
     # existing volume (for example after a password change in .env):
     #   docker compose exec db sh /docker-entrypoint-initdb.d/10-netmapper-roles.sh
-    configs:
-      - source: netmapper_init_roles_sh
-        target: /docker-entrypoint-initdb.d/10-netmapper-roles.sh
-        mode: 0555
-      - source: netmapper_init_roles_psql
-        target: /docker-entrypoint-initdb.d/netmapper-roles.psql
-        mode: 0444
-      - source: netmapper_init_roles_env_psql
-        target: /docker-entrypoint-initdb.d/netmapper-roles-env.psql
-        mode: 0444
-      - source: netmapper_init_grants_psql
-        target: /docker-entrypoint-initdb.d/netmapper-grants.psql
-        mode: 0444
     healthcheck:
       # Over TCP on purpose: during the first-start init the server listens
       # on the socket only, so this stays unhealthy until the roles exist.
@@ -209,253 +227,6 @@ configs:
     content: |
       server_name ${NETMAPPER_SERVER_NAMES:-netmapper.invalid};
       ${NETMAPPER_TRUSTED_PROXY:+set_real_ip_from ${NETMAPPER_TRUSTED_PROXY};}
-
-  # Database init scripts for the db service. GENERATED: copies of the files
-  # in deploy/postgres-init/, which are the source. Do not edit them here.
-  # Edit the file, then run scripts/check-compose-init.sh --fix. CI fails
-  # when a copy differs from its file. Every "$" of a file is "$$" here,
-  # because Compose would otherwise read it as a variable. They hold no
-  # secrets: the scripts read the passwords from the db environment.
-  netmapper_init_roles_sh:
-    content: |
-      #!/bin/sh
-      # 10-netmapper-roles.sh - create the NETMapper database roles in the
-      # postgres container.
-      #
-      # docker-compose.yml holds an inline copy of this file and of the three
-      # .psql files (the netmapper_init_* configs), and puts them in
-      # /docker-entrypoint-initdb.d. The files in deploy/postgres-init/ are the
-      # source. After a change here, run scripts/check-compose-init.sh --fix.
-      # The postgres image runs this script once, when the database volume is
-      # first created, as the postgres OS user, with a temporary server that
-      # listens on the local socket only.
-      #
-      # It is idempotent. To add the roles to an existing volume (an install from
-      # before the role split), or to apply changed role passwords from .env:
-      #   docker compose exec db sh /docker-entrypoint-initdb.d/10-netmapper-roles.sh
-      #
-      # Reads from the container environment (set by docker-compose.yml):
-      #   POSTGRES_USER            superuser, used only here
-      #   POSTGRES_DB              database name
-      #   POSTGRES_OWNER_USER      owner role (schema owner, runs migrations)
-      #   POSTGRES_OWNER_PASSWORD
-      #   POSTGRES_APP_USER        runtime role (the app connects with it)
-      #   POSTGRES_APP_PASSWORD
-      #
-      # No "exit" on success: the postgres image sources this file when it is not
-      # executable, and an exit would end its entrypoint.
-
-      # Only -e: when sourced, a -u here would leak into the image entrypoint.
-      set -e
-
-      _nm_dir="$$(dirname "$$0")"
-      # When sourced, $$0 is the entrypoint, not this file.
-      [ -f "$$_nm_dir/netmapper-roles.psql" ] || _nm_dir=/docker-entrypoint-initdb.d
-
-      : "$${POSTGRES_OWNER_USER:?POSTGRES_OWNER_USER is not set}"
-      : "$${POSTGRES_OWNER_PASSWORD:?POSTGRES_OWNER_PASSWORD is not set}"
-      : "$${POSTGRES_APP_USER:?POSTGRES_APP_USER is not set}"
-      : "$${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is not set}"
-
-      if [ "$$POSTGRES_OWNER_USER" = "$$POSTGRES_APP_USER" ] \
-        || [ "$$POSTGRES_OWNER_USER" = "$$POSTGRES_USER" ] \
-        || [ "$$POSTGRES_APP_USER" = "$$POSTGRES_USER" ]; then
-        echo "netmapper-roles: POSTGRES_USER, POSTGRES_OWNER_USER and POSTGRES_APP_USER must be three different names." >&2
-        exit 1
-      fi
-
-      echo "netmapper-roles: creating roles $$POSTGRES_OWNER_USER (owner) and $$POSTGRES_APP_USER (runtime) in $$POSTGRES_DB"
-
-      # Local socket, so the superuser needs no password inside the container.
-      # The role passwords are not on the command line (where any process could
-      # read them): netmapper-roles.psql reads POSTGRES_OWNER_PASSWORD and
-      # POSTGRES_APP_PASSWORD from the environment with \getenv.
-      POSTGRES_OWNER_PASSWORD="$$POSTGRES_OWNER_PASSWORD" \
-      POSTGRES_APP_PASSWORD="$$POSTGRES_APP_PASSWORD" \
-      psql -X -q -v ON_ERROR_STOP=1 \
-        -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" \
-        -v db="$$POSTGRES_DB" \
-        -v owner="$$POSTGRES_OWNER_USER" -v app="$$POSTGRES_APP_USER" \
-        -f "$$_nm_dir/netmapper-roles.psql"
-
-      # Grants run as the owner, so the default privileges are FOR ROLE owner.
-      psql -X -q -v ON_ERROR_STOP=1 \
-        -U "$$POSTGRES_OWNER_USER" -d "$$POSTGRES_DB" \
-        -v owner="$$POSTGRES_OWNER_USER" -v app="$$POSTGRES_APP_USER" \
-        -f "$$_nm_dir/netmapper-grants.psql"
-
-      echo "netmapper-roles: done"
-  netmapper_init_roles_psql:
-    content: |
-      -- netmapper-roles.psql - create the two NETMapper database roles.
-      --
-      -- Run as a superuser (or, on a managed database, the admin role the provider
-      -- gives you), connected to the NETMapper database. Idempotent: run it again
-      -- to reset the passwords or to repair ownership.
-      --
-      --   POSTGRES_OWNER_PASSWORD='...' POSTGRES_APP_PASSWORD='...' \
-      --   psql -v ON_ERROR_STOP=1 -d netmapper \
-      --     -v db=netmapper -v owner=netmapper_owner -v app=netmapper_app \
-      --     -f netmapper-roles.psql
-      --
-      -- Passwords: from the environment variables POSTGRES_OWNER_PASSWORD and
-      -- POSTGRES_APP_PASSWORD, so they do not show in the process list.
-      -- netmapper-roles-env.psql, in the same folder, reads them with \getenv
-      -- (psql 15 or later). With an older psql, give both passwords with
-      -- -v owner_password=... -v app_password=... (or \set): when both are set
-      -- this way, the environment file is not read. A missing password stops the
-      -- script.
-      --
-      -- Then run netmapper-grants.psql as the owner role.
-      --
-      -- Roles:
-      --   owner  Owns the database, the public schema and every table. Runs the
-      --          migrations (DATABASE_MIGRATION_URL). Not a superuser.
-      --   app    The runtime role (DATABASE_URL). Can connect and use the public
-      --          schema; netmapper-grants.psql gives it SELECT, INSERT, UPDATE and
-      --          DELETE on tables and USAGE and SELECT on sequences. It cannot
-      --          create, alter or drop anything, and cannot create temp tables.
-      --
-      -- The Docker Compose stack runs this file from 10-netmapper-roles.sh when the
-      -- database volume is first created.
-
-      \set ON_ERROR_STOP 1
-
-      -- Passwords from the environment, unless both are already set (see the
-      -- header). \getenv is in its own file because psql before 15 refuses an
-      -- unknown command even in a skipped \if branch; \ir is known to every psql.
-      \set nm_read_env true
-      \if :{?owner_password}
-      \if :{?app_password}
-      \set nm_read_env false
-      \endif
-      \endif
-      \if :nm_read_env
-      \ir netmapper-roles-env.psql
-      \endif
-      \if :{?owner_password}
-      \else
-      DO $$$$ BEGIN RAISE EXCEPTION 'netmapper-roles.psql: no owner password: set POSTGRES_OWNER_PASSWORD'; END $$$$;
-      \endif
-      \if :{?app_password}
-      \else
-      DO $$$$ BEGIN RAISE EXCEPTION 'netmapper-roles.psql: no app password: set POSTGRES_APP_PASSWORD'; END $$$$;
-      \endif
-
-      -- Create the roles when they are missing. CREATE ROLE has no IF NOT EXISTS,
-      -- so build the statement and run it with \gexec.
-      SELECT format('CREATE ROLE %I LOGIN', :'owner')
-       WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'owner')
-      \gexec
-      SELECT format('CREATE ROLE %I LOGIN', :'app')
-       WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app')
-      \gexec
-
-      -- Always (re)set the attributes and passwords, so a re-run repairs drift.
-      ALTER ROLE :"owner" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'owner_password';
-      ALTER ROLE :"app"   WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
-
-      -- The owner role owns the database and the public schema. On a managed
-      -- database whose admin is not a superuser, the admin may first need
-      -- "GRANT <owner> TO <admin>" for these two statements.
-      ALTER DATABASE :"db" OWNER TO :"owner";
-      ALTER SCHEMA public OWNER TO :"owner";
-
-      -- Nobody else may connect or create temporary tables. Only the app role gets
-      -- CONNECT back. Nobody but the owner may create objects in public.
-      REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
-      GRANT CONNECT ON DATABASE :"db" TO :"app";
-      REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-      REVOKE ALL ON SCHEMA public FROM :"app";
-      GRANT USAGE ON SCHEMA public TO :"app";
-
-      -- Repair an install from before the role split: hand every object in public
-      -- that the owner role does not own yet to it. A fresh database has none.
-      -- Sequences that belong to a table column move with their table.
-      SELECT format('ALTER TABLE public.%I OWNER TO %I', c.relname, :'owner')
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE n.nspname = 'public'
-         AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-         AND pg_get_userbyid(c.relowner) <> :'owner'
-      \gexec
-      SELECT format('ALTER SEQUENCE public.%I OWNER TO %I', c.relname, :'owner')
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE n.nspname = 'public'
-         AND c.relkind = 'S'
-         AND pg_get_userbyid(c.relowner) <> :'owner'
-         AND NOT EXISTS (
-           SELECT 1 FROM pg_depend d
-            WHERE d.objid = c.oid AND d.classid = 'pg_class'::regclass
-              AND d.deptype IN ('a', 'i'))
-      \gexec
-      SELECT format('ALTER TYPE public.%I OWNER TO %I', t.typname, :'owner')
-        FROM pg_type t
-        JOIN pg_namespace n ON n.oid = t.typnamespace
-       WHERE n.nspname = 'public'
-         AND t.typtype IN ('e', 'd')
-         AND pg_get_userbyid(t.typowner) <> :'owner'
-      \gexec
-  netmapper_init_roles_env_psql:
-    content: |
-      -- netmapper-roles-env.psql - read the role passwords from the environment.
-      --
-      -- Included by netmapper-roles.psql (\ir) unless both passwords were given
-      -- with -v or \set. Needs psql 15 or later (\getenv). A variable that is not
-      -- in the environment leaves the psql variable as it is.
-      --
-      -- The postgres image ignores *.psql files in /docker-entrypoint-initdb.d,
-      -- so this file runs only through netmapper-roles.psql.
-
-      \getenv owner_password POSTGRES_OWNER_PASSWORD
-      \getenv app_password POSTGRES_APP_PASSWORD
-  netmapper_init_grants_psql:
-    content: |
-      -- netmapper-grants.psql - give the runtime role its table rights.
-      --
-      -- Run as the OWNER role, connected to the NETMapper database, after
-      -- netmapper-roles.psql. Idempotent. Run it again after a restore, or any time
-      -- the runtime role seems to miss a right.
-      --
-      --   psql -v ON_ERROR_STOP=1 -d netmapper -U netmapper_owner \
-      --     -v owner=netmapper_owner -v app=netmapper_app \
-      --     -f netmapper-grants.psql
-      --
-      -- The runtime role gets SELECT, INSERT, UPDATE and DELETE on tables and
-      -- USAGE and SELECT on sequences. Nothing else: no CREATE, ALTER, DROP,
-      -- TRUNCATE, REFERENCES or TRIGGER. Two exceptions, below:
-      --   audit_log       SELECT, INSERT and DELETE only. No UPDATE, so the app
-      --                   cannot rewrite a past audit row. DELETE stays because
-      --                   the retention job (netmapper/audit_retention.py) prunes
-      --                   old rows as the runtime role.
-      --   alembic_version SELECT only. Only the owner role runs migrations.
-      -- Migration 0053 applies the same two exceptions, for a database where
-      -- this file ran before the tables existed (the Compose first start).
-
-      \set ON_ERROR_STOP 1
-
-      GRANT USAGE ON SCHEMA public TO :"app";
-
-      -- Tables and sequences that exist now.
-      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app";
-      GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app";
-
-      -- Tables and sequences that later migrations create. The migrations run as
-      -- the owner role, so default privileges FOR ROLE owner cover them.
-      ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
-        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app";
-      ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
-        GRANT USAGE, SELECT ON SEQUENCES TO :"app";
-
-      -- The two exceptions. Each statement runs only when its table exists, so the
-      -- file still works on an empty database.
-      SELECT format('REVOKE UPDATE, TRUNCATE ON public.audit_log FROM %I', :'app')
-       WHERE to_regclass('public.audit_log') IS NOT NULL
-      \gexec
-      SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.alembic_version FROM %I', :'app')
-       WHERE to_regclass('public.alembic_version') IS NOT NULL
-      \gexec
 
 volumes:
   oui_cache:

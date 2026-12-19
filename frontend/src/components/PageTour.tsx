@@ -385,7 +385,7 @@ export const PageTour: React.FC<PageTourProps> = ({ steps, pageKey, onClose }) =
               size="small"
               onClick={handleBack}
               disabled={isFirst}
-              aria-label="Previous step"
+              aria-label="Back to previous step"
             >
               Back
             </Button>

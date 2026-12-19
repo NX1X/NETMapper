@@ -20,7 +20,7 @@ Versions are pinned in `package.json`.
 
 ### Prerequisites
 
-- Node.js 24 (the version the Docker build uses) and npm
+- Node.js 26 (the version the Docker build uses) and npm
 - The NETMapper backend running on port 8000, started with
   `NETMAPPER_COOKIE_SECURE=false` (the dev server is plain HTTP)
 

@@ -27,6 +27,14 @@ from netmapper.api_tokens import (
     verify_token,
 )
 
+
+@pytest.fixture(autouse=True)
+def _no_secure_cookies(monkeypatch):
+    """Token management needs a cookie session. Turn off the Secure flag so
+    the TestClient sends the session cookies over http://testserver."""
+    monkeypatch.setenv("NETMAPPER_COOKIE_SECURE", "false")
+
+
 # ============================================
 # Unit tests: primitives
 # ============================================
@@ -403,3 +411,230 @@ class TestApiTokenEndpoints:
         ctx_str = str(row.context)
         assert "plaintext" not in ctx_str.lower()
         assert "token_hash" not in ctx_str.lower()
+
+
+# ============================================
+# Tokens cannot mint tokens (0.1.3)
+# ============================================
+
+
+def _create_via_session(client, headers, name="seed", scope="write"):
+    resp = client.post(
+        "/admin/api-tokens", json={"name": name, "scope": scope}, headers=headers
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+@pytest.mark.integration
+@pytest.mark.api_tokens
+class TestTokenManagementNeedsCookieSession:
+    """Every /admin/api-tokens route refuses API tokens and bare bearer JWTs."""
+
+    @pytest.mark.parametrize("scope", ["read", "write", "read write"])
+    def test_api_token_gets_403_on_every_management_route(self, client, test_db, scope):
+        from netmapper.database import ApiToken
+
+        _, headers = _make_admin_and_headers(client, test_db)
+        seed = _create_via_session(client, headers, scope=scope)
+        token_id = seed["id"]
+        count_before = test_db.query(ApiToken).count()
+
+        client.cookies.clear()
+        api_headers = {"Authorization": f"Bearer {seed['plaintext_token']}"}
+        calls = [
+            (
+                "POST",
+                "/admin/api-tokens",
+                {"name": "minted", "scope": "write"},
+            ),
+            ("GET", "/admin/api-tokens", None),
+            ("POST", f"/admin/api-tokens/{token_id}/rotate", None),
+            ("DELETE", f"/admin/api-tokens/{token_id}", None),
+        ]
+        for method, path, body in calls:
+            resp = client.request(method, path, json=body, headers=api_headers)
+            assert resp.status_code == 403, (method, path, resp.text)
+            if method == "GET" or "write" in scope:
+                # A read token on POST / DELETE is stopped earlier by the
+                # read-only scope check, also with 403.
+                assert "API tokens cannot manage API tokens" in resp.json()["detail"]
+
+        # Nothing was minted, rotated or revoked.
+        assert test_db.query(ApiToken).count() == count_before
+        row = test_db.query(ApiToken).filter(ApiToken.id == token_id).first()
+        test_db.refresh(row)
+        assert row.revoked_at is None
+        # The token itself still works where tokens are allowed.
+        assert client.get("/devices", headers=api_headers).status_code == 200
+
+    def test_login_jwt_as_bearer_without_cookie_gets_403(self, client, test_db):
+        _, headers = _make_admin_and_headers(client, test_db)
+        client.cookies.clear()
+        bearer_only = {"Authorization": headers["Authorization"]}
+        resp = client.post(
+            "/admin/api-tokens",
+            json={"name": "bearer-only", "scope": "read"},
+            headers=bearer_only,
+        )
+        assert resp.status_code == 403
+        detail = resp.json()["detail"]
+        assert "session cookie" in detail
+        assert "API tokens cannot manage" not in detail
+        assert client.get("/admin/api-tokens", headers=bearer_only).status_code == 403
+
+    def test_cookie_session_still_manages_tokens(self, client, test_db):
+        _, headers = _make_admin_and_headers(client, test_db)
+        seed = _create_via_session(client, headers, scope="read")
+        assert client.get("/admin/api-tokens", headers=headers).status_code == 200
+        rot = client.post(f"/admin/api-tokens/{seed['id']}/rotate", headers=headers)
+        assert rot.status_code == 200, rot.text
+        rev = client.delete(f"/admin/api-tokens/{seed['id']}", headers=headers)
+        assert rev.status_code == 204, rev.text
+
+    def test_cookie_with_bearer_header_still_needs_csrf(self, client, test_db):
+        # require_csrf skips its check when an Authorization header is set;
+        # the cookie still authenticates, so the token routes check CSRF.
+        _, headers = _make_admin_and_headers(client, test_db)
+        no_csrf = {"Authorization": headers["Authorization"]}
+        resp = client.post(
+            "/admin/api-tokens",
+            json={"name": "no-csrf", "scope": "read"},
+            headers=no_csrf,
+        )
+        assert resp.status_code == 403
+        assert "csrf" in resp.json()["detail"]
+
+    def test_denial_is_logged(self, client, test_db, caplog):
+        import logging
+
+        _, headers = _make_admin_and_headers(client, test_db)
+        seed = _create_via_session(client, headers, scope="write")
+        client.cookies.clear()
+        with caplog.at_level(logging.WARNING, logger="netmapper.auth"):
+            client.post(
+                "/admin/api-tokens",
+                json={"name": "x", "scope": "read"},
+                headers={"Authorization": f"Bearer {seed['plaintext_token']}"},
+            )
+        assert any(
+            "privilege routes need a cookie session" in r.getMessage()
+            and "api_token" in r.getMessage()
+            for r in caplog.records
+        )
+
+
+# ============================================
+# Tokens cannot grant credentials or privileges (0.1.3)
+# ============================================
+
+# (method, path template, JSON body). {uid} is a viewer user's id.
+_PRIVILEGE_ROUTES = [
+    (
+        "POST",
+        "/admin/users",
+        {"username": "minted-admin", "password": "Minted-Pass-123!", "role": "admin"},
+    ),
+    ("PATCH", "/admin/users/{uid}", {"role": "admin"}),
+    ("DELETE", "/admin/users/{uid}", None),
+    ("POST", "/admin/users/{uid}/reset-password", None),
+    ("POST", "/admin/users/{uid}/role", {"role_id": 1}),
+    ("POST", "/admin/users/{uid}/unlock", None),
+    ("POST", "/admin/users/{uid}/force-password-rotation", None),
+    ("POST", "/me/2fa/setup", {"password": "tok-pass-admin"}),
+    ("POST", "/me/2fa/verify", {"code": "000000"}),
+    ("POST", "/me/2fa/disable", {"password": "tok-pass-admin"}),
+    ("POST", "/me/2fa/regenerate-backup-codes", {"password": "tok-pass-admin"}),
+]
+
+
+def _viewer(test_db):
+    from netmapper.database import User
+    from netmapper.security import hash_password
+
+    user = User(
+        username="priv-target",
+        hashed_password=hash_password("Viewer-Pass-123!"),
+        role="viewer",
+        is_active=True,
+    )
+    test_db.add(user)
+    test_db.commit()
+    test_db.refresh(user)
+    return user
+
+
+@pytest.mark.integration
+@pytest.mark.api_tokens
+class TestPrivilegeRoutesNeedCookieSession:
+    """A write token held by an admin cannot create an admin with a known
+    password, change roles or passwords, or touch 2FA."""
+
+    @pytest.mark.parametrize("method,path,body", _PRIVILEGE_ROUTES)
+    def test_write_token_gets_403(self, client, test_db, method, path, body):
+        from netmapper.database import User
+
+        _, headers = _make_admin_and_headers(client, test_db)
+        seed = _create_via_session(client, headers, scope="write")
+        target = _viewer(test_db)
+        users_before = test_db.query(User).count()
+
+        client.cookies.clear()
+        api_headers = {"Authorization": f"Bearer {seed['plaintext_token']}"}
+        resp = client.request(
+            method, path.format(uid=target.id), json=body, headers=api_headers
+        )
+        assert resp.status_code == 403, resp.text
+        assert "API tokens cannot manage" in resp.json()["detail"]
+        assert test_db.query(User).count() == users_before
+        test_db.refresh(target)
+        assert target.role == "viewer"
+
+    @pytest.mark.parametrize("method,path,body", _PRIVILEGE_ROUTES)
+    def test_login_jwt_as_bearer_gets_403(self, client, test_db, method, path, body):
+        _, headers = _make_admin_and_headers(client, test_db)
+        target = _viewer(test_db)
+        client.cookies.clear()
+        resp = client.request(
+            method,
+            path.format(uid=target.id),
+            json=body,
+            headers={"Authorization": headers["Authorization"]},
+        )
+        assert resp.status_code == 403, resp.text
+        assert "session cookie" in resp.json()["detail"]
+
+    @pytest.mark.parametrize("method,path,body", _PRIVILEGE_ROUTES)
+    def test_cookie_session_passes_the_gate(self, client, test_db, method, path, body):
+        _, headers = _make_admin_and_headers(client, test_db)
+        target = _viewer(test_db)
+        resp = client.request(
+            method, path.format(uid=target.id), json=body, headers=headers
+        )
+        # The route runs: any answer except the cookie-session 403.
+        detail = resp.json().get("detail") if resp.status_code == 403 else None
+        assert resp.status_code != 403, detail
+
+    def test_cookie_session_creates_user(self, client, test_db):
+        _, headers = _make_admin_and_headers(client, test_db)
+        resp = client.post(
+            "/admin/users",
+            json={"username": "made-by-cookie", "password": "Cookie-Pass-123!"},
+            headers=headers,
+        )
+        assert resp.status_code == 201, resp.text
+
+    def test_token_keeps_read_access_to_user_lists(self, client, test_db):
+        _, headers = _make_admin_and_headers(client, test_db)
+        seed = _create_via_session(client, headers, scope="read")
+        client.cookies.clear()
+        api_headers = {"Authorization": f"Bearer {seed['plaintext_token']}"}
+        for path in (
+            "/admin/users",
+            "/admin/roles",
+            "/admin/permissions",
+            "/admin/rbac/permissions",
+            "/admin/rbac/roles",
+            "/me/2fa/status",
+        ):
+            assert client.get(path, headers=api_headers).status_code == 200, path

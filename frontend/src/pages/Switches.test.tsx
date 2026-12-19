@@ -93,12 +93,15 @@ describe('<Switches />', () => {
 
   it('Add Switch button is wrapped in a Tooltip', async () => {
     const user = userEvent.setup();
-    // MUI Tooltip applies aria-label from title to the child, so the accessible
-    // name of the Add Switch button becomes the tooltip text.
-    const addButton = screen.getByRole('button', { name: /add a new switch/i });
+    // The Tooltip uses describeChild: the accessible name is the visible
+    // label (axe label-content-name-mismatch) and the tooltip text is the
+    // description.
+    const addButton = screen.getByRole('button', { name: /^add switch$/i });
+    expect(addButton).not.toHaveAttribute('aria-label');
     await user.hover(addButton);
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip).toBeInTheDocument();
+    expect(tooltip).toHaveTextContent(/add a new switch to the inventory/i);
+    expect(addButton).toHaveAccessibleDescription(/add a new switch to the inventory/i);
   });
 
   it('Start Scan button is wrapped in a Tooltip', async () => {
@@ -120,7 +123,7 @@ describe('<Switches />', () => {
   it('Add Switch dialog shows device_type helper text about auto-detection', async () => {
     const user = userEvent.setup();
     // The button's accessible name is the tooltip text (MUI Tooltip behaviour).
-    await user.click(screen.getByRole('button', { name: /add a new switch/i }));
+    await user.click(screen.getByRole('button', { name: /^add switch$/i }));
 
     // Dialog should now be open; look for the helper text
     await waitFor(() => {
@@ -132,7 +135,7 @@ describe('<Switches />', () => {
 
   it('Add Switch dialog device_type field is not marked required', async () => {
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /add a new switch/i }));
+    await user.click(screen.getByRole('button', { name: /^add switch$/i }));
 
     // Scope to the dialog to avoid collision with the DataGrid column header.
     const dialog = await screen.findByRole('dialog');
@@ -152,7 +155,7 @@ describe('<Switches />', () => {
     const { switchApi } = await import('../services/api');
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole('button', { name: /add a new switch/i }));
+    await user.click(screen.getByRole('button', { name: /^add switch$/i }));
 
     // Scope form interactions to the dialog to avoid clashing with DataGrid headers.
     const dialog = await screen.findByRole('dialog');
@@ -195,7 +198,7 @@ describe('<Switches /> - SSH key auth', () => {
 
   it('Add Switch dialog shows auth_method radio buttons', async () => {
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /add a new switch/i }));
+    await user.click(screen.getByRole('button', { name: /^add switch$/i }));
 
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => {
@@ -206,7 +209,7 @@ describe('<Switches /> - SSH key auth', () => {
 
   it('SSH key radio defaults to "Password" selected', async () => {
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /add a new switch/i }));
+    await user.click(screen.getByRole('button', { name: /^add switch$/i }));
 
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => {
@@ -217,7 +220,7 @@ describe('<Switches /> - SSH key auth', () => {
 
   it('selecting SSH key radio shows the PEM textarea', async () => {
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /add a new switch/i }));
+    await user.click(screen.getByRole('button', { name: /^add switch$/i }));
 
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => {
@@ -233,7 +236,7 @@ describe('<Switches /> - SSH key auth', () => {
 
   it('selecting SSH key hides the password field', async () => {
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /add a new switch/i }));
+    await user.click(screen.getByRole('button', { name: /^add switch$/i }));
 
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => {
@@ -254,7 +257,7 @@ describe('<Switches /> - SSH key auth', () => {
     // keeps the test well inside the 15s budget.
     const user = userEvent.setup({ delay: null });
 
-    await user.click(screen.getByRole('button', { name: /add a new switch/i }));
+    await user.click(screen.getByRole('button', { name: /^add switch$/i }));
 
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => {
@@ -304,7 +307,7 @@ describe('<Switches /> - SSH key auth', () => {
 
   it('"Experimental" badge tooltip is visible on SSH key radio label', async () => {
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /add a new switch/i }));
+    await user.click(screen.getByRole('button', { name: /^add switch$/i }));
 
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => {

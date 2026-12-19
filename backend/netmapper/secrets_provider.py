@@ -48,6 +48,8 @@ from abc import ABC, abstractmethod
 from functools import lru_cache
 from typing import Optional
 
+from netmapper.redaction import log_safe
+
 logger = logging.getLogger(__name__)
 
 ENV_PROVIDER = "NETMAPPER_SECRETS_PROVIDER"
@@ -229,9 +231,25 @@ def get_active_provider() -> SecretsProvider:
 
     The cache is module-level (process lifetime).  Tests that need to exercise
     multiple providers should call ``_clear_provider_cache()`` between cases.
+
+    Logs the active provider once per process (per cache fill), so an
+    operator can see which provider resolves secrets.
     """
+    provider = _select_provider()
+    logger.info(
+        "Secrets provider active: %s (%s.%s)",
+        log_safe(provider.name()),
+        type(provider).__module__,
+        type(provider).__qualname__,
+    )
+    return provider
+
+
+def _select_provider() -> SecretsProvider:
     provider_name = os.environ.get(ENV_PROVIDER, "env").lower().strip()
 
+    # The built-ins are resolved first; extensions.register_secrets_provider
+    # refuses these names, so a plugin can never replace them.
     if provider_name == "env":
         return EnvSecretsProvider()
     if provider_name == "file":

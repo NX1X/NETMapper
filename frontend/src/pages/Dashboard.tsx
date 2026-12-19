@@ -362,7 +362,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
               <HelpIcon />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Reset widget order and visibility to default">
+          <Tooltip title="Reset widget order and visibility to default" describeChild>
             <Button
               variant="outlined"
               size="small"

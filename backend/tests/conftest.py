@@ -224,6 +224,49 @@ def _block_oui_startup_download():
     _patch_main_oui()
 
 
+# ---------------------------------------------------------------------------
+# Restore the root logger level after every test.
+#
+# PATCH /admin/log-settings (and app startup, when a LogSetting row exists)
+# calls logging.getLogger().setLevel(...) on the process-wide root logger.
+# A test that set the level to ERROR left it there, and later tests that
+# assert on WARNING records saw nothing. Seen in shuffled order:
+# test_log_settings_endpoint.py::test_patch_writes_audit_log before
+# test_security_rereview.py::test_announcement_on_stderr_keeps_the_code_but_
+# logs_mask_it.
+# ---------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def _restore_root_log_level():
+    root = logging.getLogger()
+    level = root.level
+    yield
+    root.setLevel(level)
+
+
+# ---------------------------------------------------------------------------
+# Drop scheduler jobs that app startup queued during a test.
+#
+# Every TestClient(app) runs the startup event, which adds about 7
+# maintenance jobs to the module-level APScheduler. Under pytest the
+# scheduler is never started (NETMAPPER_TESTING), and a scheduler that is
+# not running appends each add_job call to a pending list without applying
+# replace_existing. The list grew by about 7 jobs for every test that used
+# a client, for the whole session. A test that starts the real scheduler
+# cleans up after itself, so a running scheduler is left alone.
+# ---------------------------------------------------------------------------
+def _clear_pending_scheduler_jobs() -> None:
+    sched_mod = sys.modules.get("netmapper.scheduler")
+    scheduler = getattr(sched_mod, "_scheduler", None)
+    if scheduler is not None and not scheduler.running:
+        scheduler.remove_all_jobs()
+
+
+@pytest.fixture(autouse=True)
+def _drop_pending_scheduler_jobs():
+    yield
+    _clear_pending_scheduler_jobs()
+
+
 # ===========================================================================
 # SESSION-SCOPED Postgres testcontainer fixtures (Postgres mode only)
 # ===========================================================================
@@ -426,6 +469,11 @@ def test_db(request):
         finally:
             db.close()
             Base.metadata.drop_all(bind=eng)
+            # Close the StaticPool connection, which holds the whole
+            # in-memory database. Without this, anything that still points
+            # at the engine (see the ``client`` fixture) keeps a full test
+            # database in memory.
+            eng.dispose()
 
     else:
         # --- Postgres testcontainer path ---
@@ -466,11 +514,17 @@ def client(test_db):
     except Exception:  # noqa: BLE001
         pass
 
+    # FastAPI keeps every dependency callable it has seen in module-level
+    # lru_caches (fastapi.dependencies.models, maxsize 4096), so it keeps
+    # each test's override_get_db alive after the test. If the closure
+    # pointed at test_db directly, it would keep that session, its engine
+    # and the whole test database alive too: about 1 to 3 MB per test, and
+    # the full suite grew past 3 GB. The closure reads the session from a
+    # holder that teardown empties, so only the small function stays cached.
+    session_holder = [test_db]
+
     def override_get_db():
-        try:
-            yield test_db
-        finally:
-            pass
+        yield session_holder[0]
 
     app.dependency_overrides[get_db] = override_get_db
 
@@ -478,6 +532,7 @@ def client(test_db):
         yield test_client
 
     app.dependency_overrides.clear()
+    session_holder.clear()
     try:
         from netmapper.auth import reset_login_rate_limiter
 
@@ -546,6 +601,23 @@ def auth_headers(admin_token):
     ``client.post("/switches", json=..., headers=auth_headers)``.
     """
     return {"Authorization": f"Bearer {admin_token}"}
+
+
+@pytest.fixture
+def admin_session_headers(client, admin_user, monkeypatch):
+    """A cookie session for the admin user: CSRF header dict to send.
+
+    Turns off the Secure cookie flag so the TestClient keeps and sends the
+    session cookies over http://testserver. Use it for routes that need a
+    cookie session, such as ``/admin/api-tokens``; the cookies live in the
+    client's cookie jar, so do not clear it.
+    """
+    monkeypatch.setenv("NETMAPPER_COOKIE_SECURE", "false")
+    resp = client.post(
+        "/auth/login", data={"username": "test-admin", "password": "admin-pw"}
+    )
+    assert resp.status_code == 200, resp.text
+    return {"X-CSRF-Token": client.cookies.get("csrf_token", "")}
 
 
 @pytest.fixture

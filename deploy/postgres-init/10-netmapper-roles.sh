@@ -2,10 +2,10 @@
 # 10-netmapper-roles.sh - create the NETMapper database roles in the
 # postgres container.
 #
-# docker-compose.yml holds an inline copy of this file and of the three
-# .psql files (the netmapper_init_* configs), and puts them in
-# /docker-entrypoint-initdb.d. The files in deploy/postgres-init/ are the
-# source. After a change here, run scripts/check-compose-init.sh --fix.
+# The NETMapper database image (deploy/postgres/Dockerfile) copies this file
+# and the three .psql files into /docker-entrypoint-initdb.d. The files in
+# deploy/postgres-init/ are the source; a change here reaches a Compose
+# install with the next image build.
 # The postgres image runs this script once, when the database volume is
 # first created, as the postgres OS user, with a temporary server that
 # listens on the local socket only.

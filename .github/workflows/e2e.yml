@@ -73,24 +73,26 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
-
-      - name: Set up Node 24
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
         with:
-          node-version: '24'
+          persist-credentials: false
+
+      - name: Set up Node 26
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6.5.0
+        with:
+          node-version: '26'
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
       - name: Cache Playwright browsers
         id: cache-pw
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
@@ -163,9 +165,12 @@ jobs:
         #
         # The endpoint returns 409 if a user already exists, so make the
         # step idempotent on reruns by checking bootstrap-status first.
+        #
+        # The JSON is read with jq (on the runner image), not piped into an
+        # interpreter, and the login token is never printed.
         run: |
-          NEEDS=$(curl -sf http://localhost:8000/auth/bootstrap-status | python3 -c 'import json,sys;print(json.load(sys.stdin).get("needs_bootstrap"))')
-          if [ "$NEEDS" != "True" ]; then
+          NEEDS=$(curl -sf http://localhost:8000/auth/bootstrap-status | jq -r '.needs_bootstrap')
+          if [ "$NEEDS" != "true" ]; then
             echo "bootstrap-status reports needs_bootstrap=$NEEDS; skipping seed."
             exit 0
           fi
@@ -178,10 +183,13 @@ jobs:
             echo "No setup code found in the backend log." >&2
             exit 1
           fi
+          BODY=$(jq -n --arg u "$PW_TEST_USER" --arg p "$PW_TEST_PASSWORD" --arg c "$SETUP_CODE" \
+            '{username: $u, password: $p, setup_code: $c}')
           curl -sf -X POST http://localhost:8000/auth/bootstrap \
             -H 'Content-Type: application/json' \
-            -d "{\"username\":\"${PW_TEST_USER}\",\"password\":\"${PW_TEST_PASSWORD}\",\"setup_code\":\"${SETUP_CODE}\"}" \
-            | python3 -c 'import json,sys;j=json.load(sys.stdin);print("seeded admin ok; token starts", j.get("access_token","")[:12])'
+            -d "$BODY" \
+            | jq -e 'has("access_token")' > /dev/null
+          echo "seeded admin ok"
 
       - name: Run Playwright tests
         working-directory: frontend
@@ -191,7 +199,7 @@ jobs:
 
       - name: Upload test results on failure
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1 (verified live 2026-06-04)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2 (verified live 2026-06-04)
         with:
           name: playwright-report
           path: |

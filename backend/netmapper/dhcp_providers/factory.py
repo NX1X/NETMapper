@@ -9,7 +9,7 @@ specific provider module directly. This is the same shape as
 from __future__ import annotations
 
 import logging
-from typing import Dict, Optional, Type
+from typing import Dict, FrozenSet, Optional, Type
 
 from .base import DhcpProvider
 
@@ -20,11 +20,36 @@ class DhcpProviderFactory:
     """Registry of provider implementations keyed by `kind` string."""
 
     _registry: Dict[str, Type[DhcpProvider]] = {}
+    #: Kinds that ship with Core. Filled once, after the built-in provider
+    #: modules at the bottom of this file have registered.
+    _builtin_kinds: FrozenSet[str] = frozenset()
 
     @classmethod
     def register(cls, kind: str, provider: Type[DhcpProvider]) -> None:
-        """Register `provider` under `kind`. Last writer wins."""
+        """Register `provider` under a new `kind`.
+
+        Extensions add, never replace: a `kind` that is already registered
+        (a built-in or an earlier registration) is refused with an ERROR log
+        line and ``ValueError``. Registering the same class again under the
+        same kind is a no-op.
+        """
         kind_lower = kind.lower()
+        existing = cls._registry.get(kind_lower)
+        if existing is provider:
+            return
+        if existing is not None:
+            from netmapper.extensions import refuse_override  # noqa: PLC0415
+
+            refuse_override(
+                "DHCP provider kind",
+                kind_lower,
+                (
+                    "it is a built-in provider"
+                    if kind_lower in cls._builtin_kinds
+                    else "it is already registered"
+                )
+                + f" ({existing.__module__}.{existing.__qualname__})",
+            )
         cls._registry[kind_lower] = provider
         logger.debug(
             "DhcpProviderFactory: registered kind=%r -> %s",
@@ -67,3 +92,5 @@ from . import mikrotik_ssh as _mikrotik_ssh  # noqa: E402, F401
 from . import aruba_ssh as _aruba_ssh  # noqa: E402, F401
 from . import cisco_ssh as _cisco_ssh  # noqa: E402, F401
 from . import openwrt_ssh as _openwrt_ssh  # noqa: E402, F401
+
+DhcpProviderFactory._builtin_kinds = frozenset(DhcpProviderFactory._registry)

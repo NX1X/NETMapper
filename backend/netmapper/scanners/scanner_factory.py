@@ -156,13 +156,36 @@ class ScannerFactory:
         Register a new scanner type.
 
         This allows for dynamic plugin registration without modifying this file.
+        Extensions add, never replace: a ``device_type`` that is already
+        registered (a built-in scanner or an earlier registration) is refused
+        with an ERROR log line and ``ValueError``. Registering the same class
+        again under the same type is a no-op.
 
         Args:
             device_type: Device type identifier
             scanner_class: Scanner class (must inherit from BaseScanner)
         """
-        if not issubclass(scanner_class, BaseScanner):
+        if not isinstance(scanner_class, type) or not issubclass(
+            scanner_class, BaseScanner
+        ):
             raise ValueError(f"{scanner_class} must inherit from BaseScanner")
+
+        existing = cls._scanners.get(device_type)
+        if existing is scanner_class:
+            return
+        if existing is not None:
+            from netmapper.extensions import refuse_override  # noqa: PLC0415
+
+            refuse_override(
+                "scanner device type",
+                device_type,
+                (
+                    "it is a built-in scanner"
+                    if device_type in _BUILTIN_SCANNER_TYPES
+                    else "it is already registered"
+                )
+                + f" ({existing.__module__}.{existing.__qualname__})",
+            )
 
         cls._scanners[device_type] = scanner_class
         logger.info(f"📦 Registered scanner: {device_type} -> {scanner_class.__name__}")
@@ -276,3 +299,7 @@ class ScannerFactory:
             netmiko_type,
         )
         return internal
+
+
+#: Device types that ship with Core. register_scanner() never replaces them.
+_BUILTIN_SCANNER_TYPES = frozenset(ScannerFactory._scanners)

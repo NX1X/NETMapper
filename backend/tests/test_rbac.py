@@ -37,6 +37,7 @@ from netmapper.permissions import (
     VIEWER_PERMISSIONS,
     Permission,
 )
+from tests._session import cookie_session
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -269,7 +270,7 @@ class TestRoleAssignment:
         resp = client.post(
             f"/admin/users/{target.id}/role",
             json={"role_id": op_role.id},
-            headers={**_auth(admin_token_rbac), "X-CSRF-Token": "test"},
+            headers=cookie_session(admin_token_rbac),
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -282,7 +283,7 @@ class TestRoleAssignment:
         resp = client.post(
             "/admin/users/99999/role",
             json={"role_id": op_role.id},
-            headers={**_auth(admin_token_rbac), "X-CSRF-Token": "test"},
+            headers=cookie_session(admin_token_rbac),
         )
         assert resp.status_code == 404
 
@@ -295,7 +296,7 @@ class TestRoleAssignment:
         resp = client.post(
             f"/admin/users/{target.id}/role",
             json={"role_id": 99999},
-            headers={**_auth(admin_token_rbac), "X-CSRF-Token": "test"},
+            headers=cookie_session(admin_token_rbac),
         )
         assert resp.status_code == 404
 
@@ -311,7 +312,7 @@ class TestRoleAssignment:
         resp = client.post(
             f"/admin/users/{target.id}/role",
             json={"role_id": op_role.id},
-            headers={**_auth(admin_token_rbac), "X-CSRF-Token": "test"},
+            headers=cookie_session(admin_token_rbac),
         )
         assert resp.status_code == 200
 

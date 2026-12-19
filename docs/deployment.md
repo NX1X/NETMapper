@@ -221,8 +221,9 @@ unreadable.** See [Secrets and key loss](#secrets-and-key-loss).
 
 ### Upgrade
 
-Run `scripts/upgrade.sh <version> <backend-digest> <frontend-digest>` with
-the three values from the release notes. The script backs up the database
+Run `scripts/upgrade.sh <version> <backend-digest> <frontend-digest> <postgres-digest>`
+with the four values from the release notes (releases before 0.1.3 have no
+postgres digest). The script backs up the database
 and the previous `.env` pins first. `scripts/rollback.sh` puts both back.
 See [operations/upgrade.md](operations/upgrade.md).
 

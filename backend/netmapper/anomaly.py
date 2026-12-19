@@ -33,9 +33,10 @@ The batch runner ``run_anomaly_scoring`` deletes stale rows per-kind before
 writing so the table is always a current-snapshot view, not a cumulative
 history.
 
-Time-series scoring (numpy, scipy, ruptures)
---------------------------------------------
-Three additional statistical scorers use numpy + scipy + ruptures for
+Time-series scoring (numpy, scipy)
+---------------------------------
+Three additional statistical scorers use numpy + scipy (the change-point
+scorer through ``netmapper.changepoint``) for
 richer time-series anomaly detection on per-switch daily device counts
 and daily alert-rate series.
 
@@ -70,7 +71,7 @@ units above the EWMA before a switch is flagged by score_ewma_drift.
 ``NETMAPPER_ANOMALY_STL_K_SIGMAS`` (default 3.0) - residual sigma cutoff for
 score_stl_seasonality_break.
 
-``NETMAPPER_ANOMALY_CHANGEPOINT_PEN`` (default 10) - ruptures Pelt penalty
+``NETMAPPER_ANOMALY_CHANGEPOINT_PEN`` (default 10) - PELT penalty
 parameter for score_changepoint.
 
 ``NETMAPPER_ANOMALY_CHANGEPOINT_RECENT_DAYS`` (default 7) - only flag a
@@ -1010,9 +1011,10 @@ def score_changepoint(
     db,
     lookback_days: int = 60,
 ) -> List[Tuple[int, float]]:
-    """Bayesian change-point detector for per-switch daily alert-rate series.
+    """Change-point detector for per-switch daily alert-rate series.
 
-    Uses ``ruptures.Pelt(model="rbf")`` with penalty
+    Uses PELT with the RBF kernel cost (``netmapper.changepoint.pelt_rbf``,
+    same results as ``ruptures.Pelt(model="rbf")`` 1.1.10) with penalty
     ``NETMAPPER_ANOMALY_CHANGEPOINT_PEN`` (default 10) to detect change-points
     in each switch's daily alert count series.  Flags a switch where:
 
@@ -1034,10 +1036,11 @@ def score_changepoint(
         significant change-point.
     """
     try:
-        import ruptures as rpt  # noqa: PLC0415
         import numpy as np  # noqa: PLC0415
+
+        from netmapper.changepoint import pelt_rbf  # noqa: PLC0415
     except ImportError:
-        logger.warning("score_changepoint: ruptures/numpy not installed; skipping")
+        logger.warning("score_changepoint: numpy/scipy not installed; skipping")
         return []
 
     pen = _cp_pen()
@@ -1058,15 +1061,11 @@ def score_changepoint(
             # Flat series - no changepoints possible.
             continue
 
-        # ruptures requires a 2-D signal.
-        signal = arr.reshape(-1, 1)
         try:
-            algo = rpt.Pelt(model="rbf", min_size=2, jump=1)
-            algo.fit(signal)
-            breakpoints = algo.predict(pen=pen)
+            breakpoints = pelt_rbf(arr, pen, min_size=2, jump=1)
         except Exception:  # noqa: BLE001
             logger.warning(
-                "score_changepoint: ruptures failed for switch_id=%d",
+                "score_changepoint: change-point detection failed for switch_id=%d",
                 sw_id,
                 exc_info=True,
             )
@@ -1357,7 +1356,7 @@ def run_anomaly_scoring(
         logger.warning("anomaly_scoring: stl scorer failed", exc_info=True)
 
     # --------------------------------------------------------------------------
-    # 7. Bayesian change-point scorer (ruptures Pelt on alert-rate)
+    # 7. Change-point scorer (PELT with RBF cost on alert-rate)
     # --------------------------------------------------------------------------
     try:
         cp_pairs = score_changepoint(db)

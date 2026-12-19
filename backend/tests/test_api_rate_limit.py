@@ -23,7 +23,6 @@ import pytest
 
 from netmapper.auth import (
     _api_key_func,
-    _DEFAULT_API_RATELIMIT,
     _HEALTH_PATHS,
     _api_rate_limit,
     reset_api_rate_limiter,
@@ -92,7 +91,7 @@ class TestApiKeyFunc:
 class TestApiRateLimitHelpers:
     def test_default_value(self, monkeypatch):
         monkeypatch.delenv("NETMAPPER_API_RATELIMIT", raising=False)
-        assert _api_rate_limit() == _DEFAULT_API_RATELIMIT
+        assert _api_rate_limit() == "120/minute"
 
     def test_env_override(self, monkeypatch):
         monkeypatch.setenv("NETMAPPER_API_RATELIMIT", "7/minute")

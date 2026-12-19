@@ -1,77 +1,98 @@
-# 🗺️ NETMapper Roadmap
+# NETMapper Roadmap
 
-> The **direction** at a glance - themes and version milestones, not a task
-> list. For granular tasks (backlog / in-flight / done) see
-> **[CHANGELOG.md](CHANGELOG.md)**.
+One theme per version, in order. There are no dates: a version ships when it
+is ready. The order within a version is a rough priority, not a promise.
+Plans can change, and this file changes with them.
+
+The same plan is on the website: [netmapper.nx1xlab.dev/roadmap](https://netmapper.nx1xlab.dev/roadmap).
+Finished work is in the [CHANGELOG](CHANGELOG.md). For what each version
+number means, see [docs/release/versioning.md](docs/release/versioning.md).
 
 |  |  |
 |---|---|
-| **Current version** | `v0.1.0` - pre-1.0 |
 | **Repository** | [github.com/NX1X/NETMapper](https://github.com/NX1X/NETMapper) |
-| **License** | [AGPL-3.0-only](LICENSE) (Core) |
+| **License** | [AGPL-3.0-only](LICENSE) |
 | **Website** | [netmapper.nx1xlab.dev](https://netmapper.nx1xlab.dev) |
 | **Contact** | [GitHub issues](https://github.com/NX1X/NETMapper/issues) or [nx1xlab.dev/contact](https://nx1xlab.dev/contact) |
 
 ---
 
-## 🎯 Now - first public release
+## 0.1.x - Hardening (in progress)
 
-NETMapper Core is now free software (AGPL-3.0). **Focus: a clean first
-public release, quality over new features.**
+- Small security fixes and rebuilt images.
+- A test suite you can trust: end-to-end tests green, tests that pass in any order.
+- A hardened PostgreSQL image of our own, and more release automation.
 
-- 📦 **Ship pipeline** - publish digest-pinned images to Docker Hub so
-  `docker-compose.yml` and the in-app update check work.
-- 🧪 **Test confidence** - keep the backend and frontend suites green in
-  public CI; Playwright end-to-end suite in CI.
-- 🐛 **Bug-fixing from the first public installs** - triage what users report.
-- 🔒 **Repo hardening** - CodeQL, secret scanning, supply-chain defence,
-  signed releases.
-- 📚 **Docs at netmapper.nx1xlab.dev** - install, upgrade, HTTPS, first-time
-  setup, with screenshots.
+## 0.2.0 - Foundations
 
-## 🔜 Next - `v0.2.0`
+- An upgrade path to a newer PostgreSQL major version.
+- Safer API tokens, including tokens for service users.
+- SSH host keys you can check and accept in the UI.
+- Server groundwork for API clients, such as a fixed API version field.
 
-Rounding out operability and closing the known partials.
+## 0.3.0 - New look
 
-- ⚙️ **Operator controls** - auto-scan Settings toggle, per-scan traffic budget.
-- 🔔 **Alerting depth** - live SMTP/Slack smoke, native Wazuh driver.
-- 📊 **Coverage to target** - remaining gap modules (SNMP scanner), top frontend
-  components, surviving-mutant fixes.
-- ☁️ **Infra hardening** - Helm chart out of beta (HPA/NetworkPolicy/backups), Terraform
-  validation, Redis-backed caching + rate-limit storage.
+- The app moves to the style of the website, in light and dark mode.
+- The accessibility widget in the app.
+- Viewers see only the actions they can run.
+- Topology fixes, and scheduled scans on by default.
 
-## 🌅 Later - `v1.0.0` (general availability)
+## 0.4.0 - Discovery breadth
 
-The "1.0 means production-grade" bar across the eleven non-negotiables.
+- SNMPv1, and VLAN-aware MAC tables (Q-BRIDGE-MIB).
+- SSH settings per switch, for older switches, with stricter defaults.
+- Firmware and OS versions for switches, neighbors and devices.
+- More complete vendor lookup tables, also offline.
 
-- 🔌 **Public/external API** - versioned, authed, rate-limited surface.
-- ✍️ **Network write paths** - config push (gated behind a safety model).
-- 🚀 **Performance at scale** - tuned async scan for 50+ switch fleets;
-  validated Postgres benchmarks.
-- 🖥️ **Rich device classification** - nmap OS-detect opt-in, per-device history
-  drawer (VLAN / port / DHCP lease).
-- 📝 **Release notes + polish** - finalized 1.0 notes, cross-browser visual pass.
+## 0.5.0 - Extensions
 
-## 💭 Future - post-1.0
+- A versioned interface for extensions. Extensions add features and options. They never replace a Core feature.
+- An admin page to see, turn on and turn off extensions.
+- The first-party extensions become separate modules, each named for what it does.
 
-Bigger bets.
+See [How extensions will work](https://netmapper.nx1xlab.dev/extensions/).
 
-- Celery/Redis background workers · advanced ML anomaly detection ·
-  mobile-friendly operator app · more vendor scanners (community-driven).
+## 0.6.0 - Platform reach and extension preview
+
+- Images for arm64.
+- Crash reports, opt-in and off by default.
+- Optional TLS between the backend and PostgreSQL.
+- A preview of outside extensions that run in their own container.
+
+## 0.7.0 - HA and scale
+
+- Run more than one copy safely: shared state moves to the database.
+- Rate limits per endpoint.
+- Helm chart: autoscaling, network policy and backups.
+- Server-side paging for large device lists.
+
+## 0.8.0 - Stabilization
+
+- No new features.
+- The API and the configuration are frozen.
+- Upgrade tests, complete docs and security hardening with a full review.
+- Release candidates for 1.0.
+
+## 1.0 - Stable
+
+- A written stability promise: after 1.0, a breaking change needs 2.0.
+- Helm and Terraform out of beta.
+
+## After 1.0 - Catalog and more
+
+- A catalog of approved extensions, and an SDK for extension authors. Extensions are free for now.
+- A command-line tool (CLI) for scripts and automation, with JSON output.
+- MCP support, so AI assistants can work with NETMapper through the CLI, read-only by default.
+- More vendor scanners from the community.
 
 ---
 
-## 📐 Product pillars (the "definition of done")
+## Product pillars
 
-Every user-facing feature must satisfy the **eleven non-negotiables**:
+Every user-facing feature must satisfy the eleven non-negotiables:
 
-> **Auth · Database · Permissions · Security · Caching · Logs · Rate Limits ·
-> Deployments · Backups · Monitoring · Recovery**
+> Auth, Database, Permissions, Security, Caching, Logs, Rate limits,
+> Deployments, Backups, Monitoring, Recovery.
 
-A change that touches auth or data ships its permission + audit-log path in the
-same PR - never deferred.
-
----
-
-<sub>Ordering within a version is rough priority, not a date commitment.
-Completed history: [CHANGELOG.md](CHANGELOG.md) and the git log.</sub>
+A change that touches auth or data ships its permission and audit-log path in
+the same pull request. It is never deferred.

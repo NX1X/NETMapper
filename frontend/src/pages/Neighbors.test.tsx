@@ -12,10 +12,11 @@
 // populates, type in the search box and verify rows are filtered, and
 // click the Switch dropdown to filter by one switch.
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Neighbors } from './Neighbors';
+import { renderFast } from '../test/fastMui';
 
 vi.mock('../services/api', () => ({
   neighborApi: { getAll: vi.fn().mockResolvedValue([]) },
@@ -26,7 +27,18 @@ vi.mock('../hooks/usePolling', () => ({
   usePolling: vi.fn(),
 }));
 
+// The real DataGrid is the slowest part of this page in jsdom, and every
+// keystroke in the search field re-renders it. The stub renders a plain
+// table, so the search tests can check which rows are left. The page also
+// passes GridToolbar as the toolbar slot; the stub does not render slots
+// other than noRowsOverlay. See src/test/dataGridStub.tsx.
+vi.mock('@mui/x-data-grid', async () => ({
+  ...(await import('../test/dataGridStub')),
+  GridToolbar: () => null,
+}));
+
 import { usePolling } from '../hooks/usePolling';
+import { switchApi } from '../services/api';
 
 const SWITCH_A = { id: 1, name: 'core-sw-01', ip_address: '10.0.0.1' };
 const SWITCH_B = { id: 2, name: 'access-sw-02', ip_address: '10.0.0.2' };
@@ -58,12 +70,9 @@ const NEIGHBORS = [
   },
 ];
 
-// Use mockImplementation so that every render cycle (no matter how many
-// re-renders happen) alternates between neighbors and switches data.
-// The Neighbors component calls usePolling twice per render in this order:
-//   call 1: neighbors poll
-//   call 2: switches poll
-// We track call count to alternate.
+// The page polls switchApi.getAll for the switch list and its own
+// fetchNeighbors callback for the neighbors. Pick the data by fetcher, not
+// by call order, so an extra render or hook call cannot swap the two.
 function setupPolling(
   neighbors = NEIGHBORS,
   switches = [SWITCH_A, SWITCH_B],
@@ -82,10 +91,8 @@ function setupPolling(
     refetch: vi.fn(),
   };
 
-  let callCount = 0;
-  vi.mocked(usePolling).mockImplementation(() => {
-    const result = callCount % 2 === 0 ? neighborsReturn : switchesReturn;
-    callCount++;
+  vi.mocked(usePolling).mockImplementation((fetcher: unknown) => {
+    const result = fetcher === (switchApi.getAll as unknown) ? switchesReturn : neighborsReturn;
     return result as ReturnType<typeof usePolling>;
   });
 }
@@ -158,36 +165,39 @@ describe('<Neighbors />', () => {
   });
 
   describe('search filtering (unit logic)', () => {
+    // The filtering logic lives in the useMemo inside Neighbors.tsx. The
+    // grid stub renders every row it gets, so the tests check which
+    // neighbors are left. One change event sets the whole query: the page
+    // filters on each change, so typing key by key adds nothing here.
+    // renderFast() turns off MUI transitions and ripples (src/test/fastMui.tsx).
     it('filters neighbors by local_port match', async () => {
-      // The filtering logic lives in the useMemo inside Neighbors.tsx.
-      // We test it by verifying the rendered component responds to search input.
       setupPolling();
-      const user = userEvent.setup();
-      render(<Neighbors />);
+      renderFast(<Neighbors />);
+      expect(await screen.findByText('ap-hallway')).toBeInTheDocument();
 
       const searchBox = screen.getByPlaceholderText(/search by port, device, ip/i);
-      await user.type(searchBox, 'Gi0/1');
+      fireEvent.change(searchBox, { target: { value: 'Gi0/1' } });
 
-      // After typing, the DataGrid should receive only the matching row.
-      // DataGrid in jsdom won't virtualise rows; we can only check the input value.
-      await waitFor(() => {
-        expect(searchBox).toHaveValue('Gi0/1');
-      });
-      // No crash = pass: the useMemo filter ran without throwing.
+      expect(searchBox).toHaveValue('Gi0/1');
+      expect(await screen.findByText('router-01')).toBeInTheDocument();
+      expect(screen.queryByText('ap-hallway')).not.toBeInTheDocument();
     });
 
     it('search field accepts and clears input without error', async () => {
       setupPolling();
-      const user = userEvent.setup();
-      render(<Neighbors />);
+      renderFast(<Neighbors />);
 
       const searchBox = screen.getByPlaceholderText(/search by port, device, ip/i);
-      await user.type(searchBox, 'ap-hallway');
+      fireEvent.change(searchBox, { target: { value: 'ap-hallway' } });
       expect(searchBox).toHaveValue('ap-hallway');
+      expect(await screen.findByText('ap-hallway')).toBeInTheDocument();
+      expect(screen.queryByText('router-01')).not.toBeInTheDocument();
 
-      await user.clear(searchBox);
+      fireEvent.change(searchBox, { target: { value: '' } });
       expect(searchBox).toHaveValue('');
-      // No crash = the useMemo path for clearing search runs cleanly.
+      // Clearing the search shows all neighbors again.
+      expect(await screen.findByText('router-01')).toBeInTheDocument();
+      expect(screen.getByText('ap-hallway')).toBeInTheDocument();
     });
   });
 });

@@ -1,12 +1,13 @@
 // 2FA setup page (#/two-factor) UX smoke check.
 //
-// Clicks "Enable 2FA" (POST /me/2fa/setup), checks the provisioning URI and
+// Clicks "Enable 2FA", confirms the account password in the dialog
+// (POST /me/2fa/setup), checks the provisioning URI and
 // the ten backup codes render, then submits a wrong 6-digit code and expects
 // the verify error. 2FA is never actually activated: the page only turns it
 // on after a successful verify, and Cancel discards the pending setup.
 
 import { test, expect } from '@playwright/test';
-import { loginAsAdmin } from './helpers/auth';
+import { loginAsAdmin, TEST_PASSWORD } from './helpers/auth';
 import { apiLogin } from './helpers/api';
 
 test.describe('2FA setup page', () => {
@@ -33,10 +34,17 @@ test.describe('2FA setup page', () => {
     const enableBtn = page.getByRole('button', { name: /^enable 2fa$/i });
     await expect(enableBtn).toBeVisible({ timeout: 10_000 });
 
+    // "Enable 2FA" first asks for the account password (re-authentication);
+    // POST /me/2fa/setup is sent only after "Continue".
+    await enableBtn.click();
+    const pwDialog = page.getByRole('dialog', { name: /enable two-factor authentication/i });
+    await expect(pwDialog).toBeVisible();
+    await pwDialog.getByLabel(/your password/i).fill(TEST_PASSWORD);
+
     const setup = page.waitForResponse(
       (res) => res.url().includes('/me/2fa/setup') && res.request().method() === 'POST',
     );
-    await enableBtn.click();
+    await pwDialog.getByRole('button', { name: /^continue$/i }).click();
     const setupRes = await setup;
     expect(setupRes.status(), await setupRes.text()).toBe(200);
     const body = (await setupRes.json()) as { provisioning_uri: string; backup_codes: string[] };

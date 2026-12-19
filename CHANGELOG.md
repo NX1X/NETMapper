@@ -10,6 +10,265 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-19
+
+Hardening release. NETMapper now ships its own database image
+(`nx1x/netmapper-postgres`), the backend image moves to Alpine with no
+known vulnerability at release time, and API tokens can no longer create
+tokens or grant rights. Three changes are **Breaking**:
+
+- `.env` needs the new `NETMAPPER_POSTGRES_DIGEST`. Upgrade with
+  `scripts/upgrade.sh` and all four values from these notes (see
+  docs/operations/upgrade.md).
+- The API token routes need an admin login session, not an API token.
+- The routes that create or change users, passwords, roles and 2FA need a
+  login session too.
+
+### Added
+
+- **Related projects in About:** the About dialog and the Settings About
+  tab list three public repositories, each marked "planned" (no code yet):
+  netmapper-cli (command-line tool, later with an MCP server, planned for
+  1.1), netmapper-extension-sdk (toolkit for extension authors, first draft
+  planned with 0.6.0) and netmapper-catalog (public list of free
+  extensions, planned for 1.1). The URLs are defined once, in
+  `frontend/src/branding.ts`.
+- **`api_version` in `GET /capabilities`:** an integer version of the HTTP
+  API contract, now 1. It goes up by one only on a breaking API change, so
+  a client can check that it fits the server. Defined once, as
+  `API_VERSION` in `backend/netmapper/main.py`.
+- **Token details in `GET /auth/me`:** the response now has `auth_method`
+  (`"session"` or `"api_token"`). With an API token it also has
+  `token_scopes`, `token_name` and `token_expires_at`; for a session these
+  are null. The token value and its hash are never returned.
+- **OpenAPI snapshot:** `docs/api/openapi.json` holds Core's OpenAPI schema
+  (plugins off, sorted keys), for contract tests outside this repository.
+  `scripts/export-openapi.sh` writes it. `backend/tests/test_openapi_snapshot.py`
+  fails when it differs from the code and names the command to update it.
+
+### Changed
+
+- **CI action and tool updates:** the GitHub Actions move to their newest
+  releases that are at least 14 days old (for example checkout 6.1.0,
+  harden-runner 2.23.0, codeql-action 4.39.5), each still pinned to a
+  commit SHA. The image scan uses Trivy 0.76.2, and the pre-commit ruff
+  hook moves to 0.17.6, the version in `requirements-dev.txt`.
+- **Release notes show the changes:** the GitHub Release page now starts
+  with "What's changed", the CHANGELOG section of that version. Before,
+  it showed only the install steps, images and checksums. A release tag
+  without a CHANGELOG section now fails before any image is built
+  (`scripts/changelog-section.sh`).
+- **Renovate runs twice a day:** dependency updates are opened in two
+  windows, 00:00-04:00 and 12:00-16:00 UTC, instead of at any time.
+  Security fixes still come at any time.
+- **Image descriptions:** each release image now carries its own
+  description (label and index annotation), which GHCR shows on the
+  package page. The README lists all three images on Docker Hub and GHCR.
+- **Backend image on Alpine:** the base is now `python:3.13.18-alpine`
+  (Alpine 3.25, musl) instead of Debian slim, with the same Python 3.13 and
+  the same non-root uid 1001, so existing volumes keep working. All Python
+  packages still install from hash-checked wheels only. The image keeps
+  BusyBox (`/bin/sh`), iputils `ping` (without setuid; it uses an
+  unprivileged ICMP socket as before), `traceroute`, the CA certificates
+  and tzdata. It drops pip, sqlite, readline, ncurses, gdbm, libuuid,
+  musl-utils, scanelf and, last, apk itself. Trivy 0.70.0 finds no
+  vulnerability in it, at any severity. With the same scanner and database
+  on 2026-12-19, the 0.1.2 image has 67 LOW and MEDIUM findings and 10
+  without a rating. The glibc entry in `.trivyignore` is gone with the
+  Debian base.
+- **Breaking:** the `db` service of `docker-compose.yml` runs
+  `nx1x/netmapper-postgres` instead of the official `postgres:16.16` image,
+  pinned by `NETMAPPER_VERSION` and `NETMAPPER_POSTGRES_DIGEST`, with a
+  read-only root file system. The data volume stays as it is. `.env` now
+  needs `NETMAPPER_POSTGRES_DIGEST`: run `scripts/upgrade.sh` of 0.1.3 with
+  all four values from the release notes (docs/operations/upgrade.md,
+  "0.1.3: the db image changes"). `upgrade.sh` and `install.sh` stop with a
+  clear message when the pin is missing, and `rollback.sh` asks for the
+  0.1.2 `docker-compose.yml` first. The compose file no longer carries the
+  database init scripts inline (the image has them), so
+  `scripts/check-compose-init.sh` is gone. CI scans the image on every pull
+  request (`dependencies.yml`) and every 6 hours after a release
+  (`image-scan.yml`, with `deploy/postgres/.trivyignore`).
+- **Anomaly scoring:** the change-point scorer uses its own PELT
+  implementation (`netmapper/changepoint.py`, RBF kernel cost) on numpy and
+  scipy. The `ruptures` dependency is removed. The breakpoints are the same
+  as with ruptures 1.1.10 on a stored parity fixture of 120 cases. ruptures
+  has no musllinux wheels, so this unblocks an Alpine backend image.
+- Build: the frontend builds with Node 26 (`node:26.14.0-alpine`, pinned
+  by digest) instead of Node 24. The GitHub workflows, the GitLab CI
+  `NODE_IMAGE`, the dev container and the Dagger frontend gate use Node 26
+  too. The frontend image still serves static files with nginx, so it
+  ships no Node at runtime.
+- **Renovate rules:** Renovate no longer changes the Terraform
+  `required_version` ranges, no longer touches `image.tag` and
+  `image.digest` in the Helm values, keeps nginx on the 1.30.x stable
+  line, and opens redis minor updates in their own merge request.
+- Code cleanup: `device_classifier.VALID_DEVICE_KINDS` is the public name
+  of the device kind set (it was `_VALID_DEVICE_KINDS`). The unused
+  `auth._DEFAULT_API_RATELIMIT` is gone; the default `120/minute` lives in
+  the settings registry.
+- Docs: ROADMAP.md matches the website roadmap, and the edition wording is
+  shorter.
+- CI: the "Core boundary" check (`scripts/check-core-boundary.sh`) now
+  matches the plugin package name in any case and with `-`, `_` or `.`,
+  so a distribution name in docs or config fails the check too.
+
+### Fixed
+
+- **Accessibility:** the sidebar items and the Add Switch, Export CSV, Reset
+  layout and page-tour Back buttons now keep their visible text as their
+  accessible name. The tooltip text is the description. Screen readers and
+  voice control now match what is on screen. The E2E suite also passes
+  again: its tool, webhook and 2FA specs now match the loopback block and
+  the password check before 2FA setup.
+
+- **Docs:** the `POST /admin/api-tokens` docstring listed scopes that only a plugin
+  adds as valid. Core accepts only `read` and `write`; a plugin may add
+  more.
+- **Tests:** every backend test file now passes on its own and in reversed
+  or shuffled order. `test_plugin_migrations.py` failed alone: its fake
+  plugin loader answered every entry-point group, so pydantic loaded the
+  fake plugin. A test that set the log level to ERROR left the root logger
+  there, so a later test lost its WARNING records; the root level is now
+  restored after every test. The audit retention frontend tests use a light
+  DataGrid stub and no longer near the 5 s vitest timeout under CPU load.
+- **Tests:** a full SQLite backend run (with coverage) now peaks at about
+  0.57 GB RSS instead of about 4.4 GB, and no longer grows with each test.
+  FastAPI caches every dependency callable, so each test's `get_db`
+  override kept its session, engine and in-memory database alive; the
+  override now reads the session from a holder that teardown empties, and
+  `test_db` disposes of its engine. App startup queued about 7 scheduler
+  jobs per client on the stopped APScheduler; they are now removed after
+  each test. The ARP resolver property tests disposed of no engines, which
+  left about 550 open databases.
+- **Tests:** three slow frontend tests now run in about 40 to 370 ms
+  instead of about 470 to 1000 ms on one CPU. These are AISettings "Save
+  button calls POST", FirewallChannelsAdmin "renders Firewall / ARP tab
+  label" and Neighbors "search field accepts and clears". They use the
+  DataGrid stub where the page has a grid, `renderFast` and `fireEvent`.
+  The Firewall and Neighbors `usePolling` mocks now pick data by fetcher,
+  not by call order. The Firewall test connection test and the Neighbors
+  search tests now check their result.
+- **Backend:** the login check sets `password_ok` before the user lookup
+  branches, so no value is stored and then never read (CodeQL
+  `py/unused-local-variable`). The login result does not change. A new
+  test checks that unknown, inactive and wrong-password logins each fail
+  after exactly one password check.
+
+### Security
+
+- **Breaking: tokens cannot mint tokens.** Every `/admin/api-tokens` route
+  (create, list, rotate, revoke) now needs an admin cookie session from
+  `POST /auth/login/json`. A request authenticated with an API token gets
+  403 with the message "API tokens cannot manage API tokens". A login token
+  sent as an `Authorization: Bearer` header also gets 403 there. Before, a
+  leaked `write` token could create a new token that never expires and keep
+  access after the first token was revoked. Scripts that managed tokens
+  with a token or a bearer header stop working on purpose. Log in with a
+  cookie jar and send `X-CSRF-Token` instead
+  ([docs/api/getting-started.md](docs/api/getting-started.md)). These
+  routes now check CSRF even when an `Authorization` header is present.
+- **Breaking: tokens cannot grant credentials or privileges.** The routes
+  that create users, change a user, reset passwords or change roles now
+  need a cookie session, like the token routes above. These are `POST
+  /admin/users`, `PATCH` and `DELETE /admin/users/{id}`, and `POST
+  /admin/users/{id}/reset-password`, `/role`, `/unlock` and
+  `/force-password-rotation`. The 2FA changes also need it: `POST
+  /me/2fa/setup`, `/verify`, `/disable` and `/regenerate-backup-codes`. An
+  API token gets 403 with "API tokens cannot manage API tokens, users,
+  roles or two-factor authentication"; a login token sent as a bearer
+  header also gets 403. Before, a `write` token held by an admin could
+  create a new admin with a known password, sign in and mint tokens.
+  Read routes are unchanged: a token with read access can still call
+  `GET /admin/users`, `/admin/roles`, `/admin/permissions`,
+  `/admin/rbac/permissions`, `/admin/rbac/roles` and `/me/2fa/status`.
+  Scripts that managed users or 2FA with a token stop working on purpose.
+- **Plugin allowlist.** Core loads a plugin only if its distribution name is
+  in `NETMAPPER_PLUGIN_ALLOWLIST` (comma-separated). The default is empty:
+  unset or empty means Core loads no plugin (deny by default). To load a
+  plugin, set the variable to its distribution name. An installed package
+  that advertises a `netmapper.plugins` entry point and is not on the list
+  is not imported: Core logs a WARNING that names it. This breaks only a
+  deployment that installs a plugin: set the variable to keep loading it. Each loaded plugin gets an
+  INFO line with its name, version and distribution. Values from package
+  metadata go through `log_safe`.
+- **Extensions add, never replace.** A plugin can no longer replace a
+  built-in DHCP provider, scanner device type, notification channel kind,
+  audit export format (`csv`) or secrets provider (`env`, `file`), or a
+  name that another registration already holds. The registry logs an ERROR
+  and raises `ValueError`, which stops startup when it happens inside a
+  plugin. Before, `DhcpProviderFactory.register` and
+  `ScannerFactory.register_scanner` let the last writer win. The firewall
+  scanner registry is now read-only. Core logs the active secrets provider
+  and the scheduler coordinator at startup.
+- **`log_safe` escapes bidi and invisible format characters:** U+200B to
+  U+200F, U+202A to U+202E, U+2060 to U+2064, U+2066 to U+2069, U+FEFF and
+  every other Unicode format character (category Cf) become `\uNNNN`
+  (`\UNNNNNNNN` above U+FFFF). A "Trojan Source" string (CVE-2021-42574)
+  in a username or hostname can no longer reorder what a log reader sees.
+- **Own database image, `nx1x/netmapper-postgres`:** built by the release
+  workflow from `deploy/postgres/Dockerfile`, signed with cosign, with an
+  SBOM, like backend and frontend. It is `postgres:16.16` with Debian
+  updates, without gosu (it runs as uid 999) and without perl, gnupg, apt,
+  util-linux, login, ncurses tools, systemd, sqlite, the locale sources and
+  dpkg. Trivy 0.70.0 finds 1 CRITICAL and 11 HIGH in it, against 2 CRITICAL
+  and 103 HIGH in its base (the `postgres:16.16` build of 2026-12-16) and 2
+  CRITICAL and 115 HIGH in the build that `docker-compose.yml` pins. The 12
+  left have no fix and are
+  accepted in `deploy/postgres/.trivyignore` with reasons, until
+  2027-01-18. One more HIGH appeared on 2026-12-19: CVE-2026-137717 in the
+  Kerberos libraries (krb5). Debian has no fix yet. The flaw is in the
+  Kerberos server (KDC), which the image does not contain, and NETMapper's
+  database never uses Kerberos logins. It is accepted on the same terms,
+  until 2027-01-18. NETMapper is under active development: each release
+  rebuilds the image with the newest Debian packages, so the fixes arrive
+  as soon as Debian ships them. `release.env` and the release notes carry its digest
+  (`NETMAPPER_POSTGRES_DIGEST`). The `db` service of `docker-compose.yml`
+  runs it (see Changed).
+- **db service hardening in `docker-compose.yml`:** runs as uid 999 with no
+  Linux capabilities and `no-new-privileges`, socket directory and `/tmp`
+  on tmpfs. Its own `pg_hba.conf` replaces the one in the data volume, which
+  has `trust` for the socket and for 127.0.0.1: `scram-sha-256` over TCP
+  from the stack's network and 127.0.0.1 only, `peer` on the socket, no
+  `trust`. Connections and disconnections are logged. An existing volume
+  needs no change. To get these settings, put the new `docker-compose.yml`
+  in place (see docs/operations/upgrade.md).
+- **Scripts:** `upgrade.sh` takes the postgres digest as an optional fourth
+  argument and brings the db container up to date before the migrations.
+  `rollback.sh` restores that pin too. `install.sh` writes it into `.env`.
+- **AI settings:** a failed "Test connection" probe
+  (`POST /me/ai-configs/{id}/test`) now returns a fixed message, not the
+  provider error text (CodeQL `py/stack-trace-exposure`). The status and
+  the `{ok, detail}` shape do not change. The redacted error goes to the
+  server log and to `last_error`, which the provider card shows.
+- **Passwords:** the Have I Been Pwned check comments now say why it uses
+  SHA-1. The range API needs the SHA-1 of the password, and only the first
+  5 hex characters are sent. Passwords are stored with bcrypt. The code
+  already used `usedforsecurity=False`.
+
+- **Sensitive logging review:** all 18 CodeQL
+  `py/clear-text-logging-sensitive-data` alerts were read from source to
+  log call. None logs a password, token, key or secret value. The
+  insecure-development-key and JWT-secret warnings now write the setting
+  names as text, so no variable named like a secret reaches the log call.
+  The other alerts log setting names, MAC addresses or password policy
+  text.
+- **Workflow permissions:** `codeql.yml` and `scorecard.yml` have only
+  `contents: read` at the top. The jobs that upload results ask for
+  `security-events: write` themselves.
+- **Workflow pinning:** pip and pip-tools for the lock drift checks install
+  from the hash-locked `.github/workflows/requirements/pip-tools.txt`
+  with `--require-hashes`. The E2E bootstrap step reads JSON with `jq`
+  instead of piping `curl` into `python3`, and no longer prints the start
+  of the login token. The dev container copies Node 24 from the official
+  `node` image (pinned by digest) instead of piping the NodeSource setup
+  script into `bash`. It had Node 20 before.
+- **Workflow hardening:** every `actions/checkout` sets
+  `persist-credentials: false`. The release workflow passes the image
+  digest and matrix values to the shell as environment variables, and
+  creates the GitHub Release with the `gh` CLI instead of a third-party
+  action.
+
 ## [0.1.2] - 2026-12-18
 
 Security release: new HIGH vulnerabilities were published for packages in
@@ -213,7 +472,8 @@ The installer and the quickstart zip put the `scripts/` folder next to
 
 <sub>Pre-1.0 software. Always test in a non-production environment first.</sub>
 
-[Unreleased]: https://github.com/NX1X/NETMapper/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/NX1X/NETMapper/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/NX1X/NETMapper/releases/tag/v0.1.3
 [0.1.2]: https://github.com/NX1X/NETMapper/releases/tag/v0.1.2
 [0.1.1]: https://github.com/NX1X/NETMapper/releases/tag/v0.1.1
 [0.1.0]: https://github.com/NX1X/NETMapper/releases/tag/v0.1.0

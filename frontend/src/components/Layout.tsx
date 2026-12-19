@@ -215,9 +215,11 @@ export const Layout: React.FC<LayoutProps> = ({
     },
   ];
 
+  // describeChild: the tooltip becomes the item's description, so its
+  // accessible name stays the visible text (axe label-content-name-mismatch).
   const renderNavItem = (item: { text: string; icon: React.ReactNode; value: string; tooltip?: string }) => (
     <ListItem key={item.value} disablePadding>
-      <Tooltip title={item.tooltip ?? ''} placement="right">
+      <Tooltip title={item.tooltip ?? ''} placement="right" describeChild>
         <ListItemButton
           selected={currentPage === item.value}
           onClick={() => {
@@ -266,6 +268,7 @@ export const Layout: React.FC<LayoutProps> = ({
           <Tooltip
             title="Schedules, alerting, logs, admin console, and help - in one place"
             placement="right"
+            describeChild
           >
             <ListItemButton
               selected={[

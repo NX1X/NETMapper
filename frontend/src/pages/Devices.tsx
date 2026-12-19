@@ -699,7 +699,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
               </Button>
             </span>
           </Tooltip>
-          <Tooltip title="Download all devices as a CSV file">
+          <Tooltip title="Download all devices as a CSV file" describeChild>
             <Button
               variant="outlined"
               startIcon={<DownloadIcon />}

@@ -9,7 +9,7 @@
     ":enablePreCommit"
   ],
   "timezone": "UTC",
-  "schedule": ["at any time"],
+  "schedule": ["* 0-3,12-15 * * *"],
   "rangeStrategy": "pin",
   "prConcurrentLimit": 3,
   "prHourlyLimit": 2,
@@ -66,7 +66,7 @@
       "minimumReleaseAge": "14 days"
     },
     {
-      "description": "PostgreSQL is shared by compose, CI and the Helm docs: its own PR, approval first.",
+      "description": "PostgreSQL is shared by compose, CI, the Helm docs and the base of deploy/postgres/Dockerfile (nx1x/netmapper-postgres): its own PR, approval first. Digest bumps of that base come with the container images group.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["postgres"],
       "matchUpdateTypes": ["minor", "major"],
@@ -86,6 +86,37 @@
       "description": "Terraform: provider and module updates in one PR.",
       "matchManagers": ["terraform"],
       "groupName": "terraform",
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Terraform required_version is a range for users (for example ~> 1.15) and must stay one: pinning it to one release refuses users on the next minor. Renovate does not touch it (depType required_version). Lift this only if the project decides to require an exact Terraform version.",
+      "matchManagers": ["terraform"],
+      "matchDepTypes": ["required_version"],
+      "enabled": false,
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Helm chart image: image.tag and image.digest in helm/netmapper/values.yaml stay empty. The tag defaults to the chart AppVersion, and a digest in the tag breaks that default. Other Helm values still update. Lift this if the chart starts pinning the backend image in values.",
+      "matchManagers": ["helm-values"],
+      "matchFileNames": ["helm/netmapper/values.yaml"],
+      "matchPackageNames": ["ghcr.io/nx1x/netmapper-backend"],
+      "enabled": false,
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "nginx stays on the 1.30.x stable line. nginx releases odd minors (1.29, 1.31) as mainline and even minors (1.28, 1.30) as stable. Lift this cap, and change the regex to the new line, when the next even stable line (1.32) is released and tested.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["nginx", "nginxinc/nginx-unprivileged"],
+      "allowedVersions": "/^1\\.30(\\.\\d+)*(-alpine.*)?$/",
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "redis minor updates (for example 8.8 to 8.10) get their own merge request, not grouped with other images, because a minor can change behaviour or the data format. Read the release notes before merging. Patch and digest updates stay in the container images group.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["redis"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": null,
+      "addLabels": ["redis"],
       "minimumReleaseAge": "14 days"
     },
     {

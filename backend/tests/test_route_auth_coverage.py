@@ -9,7 +9,7 @@ all depend on it.
 A new route without auth fails this test. To make a route public on
 purpose, add it to ``PUBLIC_ROUTES`` with the reason.
 
-Routes from edition plugins (``EDITION_MODULE_PREFIXES``) are checked by the
+Routes from loaded plugins (``plugin_module_prefixes()``) are checked by the
 plugin's own test suite, so this file looks only at Core modules.
 """
 
@@ -55,7 +55,21 @@ PUBLIC_ROUTES: dict[Tuple[str, str], str] = {
     ("HEAD", "/redoc"): "same as GET",
 }
 
-EDITION_MODULE_PREFIXES = ("netmapper_pro",)
+
+def plugin_module_prefixes() -> Tuple[str, ...]:
+    """Top-level packages of the loaded plugins (empty for Core alone).
+
+    Core names no plugin package: the prefixes come from whatever plugins
+    ``NETMAPPER_PLUGIN_ALLOWLIST`` let load in this process."""
+    from netmapper import extensions
+
+    packages = {
+        (type(plugin).__module__ or "").split(".")[0]
+        for plugin in extensions.load_plugins()
+    }
+    packages.discard("")
+    packages.discard("netmapper")
+    return tuple(sorted(packages))
 
 
 def _iter_routes(
@@ -88,8 +102,13 @@ def _has_auth(dependant) -> bool:
     return any(call is get_current_user for call in _dependency_calls(dependant))
 
 
-def _unprotected(target_app: FastAPI, prefixes=EDITION_MODULE_PREFIXES):
-    """Return sorted ``(method, path)`` pairs with no auth dependency."""
+def _unprotected(target_app: FastAPI, prefixes=None):
+    """Return sorted ``(method, path)`` pairs with no auth dependency.
+
+    Routes from modules under ``prefixes`` are skipped; the default is
+    :func:`plugin_module_prefixes`."""
+    if prefixes is None:
+        prefixes = plugin_module_prefixes()
     found = set()
     for path, methods, dependant, endpoint in _iter_routes(target_app.routes):
         module = getattr(endpoint, "__module__", "") or ""

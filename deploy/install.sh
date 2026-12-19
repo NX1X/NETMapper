@@ -10,7 +10,7 @@
 #      (docker-compose.yml holds the database role scripts inline) and the
 #      backup, restore, upgrade and rollback scripts (into scripts/), and
 #      verifies each one against SHA256SUMS. A mismatch aborts.
-#   4. Writes .env: the release version, the two image digests, fresh secrets
+#   4. Writes .env: the release version, the image digests, fresh secrets
 #      (including one password for each of the three database roles).
 #   5. Starts the stack and waits until it is healthy.
 #   6. Prints the one-time setup code for the first admin user, and a warning
@@ -170,10 +170,10 @@ Restore the old .env next to docker-compose.yml, or delete the data and start fr
   fi
   chmod 600 .env
 
-  # No database role scripts to download: docker-compose.yml carries them
-  # inline (the netmapper_init_* configs). An older install may still have
-  # a deploy/postgres-init/ folder here. Nothing reads it now; it is left
-  # in place.
+  # No database role scripts to download: they are built into the db image
+  # (nx1x/netmapper-postgres). An older install may still have a
+  # deploy/postgres-init/ folder here. Nothing reads it now; it is left in
+  # place.
 
   # Backup, restore, upgrade and rollback scripts. SHA256SUMS lists them by
   # base name. A re-run replaces them with the copies of this release.
@@ -190,11 +190,29 @@ Restore the old .env next to docker-compose.yml, or delete the data and start fr
   frontend_digest="$(sed -n 's/^NETMAPPER_FRONTEND_DIGEST=\(sha256:[0-9a-f]\{64\}\)$/\1/p' release.env | head -1)"
   [ -n "$backend_digest" ] && [ -n "$frontend_digest" ] \
     || fail "Release $TAG has no image digests in release.env."
+  # The hardened database image, from 0.1.3. The db service of
+  # docker-compose.yml runs it. Older releases have none, and their
+  # docker-compose.yml does not read it.
+  local postgres_digest
+  postgres_digest="$(sed -n 's/^NETMAPPER_POSTGRES_DIGEST=\(sha256:[0-9a-f]\{64\}\)$/\1/p' release.env | head -1)"
 
   # --- 4. .env -------------------------------------------------------------
   set_var NETMAPPER_VERSION         "$VERSION"
   set_var NETMAPPER_BACKEND_DIGEST  "$backend_digest"
   set_var NETMAPPER_FRONTEND_DIGEST "$frontend_digest"
+  # Only together with the version of this release, so a re-run on an older
+  # .env (which keeps its version) never mixes two releases.
+  if [ -n "$postgres_digest" ] \
+     && [ "$(sed -n 's/^NETMAPPER_VERSION=//p' .env | head -1)" = "$VERSION" ]; then
+    set_var NETMAPPER_POSTGRES_DIGEST "$postgres_digest"
+  fi
+  # A re-run on the .env of an older release keeps that release, but the
+  # docker-compose.yml of this one needs the database pin. Stop before
+  # anything starts, and name the way that changes the release.
+  if grep -q 'NETMAPPER_POSTGRES_DIGEST' docker-compose.yml \
+     && [ -z "$(sed -n 's/^NETMAPPER_POSTGRES_DIGEST=//p' .env | head -1)" ]; then
+    fail "NETMAPPER_POSTGRES_DIGEST is empty in $DIR/.env, and docker-compose.yml of $TAG needs it. To move this install to $TAG, run: scripts/upgrade.sh $VERSION $backend_digest $frontend_digest ${postgres_digest:-<postgres-digest>} (docs/operations/upgrade.md)."
+  fi
   if [ "$legacy_db" -eq 1 ]; then
     # The old default superuser name. The volume was created with it.
     set_var POSTGRES_USER           "netmapper"
@@ -292,7 +310,7 @@ Useful commands (run in $DIR):
   docker compose down                 stop (data is kept)
   docker compose up -d                start again
   scripts/backup.sh                   back up the database into ./backups
-  scripts/upgrade.sh <version> <backend-digest> <frontend-digest>
+  scripts/upgrade.sh <version> <backend-digest> <frontend-digest> <postgres-digest>
                                       upgrade, values from the release notes
 
 On the internet? Put NETMapper behind your firewall or zero-trust access

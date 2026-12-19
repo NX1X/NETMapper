@@ -55,6 +55,7 @@ from netmapper.database import (
     User,
 )
 from netmapper.security import hash_password
+from tests._session import as_cookie_session, cookie_session
 
 _STRONG = "Sxb98Q!MzT7v-pP0"
 
@@ -414,6 +415,43 @@ class TestFailedLoginAudit:
         (row,) = self._failure_rows(test_db)
         assert row.actor_username == UNKNOWN_USER_PLACEHOLDER
 
+    def test_each_login_branch_checks_one_password(self, client, test_db, monkeypatch):
+        """Unknown, inactive and wrong-password logins all fail with 401,
+        and each one costs exactly one password check (real or dummy)."""
+        calls: list[str] = []
+        real_verify = auth_mod.verify_password
+        real_dummy = auth_mod.verify_password_dummy
+
+        def _verify(plain, hashed):
+            calls.append("real")
+            return real_verify(plain, hashed)
+
+        def _dummy(plain):
+            calls.append("dummy")
+            return real_dummy(plain)
+
+        monkeypatch.setattr(auth_mod, "verify_password", _verify)
+        monkeypatch.setattr(auth_mod, "verify_password_dummy", _dummy)
+
+        _make_user(test_db, "branch_ok")
+        inactive = _make_user(test_db, "branch_inactive")
+        inactive.is_active = False
+        test_db.commit()
+
+        cases = [
+            ("no_such_user", "Pw-For-Tests-123!", 401, ["dummy"]),
+            ("branch_inactive", "Pw-For-Tests-123!", 401, ["real"]),
+            ("branch_ok", "wrong-password", 401, ["real"]),
+            ("branch_ok", "Pw-For-Tests-123!", 200, ["real"]),
+        ]
+        for username, password, status, expected in cases:
+            calls.clear()
+            r = client.post(
+                "/auth/login", data={"username": username, "password": password}
+            )
+            assert r.status_code == status, (username, r.text)
+            assert calls == expected, username
+
     def test_json_login_caps_username(self, client, test_db):
         r = client.post(
             "/auth/login/json", json={"username": "z" * 129, "password": "x"}
@@ -593,7 +631,9 @@ class TestDemotion:
         assert r.status_code == 404, r.text
 
         r = client.patch(
-            f"/admin/users/{op.id}", json={"role": "viewer"}, headers=auth_headers
+            f"/admin/users/{op.id}",
+            json={"role": "viewer"},
+            headers=as_cookie_session(auth_headers),
         )
         assert r.status_code == 200, r.text
         test_db.refresh(op)
@@ -637,7 +677,8 @@ def _current_code(secret: str) -> str:
 
 class TestTwoFactorSetup:
     def _csrf_headers(self, client, token):
-        return {**_bearer(token), "X-CSRF-Token": client.cookies.get("csrf_token", "")}
+        # 2FA changes need a cookie session (bearer headers get 403).
+        return cookie_session(token, client.cookies.get("csrf_token", ""))
 
     def test_setup_requires_password(self, client, test_db):
         _make_user(test_db, "tf1")
@@ -667,7 +708,7 @@ class TestTwoFactorSetup:
         # Sign in directly with a session token (the TOTP login flow is
         # covered in test_two_factor.py).
         token = auth_mod.create_access_token(subject="tf2", role="admin")
-        h = _bearer(token)
+        h = cookie_session(token)
 
         r = client.post(
             "/me/2fa/setup", json={"password": "Pw-For-Tests-123!"}, headers=h
@@ -746,7 +787,7 @@ class TestTwoFactorSetup:
                 "password": "Pw-For-Tests-123!",
                 "code": _totp_at(secret, int(time.time())),
             },
-            headers=_bearer(mine),
+            headers=cookie_session(mine),
         )
         assert r.status_code == 200, r.text
         assert "access_token" in r.cookies
@@ -862,7 +903,10 @@ class TestSessionCutoff:
         user = _make_user(test_db, "ar1", role="viewer")
         old = _login(client, "ar1")
         client.cookies.clear()
-        r = client.post(f"/admin/users/{user.id}/reset-password", headers=auth_headers)
+        r = client.post(
+            f"/admin/users/{user.id}/reset-password",
+            headers=as_cookie_session(auth_headers),
+        )
         assert r.status_code == 200, r.text
         assert client.get("/auth/me", headers=_bearer(old)).status_code == 401
 

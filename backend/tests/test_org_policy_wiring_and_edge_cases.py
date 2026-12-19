@@ -22,6 +22,7 @@ from netmapper.database import (
     OrganizationSettings,
     User,
 )
+from tests._session import as_cookie_session
 
 # ===========================================================================
 # Shared helpers
@@ -48,6 +49,11 @@ def _login(client, username, password):
     r = client.post("/auth/login", data={"username": username, "password": password})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def _login_session(client, username, password):
+    """Cookie-session headers. User management needs a cookie session."""
+    return as_cookie_session(_login(client, username, password))
 
 
 # ===========================================================================
@@ -203,7 +209,7 @@ class TestOrgPolicyWiredIntoAdminCreateUser:
     def test_org_min_length_enforced_on_user_create(self, client, test_db):
         """Admin create-user rejects password below org min_length."""
         _make_admin(test_db)
-        headers = _login(client, "org-admin", "AdminPass1!")
+        headers = _login_session(client, "org-admin", "AdminPass1!")
 
         # Set org policy requiring min 25 chars
         org = OrganizationSettings(
@@ -238,7 +244,7 @@ class TestOrgPolicyWiredIntoAdminCreateUser:
     def test_org_symbol_required_enforced_on_user_create(self, client, test_db):
         """Admin create-user rejects password missing required symbol."""
         _make_admin(test_db)
-        headers = _login(client, "org-admin", "AdminPass1!")
+        headers = _login_session(client, "org-admin", "AdminPass1!")
 
         org = OrganizationSettings(
             id=1,
@@ -265,7 +271,7 @@ class TestOrgPolicyWiredIntoAdminCreateUser:
     def test_user_create_succeeds_when_policy_met(self, client, test_db):
         """Admin create-user succeeds when password meets org policy."""
         _make_admin(test_db)
-        headers = _login(client, "org-admin", "AdminPass1!")
+        headers = _login_session(client, "org-admin", "AdminPass1!")
 
         org = OrganizationSettings(
             id=1,
@@ -1109,7 +1115,7 @@ class TestMainEndpointHandlers:
     def test_admin_create_user_with_duplicate_username_409(self, client, test_db):
         """POST /admin/users with duplicate username returns 409."""
         _make_admin(test_db)
-        headers = _login(client, "org-admin", "AdminPass1!")
+        headers = _login_session(client, "org-admin", "AdminPass1!")
 
         # Create user once
         r1 = client.post(
@@ -1138,7 +1144,7 @@ class TestMainEndpointHandlers:
     def test_admin_create_user_with_invalid_role_422(self, client, test_db):
         """POST /admin/users with unknown role returns 422."""
         _make_admin(test_db)
-        headers = _login(client, "org-admin", "AdminPass1!")
+        headers = _login_session(client, "org-admin", "AdminPass1!")
 
         r = client.post(
             "/admin/users",
@@ -1154,7 +1160,7 @@ class TestMainEndpointHandlers:
     def test_admin_patch_nonexistent_user_returns_404(self, client, test_db):
         """PATCH /admin/users/9999 returns 404."""
         _make_admin(test_db)
-        headers = _login(client, "org-admin", "AdminPass1!")
+        headers = _login_session(client, "org-admin", "AdminPass1!")
         r = client.patch("/admin/users/9999", headers=headers, json={"role": "viewer"})
         assert r.status_code == 404
 
@@ -1208,7 +1214,7 @@ class TestMainEndpointHandlers:
     def test_force_password_rotation_nonexistent_user_404(self, client, test_db):
         """POST /admin/users/9999/force-password-rotation returns 404."""
         _make_admin(test_db)
-        headers = _login(client, "org-admin", "AdminPass1!")
+        headers = _login_session(client, "org-admin", "AdminPass1!")
         r = client.post(
             "/admin/users/9999/force-password-rotation",
             headers=headers,
@@ -1218,7 +1224,7 @@ class TestMainEndpointHandlers:
     def test_admin_reset_password_nonexistent_user_404(self, client, test_db):
         """POST /admin/users/9999/reset-password returns 404."""
         _make_admin(test_db)
-        headers = _login(client, "org-admin", "AdminPass1!")
+        headers = _login_session(client, "org-admin", "AdminPass1!")
         r = client.post(
             "/admin/users/9999/reset-password",
             headers=headers,

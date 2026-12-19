@@ -6,9 +6,8 @@
  * workflow seeds, so a local run against a stack bootstrapped the same way
  * works with no extra env.
  *
- * All navigation is hash based (#/switches, #/admin, ...). The sidebar is a
- * list of MUI ListItemButtons whose accessible name is a long tooltip-style
- * description, so specs navigate by hash instead of clicking nav buttons.
+ * All navigation is hash based (#/switches, #/admin, ...). Specs navigate by
+ * hash instead of clicking the sidebar's nav buttons.
  */
 
 import { expect, type Page } from '@playwright/test';

@@ -15,34 +15,59 @@
 # The base image is pinned by digest; Renovate (docker:pinDigests policy)
 # keeps the digest patched. The digest is what makes the base image
 # tamper-proof - a moving tag can be repointed at a malicious image upstream.
+#
+# The base is Alpine (musl libc) from 0.1.3. Every package in requirements.txt
+# has a musllinux wheel (or is pure Python), so pip still installs with
+# --only-binary :all: and compiles nothing.
 
 # ----------------------------------------------------------------------
 # Stage 1: base
 # Common environment + system packages + Python dep install.
 # ----------------------------------------------------------------------
-FROM python:3.13.18-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
+FROM python:3.13.18-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e AS base
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_INDEX_URL="https://pypi.org/simple"
 
-# System packages for the network tools (ping, traceroute). `ping` and
-# `traceroute` are required by the network-tools endpoints; if they're absent
-# the subprocess calls return "command not found" and the /tools/* endpoints
-# fail with 500.
+# System packages:
+#   iputils-ping   ping for the network-tools endpoints and the MTU probe.
+#                  BusyBox ping is not enough: it has no `-M do` and prints a
+#                  different summary line than the one network_tools.py reads.
+#   traceroute     the same traceroute 2.x as Debian's. BusyBox traceroute
+#                  needs a raw socket, so it fails as the non-root user.
+#   ca-certificates, ca-certificates-bundle, tzdata   already in the base
+#                  image; named so that the production stage below cannot
+#                  remove them by accident. The bundle is /etc/ssl/cert.pem,
+#                  OpenSSL's default CA file; it is also an apk-tools
+#                  dependency, so without this line it leaves with apk.
+# If ping or traceroute is absent, the subprocess calls return "command not
+# found" and the /tools/* endpoints fail with 500.
 #
 # No openssh-client: every SSH connection (switch scans, Windows DHCP) goes
 # through paramiko/netmiko in Python, and nothing runs the ssh binary. Leaving
 # it out removes its CVEs from the image.
 #
-# `apt-get upgrade` takes the Debian security fixes published after the base
+# `apk upgrade` takes the Alpine security fixes published after the base
 # image was built, so the image does not wait for a new base digest.
-RUN apt-get update && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends \
+#
+# .netmapper-rundeps names the shared libraries the Python modules in use
+# need (ssl, ctypes, zlib, bz2, lzma). The base image's .python-rundeps also
+# holds sqlite, readline, ncurses, gdbm and libuuid; the production stage
+# deletes it, and this list keeps the rest installed.
+#
+# /etc/localtime points at UTC, as in the Debian image before 0.1.3. Alpine
+# has none, and tzlocal then warns at every start.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache \
         ca-certificates \
+        ca-certificates-bundle \
         iputils-ping \
         traceroute \
-    && rm -rf /var/lib/apt/lists/*
+        tzdata \
+    && apk add --no-cache --virtual .netmapper-rundeps \
+        libbz2 libcrypto3 libffi libssl3 xz-libs zlib \
+    && ln -s /usr/share/zoneinfo/Etc/UTC /etc/localtime
 
 WORKDIR /app
 
@@ -111,9 +136,11 @@ RUN chmod +x /app/docker-entrypoint.sh
 #
 # A fixed uid/gid (1001) rather than an arbitrary one, so a named volume or a
 # bind mount can be chowned to match on the host.
-RUN groupadd --system --gid 1001 netmapper \
-    && useradd --system --uid 1001 --gid netmapper \
-        --home-dir /app --shell /usr/sbin/nologin netmapper \
+#
+# addgroup and adduser are the BusyBox tools (Alpine has no shadow package).
+RUN addgroup -S -g 1001 netmapper \
+    && adduser -S -D -H -u 1001 -G netmapper \
+        -h /app -s /sbin/nologin netmapper \
     && chown -R netmapper:netmapper /app/data /var/lib/netmapper
 
 USER netmapper
@@ -163,49 +190,43 @@ USER root
 
 # 1. pip: the running app never installs packages. pip carries its own copies
 #    of urllib3, msgpack and setuptools, which age with the base image.
-# 2. Debian packages the app never runs: util-linux and its libraries, mount,
-#    login, perl, ncurses, bash and readline (the entrypoint is POSIX sh),
-#    sqlite (the entrypoint requires DATABASE_URL, so the SQLite fallback is
-#    never used here), apt itself (nothing installs at runtime), and
-#    libacl1, libsystemd0, sed, tar, passwd and the PAM modules (users are
-#    created above; at runtime nobody logs in). Without libacl1, `cp`, `mv`
-#    and `install` do not run inside the container; the app never calls them.
-#    Order matters: PAM first (its removal script needs perl), libacl1 and
-#    friends last with --no-triggers (dpkg's own triggers run `mv`).
-#    Several are marked Essential or protected in Debian, hence the force
-#    flags. The
-#    container keeps sh, coreutils, ping, traceroute and Python.
-# 3. dpkg itself, as the very last step: nothing installs or queries packages
-#    at runtime. It goes after the checks, because they use dpkg-query.
-#    --force-bad-path because tar is already gone. Its removal script calls
-#    deb-systemd-helper, which is not in the image; dpkg only warns about that.
-#    /var/lib/dpkg/status stays, so image scanners still see the package list.
-# The check after it fails the build if the app no longer imports or if a
-# removed package is still listed.
+# 2. The setuid bit on ping. Alpine ships iputils ping setuid root; Debian's
+#    has neither setuid nor file capabilities. Without it, ping as the app
+#    user uses an unprivileged ICMP socket (Docker allows these for every
+#    group through net.ipv4.ping_group_range), as in the Debian image before
+#    0.1.3. traceroute's default UDP probes need no privileges at all. The
+#    check below fails the build if any setuid or setgid file is left.
+# 3. Alpine packages the app never runs: the base image's .python-rundeps
+#    and with it sqlite (the entrypoint requires DATABASE_URL, so the SQLite
+#    fallback is never used here), readline, ncurses, gdbm and libuuid, plus
+#    musl-utils (ldd, getent, iconv) and scanelf. .netmapper-rundeps, set in
+#    the base stage, keeps the libraries Python does use. The container keeps
+#    BusyBox (sh, tr and the other tools of the entrypoint), ping, traceroute,
+#    the CA certificates, tzdata and Python.
+# 4. apk itself (apk-tools, libapk), as the very last step: nothing installs
+#    or queries packages at runtime. It goes after the checks, because they
+#    use apk. The check after it fails the build if the CA file is missing.
+#    /lib/apk/db/installed stays, so image scanners still see the package
+#    list.
+# The checks fail the build if the app no longer imports, if a removed
+# package is still listed, or if ping or traceroute is the BusyBox one.
 RUN python -m pip uninstall --yes pip \
-    && dpkg --purge --force-remove-essential --force-remove-protected \
-        --force-depends \
-        libpam-modules libpam-modules-bin passwd \
-    && dpkg --purge --force-remove-essential --force-remove-protected \
-        --force-depends \
-        util-linux mount bsdutils login libmount1 libblkid1 libsmartcols1 \
-        liblastlog2-2 libuuid1 perl-base ncurses-bin ncurses-base bash \
-        libtinfo6 libncursesw6 libreadline8t64 readline-common libsqlite3-0 \
-        apt libapt-pkg7.0 libudev1 \
-    && dpkg --purge --force-remove-essential --force-remove-protected \
-        --force-depends --no-triggers \
-        sed tar libsystemd0 libacl1 \
+    && chmod u-s,g-s /bin/ping \
+    && apk del --no-network --no-cache .python-rundeps musl-utils scanelf \
     && DATABASE_URL=postgresql+psycopg://check:check@localhost/check \
         python -c "import netmapper.main" \
-    && ! dpkg-query -W -f='${db:Status-Abbrev}\n' bash util-linux perl-base \
-        libsqlite3-0 libacl1 libsystemd0 2>/dev/null | grep -q '^ii' \
-    && for c in ping traceroute tr; do command -v "$c" >/dev/null || exit 1; done \
-    && dpkg --purge --force-remove-essential --force-remove-protected \
-        --force-depends --force-bad-path --no-triggers \
-        dpkg \
-    && ! grep -qx 'Package: dpkg' /var/lib/dpkg/status \
-    && ! test -e /usr/bin/dpkg \
+    && ping -V | grep -q '^ping from iputils' \
+    && traceroute -V 2>&1 | grep -q '^Modern traceroute for Linux' \
+    && command -v tr >/dev/null \
+    && test -z "$(find / -xdev -type f \( -perm -4000 -o -perm -2000 \))" \
+    && apk del --no-network --no-cache apk-tools libapk \
+    && ! test -e /sbin/apk \
+    && ! grep -qxE 'P:(apk-tools|libapk|sqlite-libs|readline|libncursesw|gdbm|libuuid|musl-utils|scanelf)' \
+        /lib/apk/db/installed \
+    && test -s /etc/ssl/cert.pem \
+    && test -s /etc/ssl/certs/ca-certificates.crt \
+    && test -e /usr/share/zoneinfo/Europe/Berlin \
     && DATABASE_URL=postgresql+psycopg://check:check@localhost/check \
-        python -c "import netmapper.main"
+        python -c "import netmapper.main, ssl, zoneinfo; zoneinfo.ZoneInfo('Europe/Berlin'); ssl.create_default_context()"
 
 USER netmapper

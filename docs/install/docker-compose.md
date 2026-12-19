@@ -22,8 +22,9 @@ because passwords and session cookies then cross the network in clear text.
   frontend) are modest individually but add up.
 - A linux/amd64 host. The release images are amd64 only for now.
 - Outbound network access to pull the images from Docker Hub
-  (`nx1x/netmapper-backend` and `nx1x/netmapper-frontend`). The same
-  images are also on GHCR under `ghcr.io/nx1x/`.
+  (`nx1x/netmapper-backend`, `nx1x/netmapper-frontend` and, from 0.1.3,
+  `nx1x/netmapper-postgres`). The same images are also on GHCR under
+  `ghcr.io/nx1x/`.
 - For HTTPS: a DNS name for the host, and ports 80 and 443 reachable for
   Let's Encrypt.
 - A safe place to store the encryption key out of band before you generate it
@@ -35,9 +36,9 @@ because passwords and session cookies then cross the network in clear text.
 ## 1. Get the files
 
 No source checkout is needed. The stack runs the published release images.
-`docker-compose.yml` works on its own: it carries the database init scripts
-inline, so no other file or folder of the repository is needed. You write
-`.env` next to it.
+`docker-compose.yml` works on its own: the database init scripts are built
+into the db image (`nx1x/netmapper-postgres`), so no other file or folder
+of the repository is needed. You write `.env` next to it.
 
 Pick one of these four ways:
 
@@ -59,7 +60,7 @@ Pick one of these four ways:
 2. Download the compose file and the checksums of the release:
 
    ```bash
-   TAG=v0.1.2   # the release you want
+   TAG=v0.1.3   # the release you want
    BASE=https://github.com/NX1X/NETMapper/releases/download/$TAG
    curl -fsSLO $BASE/docker-compose.yml
    curl -fsSLO $BASE/SHA256SUMS
@@ -93,7 +94,7 @@ Git 2.27 or later (`--sparse`).
 1. Clone the release, without file contents and with the top folder only:
 
    ```bash
-   git clone --filter=blob:none --sparse --branch v0.1.2 \
+   git clone --filter=blob:none --sparse --branch v0.1.3 \
      https://github.com/NX1X/NETMapper.git netmapper
    cd netmapper
    ```
@@ -141,7 +142,7 @@ from a full git clone instead (see CONTRIBUTING.md).
 
 ## 2. Configure .env
 
-Edit `.env`. Eight values are required; `docker compose` refuses to start
+Edit `.env`. Nine values are required; `docker compose` refuses to start
 while any of them is empty. `.env.example` (in a clone) and `env.example`
 (a release asset) list every key, with comments.
 
@@ -153,7 +154,7 @@ in the folder of `docker-compose.yml`.
 1. Set the release you want:
 
    ```bash
-   TAG=v0.1.2
+   TAG=v0.1.3
    BASE=https://github.com/NX1X/NETMapper/releases/download/$TAG
    ```
 
@@ -190,9 +191,10 @@ in the folder of `docker-compose.yml`.
 5. Check `.env`. It must look like this, with your own values:
 
    ```
-   NETMAPPER_VERSION=0.1.2
+   NETMAPPER_VERSION=0.1.3
    NETMAPPER_BACKEND_DIGEST=sha256:<64 hex digits>
    NETMAPPER_FRONTEND_DIGEST=sha256:<64 hex digits>
+   NETMAPPER_POSTGRES_DIGEST=sha256:<64 hex digits>
    POSTGRES_PASSWORD=<32 characters>
    POSTGRES_OWNER_PASSWORD=<32 characters>
    POSTGRES_APP_PASSWORD=<32 characters>
@@ -201,7 +203,7 @@ in the folder of `docker-compose.yml`.
    NETMAPPER_COOKIE_SECURE=false
    ```
 
-The first three lines are the release pins. The next five are the
+The first four lines are the release pins. The next five are the
 secrets. `NETMAPPER_COOKIE_SECURE=false` is for plain `http://` access
 only. For HTTPS, leave that line out (the default is `true`) and add the
 keys from [Recommended: HTTPS](#recommended-https).
@@ -212,17 +214,23 @@ explain each key.
 ### Release version and image digests
 
 Open the [latest release](https://github.com/NX1X/NETMapper/releases/latest)
-and copy its three `.env` lines:
+and copy its four `.env` lines:
 
 ```
-NETMAPPER_VERSION=0.1.2
+NETMAPPER_VERSION=0.1.3
 NETMAPPER_BACKEND_DIGEST=sha256:...
 NETMAPPER_FRONTEND_DIGEST=sha256:...
+NETMAPPER_POSTGRES_DIGEST=sha256:...
 ```
 
 The digest is what pins the image: a tag can be repointed upstream, a digest
-cannot. Upgrading means replacing these three lines (see
+cannot. Upgrading means replacing these four lines (see
 [docs/operations/upgrade.md](../operations/upgrade.md)).
+
+`NETMAPPER_POSTGRES_DIGEST` is the digest of `nx1x/netmapper-postgres`, the
+hardened database image that the `db` service runs from 0.1.3. Releases
+before 0.1.3 have no such line: their `docker-compose.yml` runs the
+official `postgres:16.16` image.
 
 ### NETMAPPER_ENCRYPTION_KEY
 
@@ -286,9 +294,48 @@ docker compose exec db sh /docker-entrypoint-initdb.d/10-netmapper-roles.sh
 docker compose up -d
 ```
 
+The script runs as the `postgres` user of the container and connects on the
+socket inside it, so it needs no password (see the next section).
+
 The script is idempotent. It also adds the roles to a database from before
 the role split: set `POSTGRES_USER=netmapper` (the old superuser name) in
 `.env` first. It then gives every existing table to the owner role.
+
+### How the database container is locked down
+
+The `db` service in `docker-compose.yml` (from 0.1.3):
+
+- Runs the `nx1x/netmapper-postgres` image (`deploy/postgres/Dockerfile`):
+  the official `postgres:16.16` image with the Debian security fixes, no
+  `gosu` and none of the packages the server never runs. See
+  [docs/SUPPLY_CHAIN_SECURITY.md](../SUPPLY_CHAIN_SECURITY.md). The image
+  has the files and settings below built in, so the service mounts no
+  configs and sets no `command`.
+- Runs as the `postgres` user (`user: "999:999"`), never as root. This is
+  the user that owns the data in `pg_data` already, also on a volume made by
+  an older release. The image has no `gosu`, so it cannot start as root.
+- Has no Linux capabilities (`cap_drop: [ALL]`) and no way to gain any
+  (`no-new-privileges`). A server that starts as uid 999 needs none.
+- Has a read-only root file system (`read_only: true`). Postgres writes only
+  to `pg_data`, and to its socket directory and `/tmp`, which are tmpfs.
+- Uses its own `pg_hba.conf` and `pg_ident.conf`, built into the image at
+  `/etc/netmapper/` (the source is `deploy/postgres/`). They replace the
+  `pg_hba.conf` in `pg_data`, which has `trust` for the socket and for
+  127.0.0.1 on a volume made by the official image:
+  - Over TCP, only a password (`scram-sha-256`) from 127.0.0.1 and from
+    the stack's network (`samenet`). Every other address, and replication,
+    is refused.
+  - On the socket, which is inside the container only: `peer`. Only the
+    operating system user `postgres` (uid 999) may connect, with any role.
+    `docker compose exec db ...` runs as that user, so `psql`, the role
+    script and the backup and restore scripts need no password.
+- Logs every connection and disconnection (`log_connections`,
+  `log_disconnections`) to `docker compose logs db`.
+- Publishes no port. Only the containers on the stack's network reach it.
+
+`docker compose exec --user root db ...` still works for debugging, but
+`psql` then fails on the socket: peer authentication finds the OS user
+`root`, not `postgres`.
 
 ### NETMAPPER_COOKIE_SECURE
 
@@ -355,11 +402,10 @@ interface unless you set `NETMAPPER_BIND`.
 
 1. The db container creates the database and runs
    `/docker-entrypoint-initdb.d/10-netmapper-roles.sh`: it creates the owner
-   and runtime roles and their grants. Compose puts that script and its
-   three `.psql` files into the container from the inline
-   `netmapper_init_*` configs of `docker-compose.yml`. Their source is
-   `deploy/postgres-init/` in the repository. The db healthcheck uses TCP, so it stays
-   unhealthy until this is done.
+   and runtime roles and their grants. That script and its three `.psql`
+   files are built into the `nx1x/netmapper-postgres` image. Their source
+   is `deploy/postgres-init/` in the repository. The db healthcheck uses
+   TCP, so it stays unhealthy until this is done.
 2. The backend entrypoint (`backend/docker-entrypoint.sh`) runs
    `alembic upgrade heads` with `DATABASE_MIGRATION_URL` (the owner role).
    This creates the schema. Later starts apply only new migrations.

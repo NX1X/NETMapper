@@ -29,37 +29,33 @@ jobs:
     steps:
       - name: Harden runner
         # v2.19.4 - SHA verified against step-security/harden-runner repo
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout
         # v4.3.1 - SHA verified in repo; newer than the v4.2.2 task floor
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Python 3.13
         # v5.6.0 - SHA verified in repo; newer than v5.4.0 task floor
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.13"
 
-      - name: Bootstrap pip-tools
+      - name: Install pinned pip-tools (hash-pinned)
         # pip-tools is a build-time verification tool, not an app dependency.
-        # OPSEC-RULES exempts the bootstrap install of pip-tools itself from
-        # the --require-hashes requirement; no other package may be installed
-        # this way. Must match the pins in supply-chain.yml AND
+        # pip and pip-tools come from the hash-locked
+        # .github/workflows/requirements/pip-tools.txt, like every other pip
+        # install in CI. Its pins must match supply-chain.yml AND
         # scripts/lock-deps.{sh,ps1}; divergent pins make this drift check
         # fail (the pip version changes the resolution, the pip-tools version
         # changes the header). pip-tools 7.7.0 needs pip>=26.2.2 and supports
-        # pip up to 26.3. pip-tools is installed under the cooldown cutoff
-        # from backend/lock-cutoff.txt.
-        run: |
-          CUTOFF=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' backend/lock-cutoff.txt | head -n 1 | tr -d '[:space:]')
-          python -m pip install --upgrade "pip==26.3"
-          python -m pip install --uploaded-prior-to="$CUTOFF" "pip-tools==7.7.0"
+        # pip up to 26.3.
+        run: python -m pip install --require-hashes -r .github/workflows/requirements/pip-tools.txt
 
       - name: Check requirements.txt is in sync with requirements.in
         # We recompile in-place from inside `backend/` so the
@@ -87,8 +83,8 @@ jobs:
           echo "requirements.txt is in sync with requirements.in."
 
       - name: Audit workflows - require-hashes on pip installs
-        # Every `pip install` in .github/workflows/ must carry --require-hashes.
-        # The bootstrap install of pip / pip-tools is the documented exception.
+        # Every `pip install` in .github/workflows/ must carry --require-hashes,
+        # pip and pip-tools included (they install from requirements/pip-tools.txt).
         # This file is excluded from its own scan to avoid false positives from
         # the grep command line in this step.
         run: |
@@ -100,10 +96,6 @@ jobs:
             line=$(echo "$match" | cut -d: -f3-)
             # Skip comment lines
             [[ "$line" =~ ^[[:space:]]*# ]] && continue
-            # Skip bootstrap installs of pip / pip-tools themselves
-            if echo "$line" | grep -qE '"pip(==| )' || echo "$line" | grep -q 'pip-tools'; then
-              continue
-            fi
             # Flag any pip install without --require-hashes
             if ! echo "$line" | grep -q -- '--require-hashes'; then
               echo "::error::Missing --require-hashes in: $match"
@@ -114,7 +106,7 @@ jobs:
             echo "::error::One or more pip install calls in .github/workflows/ lack --require-hashes."
             exit 1
           fi
-          echo "All pip install calls carry --require-hashes (bootstrap exemptions applied)."
+          echo "All pip install calls carry --require-hashes."
 
       - name: Audit workflows - npm ci --ignore-scripts only
         # Bare `npm install` is forbidden in CI (allows lifecycle scripts and

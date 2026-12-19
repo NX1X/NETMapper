@@ -11,9 +11,13 @@
 # for production.
 services:
   db:
-    # Pinned by digest. Renovate's docker:pinDigests policy opens a PR when
-    # the upstream digest for this tag moves.
-    image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    # The official image, not nx1x/netmapper-postgres: the dev stack uses
+    # one superuser (POSTGRES_USER) and no role split, and the role script
+    # built into our image needs the owner and app roles. Same digest as the
+    # base of deploy/postgres/Dockerfile. Pinned by digest. Renovate's
+    # docker:pinDigests policy opens a PR when the upstream digest for this
+    # tag moves.
+    image: postgres:16.16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
     restart: unless-stopped
     environment:
       # All three are interpolated from the host .env. No hardcoded credentials
@@ -86,8 +90,8 @@ services:
       - "127.0.0.1:8000:8000"
     healthcheck:
       # Hits /ready (DB-touching). /health is liveness-only and would mask a
-      # broken DB connection. The backend image is python:3.13-slim, so we
-      # use stdlib urllib (no curl/wget guaranteed). Any exception (connection
+      # broken DB connection. The backend image is python:3.13-alpine, so we
+      # use stdlib urllib (no curl guaranteed). Any exception (connection
       # refused mid-boot, non-2xx, timeout) returns exit 1 and the container
       # stays "starting"/"unhealthy" until /ready actually responds 200.
       test:
