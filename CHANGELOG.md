@@ -64,6 +64,11 @@ or CRITICAL vulnerabilities at release time, except one accepted finding in
   CONTRIBUTING and the versioning and dependency policy docs. The login
   footer now says AGPL-3.0.
 
+### Removed
+
+- The GitHub sponsor button (`.github/FUNDING.yml`) and the sponsor line in
+  the README. NETMapper asks for no support or donations.
+
 ### Fixed
 
 - **Tests:** vitest gives each test 20 s in CI (`CI` set) instead of 5 s.

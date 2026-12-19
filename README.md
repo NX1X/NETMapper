@@ -192,8 +192,6 @@ contributions right now.
 - **Documentation:** [docs/ in the repository](https://github.com/NX1X/NETMapper/tree/main/docs)
 - **Security vulnerabilities:** see [SECURITY.md](SECURITY.md) - do NOT open a
   public issue for security reports.
-- **Sponsor:** if NETMapper is useful to you, you can
-  [sponsor the project](https://github.com/sponsors/NX1X).
 
 ---
 
