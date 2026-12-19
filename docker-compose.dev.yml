@@ -133,7 +133,7 @@ services:
   # it. Once wired up, set REDIS_URL=redis://redis:6379/0 in the
   # backend's env.
   redis:
-    image: redis:8.8.5-alpine@sha256:32fb980644407920ae4a8879ae4a92146b118f8efe9f512647f6700bfca01ca4
+    image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
     restart: unless-stopped
     profiles:
       - redis
