@@ -1,0 +1,16 @@
+# pip and pip-tools for the lock drift checks in lockfile-hygiene.yml and
+# supply-chain.yml. pip-tools.txt is the hash-locked file the workflows
+# install with --require-hashes.
+#
+# The pins must match scripts/lock-deps.{sh,ps1}: the pip version changes the
+# resolution and the pip-tools version changes the header. pip-tools 7.7.0
+# needs pip>=26.2.2 and supports pip up to 26.3.
+#
+# Regenerate from the repo root, with Python 3.13, pip 26.3, pip-tools 7.7.0
+# and the cutoff from backend/lock-cutoff.txt:
+#   python -m piptools compile --generate-hashes --allow-unsafe \
+#     --strip-extras --uploaded-prior-to=<cutoff> \
+#     --output-file=.github/workflows/requirements/pip-tools.txt \
+#     .github/workflows/requirements/pip-tools.in
+pip==26.3
+pip-tools==7.7.0

@@ -158,7 +158,7 @@ async def backend_gates() -> int:
 
 
 async def frontend_gates() -> int:
-    """Run eslint + tsc + vite build + vitest inside a node:24-slim container."""
+    """Run eslint + tsc + vite build + vitest inside a node:26 bookworm-slim container."""
     dagger = _import_dagger()
     if dagger is None:
         return 2
@@ -172,7 +172,7 @@ async def frontend_gates() -> int:
         node = (
             client.container()
             .from_(
-                "node:24.22.3-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530"
+                "node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c"
             )
             .with_workdir("/app")
             .with_directory("/app", src)

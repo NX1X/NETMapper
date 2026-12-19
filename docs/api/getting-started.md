@@ -69,8 +69,30 @@ Manage tokens with:
 | POST | `/admin/api-tokens/{id}/rotate` | Issue a new secret for a token |
 | DELETE | `/admin/api-tokens/{id}` | Revoke a token |
 
-Requests with an `Authorization: Bearer` header do not need the CSRF
-header.
+All `/admin/api-tokens` routes need the cookie session from
+`POST /auth/login/json` (see the next section), plus the `X-CSRF-Token`
+header on `POST` and `DELETE`. An API token cannot create, list, rotate or
+revoke tokens: such a request gets 403. A login token sent as an
+`Authorization: Bearer` header also gets 403 on these routes. This stops a
+leaked token from minting a new one.
+
+The same rule applies to every route that grants credentials or
+privileges:
+
+- `POST /admin/users`, `PATCH /admin/users/{id}` and
+  `DELETE /admin/users/{id}`
+- `POST /admin/users/{id}/reset-password`, `/role`, `/unlock` and
+  `/force-password-rotation`
+- `POST /me/2fa/setup`, `/me/2fa/verify`, `/me/2fa/disable` and
+  `/me/2fa/regenerate-backup-codes`
+- custom role changes in editions that have them (`/admin/rbac/roles`)
+
+A token keeps read access: `GET /admin/users`, `/admin/roles`,
+`/admin/permissions`, `/admin/rbac/permissions`, `/admin/rbac/roles` and
+`/me/2fa/status` work with a token that has read access.
+
+On other routes, requests with an `Authorization: Bearer` header do not
+need the CSRF header.
 
 ### Cookie-based (from a script)
 

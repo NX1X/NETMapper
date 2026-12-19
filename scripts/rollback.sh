@@ -9,8 +9,10 @@
 #   <pre-upgrade-backup.dump.gz>  The backup that upgrade.sh printed. Next
 #                                 to it upgrade.sh saved <backup>.env with
 #                                 the PREVIOUS release pins
-#                                 (NETMAPPER_VERSION and both digests).
-#                                 Only these three keys are read from it.
+#                                 (NETMAPPER_VERSION and the image
+#                                 digests). Only these keys are read from
+#                                 it; NETMAPPER_POSTGRES_DIGEST only when
+#                                 the file has that line.
 #   --db-only                     Restore the database only and keep the
 #                                 current .env. Use it for a backup made by
 #                                 backup.sh alone, which has no .env copy.
@@ -18,7 +20,7 @@
 # Steps performed, in this order:
 #   1. Stop backend and frontend. The db keeps running.
 #   2. Save the current release pins as .env.before-rollback-<time> (the
-#      three pins only, no secrets; the newest 3 such files are kept), then
+#      pins only, no secrets; the newest 3 such files are kept), then
 #      write the previous release pins from <backup>.env into .env. All
 #      other .env settings stay as they are.
 #   3. Restore the database from the backup (restore.sh --force --no-start).
@@ -89,6 +91,17 @@ if [ "$DB_ONLY" -eq 0 ]; then
       exit 1
     }
   done
+  # NETMAPPER_POSTGRES_DIGEST (the nx1x/netmapper-postgres image) is
+  # optional: upgrade.sh from 0.1.3 saves it, possibly empty; older ones do
+  # not. When the saved file has the line, it is put back, empty or not.
+  if grep -q '^NETMAPPER_POSTGRES_DIGEST=' "$ENV_BACKUP"; then
+    _v="$(nm_env_get "$ENV_BACKUP" NETMAPPER_POSTGRES_DIGEST)"
+    if [ -n "$_v" ] && ! printf '%s' "$_v" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+      nm_err rollback.sh "Invalid NETMAPPER_POSTGRES_DIGEST in $ENV_BACKUP: '$_v'"
+      exit 1
+    fi
+    PIN_KEYS="$PIN_KEYS NETMAPPER_POSTGRES_DIGEST"
+  fi
 fi
 
 # Keep only the newest 3 .env.before-rollback-* files in the current
@@ -103,6 +116,23 @@ prune_rollback_copies() {
 }
 
 nm_cd_compose_dir "$SCRIPT_DIR" || exit 1
+
+# Back to a release before 0.1.3: it ran the official postgres image and
+# saved no database pin, but this docker-compose.yml runs
+# nx1x/netmapper-postgres and needs one. Its docker-compose.yml must come
+# back first. Checked before anything stops.
+if [ "$DB_ONLY" -eq 0 ] \
+   && grep -q 'NETMAPPER_POSTGRES_DIGEST' docker-compose.yml 2>/dev/null \
+   && [ -z "$(nm_env_get "$ENV_BACKUP" NETMAPPER_POSTGRES_DIGEST)" ]; then
+  _prev_version="$(nm_env_get "$ENV_BACKUP" NETMAPPER_VERSION)"
+  nm_err rollback.sh "$ENV_BACKUP has no NETMAPPER_POSTGRES_DIGEST: release $_prev_version ran the official postgres image."
+  echo "  This docker-compose.yml runs nx1x/netmapper-postgres and needs that pin." >&2
+  echo "  Put the docker-compose.yml of $_prev_version back in $NM_DIR (from its" >&2
+  echo "  GitHub release, checked against its SHA256SUMS), then run this again." >&2
+  echo "  The data volume needs no change. See docs/operations/upgrade.md." >&2
+  exit 1
+fi
+
 nm_log rollback.sh "Starting rollback in $NM_DIR from $BACKUP_FILE ..."
 
 # Step 1: Stop the app. The db stays up for the restore.

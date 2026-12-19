@@ -8,7 +8,7 @@ against the same database.
 
 ## Prerequisites
 
-- Node 24 (nvm) and the frontend dependencies:
+- Node 26 (nvm) and the frontend dependencies:
   `cd frontend && npm ci --ignore-scripts`.
 - The Chromium browser for Playwright: `npx playwright install chromium`
   (add `--with-deps` on a fresh Linux box).

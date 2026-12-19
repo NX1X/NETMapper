@@ -49,6 +49,7 @@ import sqlalchemy as sa
 
 from netmapper.database import AuditLog, User
 from netmapper.security import hash_password
+from tests._session import cookie_session
 
 # The cutoff used by the 0009 migration (2026-05-21 03:00:00 UTC).
 # Duplicated here so the test is self-contained and does not depend on
@@ -213,7 +214,7 @@ class TestForceRotationEndpoint:
         token = _token_for(client, "admin_user")
         resp = client.post(
             f"/admin/users/{viewer.id}/force-password-rotation",
-            headers={"Authorization": f"Bearer {token}"},
+            headers=cookie_session(token),
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
@@ -243,7 +244,7 @@ class TestForceRotationEndpoint:
         token = _token_for(client, "viewer_user")
         resp = client.post(
             f"/admin/users/{target.id}/force-password-rotation",
-            headers={"Authorization": f"Bearer {token}"},
+            headers=cookie_session(token),
         )
         assert resp.status_code == 403, resp.text
 
@@ -260,7 +261,7 @@ class TestForceRotationEndpoint:
 
         resp = client.post(
             "/admin/users/99999/force-password-rotation",
-            headers={"Authorization": f"Bearer {token}"},
+            headers=cookie_session(token),
         )
         assert resp.status_code == 404, resp.text
 
@@ -271,7 +272,7 @@ class TestForceRotationEndpoint:
         token = _token_for(client, "sole_admin")
         resp = client.post(
             f"/admin/users/{admin.id}/force-password-rotation",
-            headers={"Authorization": f"Bearer {token}"},
+            headers=cookie_session(token),
         )
         assert resp.status_code == 400, resp.text
         detail = resp.json()["detail"].lower()
@@ -285,7 +286,7 @@ class TestForceRotationEndpoint:
         token = _token_for(client, "admin_one")
         resp = client.post(
             f"/admin/users/{admin1.id}/force-password-rotation",
-            headers={"Authorization": f"Bearer {token}"},
+            headers=cookie_session(token),
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()

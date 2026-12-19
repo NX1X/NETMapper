@@ -231,6 +231,55 @@ class TestLogSafe:
             for ch in out
         )
 
+    @pytest.mark.parametrize(
+        "code",
+        [
+            *range(0x200B, 0x2010),
+            *range(0x202A, 0x202F),
+            *range(0x2060, 0x2065),
+            *range(0x2066, 0x206A),
+            0xFEFF,
+        ],
+    )
+    def test_bidi_and_invisible_controls_escaped(self, code):
+        assert redaction.log_safe("a" + chr(code) + "b") == f"a\\u{code:04x}b"
+
+    @pytest.mark.parametrize(
+        "code,expected",
+        [
+            (0x00AD, "\\u00ad"),  # soft hyphen
+            (0x061C, "\\u061c"),  # Arabic letter mark
+            (0x180E, "\\u180e"),  # Mongolian vowel separator
+            (0xFFF9, "\\ufff9"),  # interlinear annotation anchor
+            (0xE0001, "\\U000e0001"),  # language tag
+        ],
+    )
+    def test_other_format_characters_escaped(self, code, expected):
+        assert redaction.log_safe("x" + chr(code) + "y") == "x" + expected + "y"
+
+    def test_trojan_source_string_is_neutralised(self):
+        # "Trojan Source" (CVE-2021-42574): RLO plus isolates make a reader
+        # see a different order than the bytes have. In a log line that can
+        # disguise who did what.
+        rlo, lri, pdi = chr(0x202E), chr(0x2066), chr(0x2069)
+        attack = f"admin{rlo}{lri}// user=guest{pdi}{lri}"
+        out = redaction.log_safe(attack)
+        assert out == "admin\\u202e\\u2066// user=guest\\u2069\\u2066"
+        assert out.isascii()
+
+    def test_result_has_no_format_characters(self):
+        import unicodedata
+
+        every = "".join(
+            chr(c) for c in range(0, 0x30000) if not 0xD800 <= c <= 0xDFFF
+        ) + "".join(chr(c) for c in range(0xE0000, 0xE0080))
+        out = redaction.log_safe(every)
+        assert not any(unicodedata.category(ch) == "Cf" for ch in out)
+
+    def test_letters_and_emoji_unchanged(self):
+        value = "Zürich Straße 東京 \U0001f600"
+        assert redaction.log_safe(value) == value
+
 
 @pytest.mark.unit
 class TestAuditUsesSharedPolicy:

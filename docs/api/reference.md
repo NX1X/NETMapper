@@ -12,6 +12,52 @@ the schema at `/openapi.json` on port 8000; the doc pages load their
 scripts from cdn.jsdelivr.net. The release images set
 `NETMAPPER_ENV=production`, and there these three paths return 404.
 
+## OpenAPI snapshot
+
+[`openapi.json`](openapi.json) in this folder is the OpenAPI schema of
+NETMapper Core, checked in. Clients outside this repository can test against
+it without a running server. Example: a future CLI in its own repository
+runs contract tests against it.
+
+- It holds Core routes only. The exporter disables edition plugins.
+- It is the schema that `/openapi.json` serves in development.
+- It is deterministic: sorted keys, two-space indent, ASCII only.
+- `info.version` holds the `api_version` (see below), not the release
+  version. A release alone does not change the file.
+
+To update the snapshot after an API change:
+
+1. Activate the backend virtual environment.
+2. Run `scripts/export-openapi.sh` from the repository root.
+3. Commit the changed `docs/api/openapi.json`.
+
+`scripts/export-openapi.sh --check` exits 1 when the file is out of date.
+The backend test `tests/test_openapi_snapshot.py` runs the same export and
+fails with "Run scripts/export-openapi.sh to update it" when the file
+differs.
+
+## API version
+
+`GET /capabilities` returns an integer `api_version`, for example:
+
+```json
+{
+  "edition": "core",
+  "version": "0.1.2",
+  "api_version": 1,
+  "plugin_versions": {},
+  "features": []
+}
+```
+
+`version` is the release version. `api_version` is the version of the HTTP
+API contract. It starts at 1 and goes up by one on every breaking API
+change: a removed or renamed route, field or parameter, a changed type or
+meaning, or a new required input. Additive changes (a new route, a new
+optional field) keep the same `api_version`. A client compares it with the
+`api_version` it was built for. The value is defined once, as
+`API_VERSION` in `backend/netmapper/main.py`.
+
 ## Routes
 
 The Auth column names the RBAC permission a route needs. "user" means any
@@ -22,9 +68,10 @@ holds every permission.
 |---|---|---|---|
 | GET | `/health` | none | Liveness check |
 | GET | `/ready` | none | Readiness check (DB ping) |
+| GET | `/capabilities` | none | Edition, release version, `api_version`, plugin versions and feature flags |
 | POST | `/auth/login` | none | OAuth2 password form login |
 | POST | `/auth/login/json` | none | JSON-body login |
-| GET | `/auth/me` | user | Current authenticated user |
+| GET | `/auth/me` | user | Current authenticated user and how the request authenticated (see below) |
 | GET | `/switches` | `switches:read` | List switches |
 | POST | `/switches` | `switches:write` | Add a switch |
 | PUT | `/switches/{id}` | `switches:write` | Update a switch |
@@ -66,6 +113,31 @@ holds every permission.
 
 Core API tokens act with their creator's permissions. A `read` token may
 call only GET, HEAD and OPTIONS; a `write` token may call every method.
+
+`GET /auth/me` tells a client how its request authenticated, so a script can
+check what it may do before it tries. `auth_method` is `"session"` for a
+login session (the cookie or the JWT bearer from `/auth/login`). It is
+`"api_token"` for an API token. Only with an API token are `token_scopes`
+(sorted), `token_name` and `token_expires_at` set. `token_expires_at` is
+null for a token that never expires. For a session, all three are null. The
+response never contains the token value or its hash. Example with a token:
+
+```json
+{
+  "id": 1,
+  "username": "admin",
+  "role": "admin",
+  "is_active": true,
+  "is_superuser": true,
+  "must_change_password": false,
+  "permissions": ["devices:read", "..."],
+  "auth_method": "api_token",
+  "token_scopes": ["read"],
+  "token_name": "ci-agent",
+  "token_expires_at": "2027-01-18T12:00:00Z"
+}
+```
+
 API routes share a default limit per user or per client IP
 (`NETMAPPER_API_RATELIMIT`, default `120/minute`). Rate-limit counters live
 in memory per process, with no Redis-backed storage yet.

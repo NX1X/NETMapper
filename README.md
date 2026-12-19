@@ -25,8 +25,8 @@ NETMapper Core is complete on its own. Optional extensions may come later.
 [![CodeQL](https://github.com/NX1X/NETMapper/actions/workflows/codeql.yml/badge.svg)](https://github.com/NX1X/NETMapper/actions/workflows/codeql.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/)
-[![Node](https://img.shields.io/badge/node-24.x-green.svg)](https://nodejs.org/)
-[![Release](https://img.shields.io/badge/release-v0.1.2-orange.svg)](CHANGELOG.md)
+[![Node](https://img.shields.io/badge/node-26.x-green.svg)](https://nodejs.org/)
+[![Release](https://img.shields.io/badge/release-v0.1.3-orange.svg)](CHANGELOG.md)
 [![GitHub stars](https://img.shields.io/github/stars/NX1X/NETMapper?label=stars)](https://github.com/NX1X/NETMapper/stargazers)
 [![Docker Hub pulls: backend](https://img.shields.io/docker/pulls/nx1x/netmapper-backend?label=backend%20pulls)](https://hub.docker.com/r/nx1x/netmapper-backend)
 [![Docker Hub pulls: frontend](https://img.shields.io/docker/pulls/nx1x/netmapper-frontend?label=frontend%20pulls)](https://hub.docker.com/r/nx1x/netmapper-frontend)
@@ -63,9 +63,18 @@ Other ways to install:
 - Helm chart (beta): [docs/install/helm.md](docs/install/helm.md).
 - Bare-metal: [docs/install/baremetal.md](docs/install/baremetal.md).
 
-The images are `nx1x/netmapper-backend` and `nx1x/netmapper-frontend` on
-Docker Hub, and the same images on GHCR (`ghcr.io/nx1x/...`), for
-`linux/amd64` only for now.
+Each release publishes the same three images, with the same digests, to
+Docker Hub and to GHCR. Pull from either one. They are `linux/amd64` only
+for now.
+
+| Image | Docker Hub | GHCR |
+|---|---|---|
+| backend | [`nx1x/netmapper-backend`](https://hub.docker.com/r/nx1x/netmapper-backend) | [`ghcr.io/nx1x/netmapper-backend`](https://github.com/users/NX1X/packages/container/package/netmapper-backend) |
+| frontend | [`nx1x/netmapper-frontend`](https://hub.docker.com/r/nx1x/netmapper-frontend) | [`ghcr.io/nx1x/netmapper-frontend`](https://github.com/users/NX1X/packages/container/package/netmapper-frontend) |
+| database (from 0.1.3) | [`nx1x/netmapper-postgres`](https://hub.docker.com/r/nx1x/netmapper-postgres) | [`ghcr.io/nx1x/netmapper-postgres`](https://github.com/users/NX1X/packages/container/package/netmapper-postgres) |
+
+`docker-compose.yml` pulls from Docker Hub. To use GHCR, put `ghcr.io/` in
+front of the three `image:` names in it; the digests in `.env` stay the same.
 
 ---
 

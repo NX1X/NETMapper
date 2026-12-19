@@ -126,11 +126,15 @@ class TestWriteScope:
         resp = client.post("/switches", json=sample_switch_data, headers=headers)
         assert resp.status_code == 200, resp.text
 
-    def test_write_token_can_revoke_token(self, client, test_db, admin_user):
+    def test_write_token_cannot_revoke_token(self, client, test_db, admin_user):
+        # Tokens cannot manage tokens, whatever their scope (0.1.3).
         headers = _bearer(client, _store_token(test_db, admin_user, "write"))
         row = test_db.query(ApiToken).first()
         resp = client.delete(f"/admin/api-tokens/{row.id}", headers=headers)
-        assert resp.status_code in (200, 204), resp.text
+        assert resp.status_code == 403, resp.text
+        assert "API tokens cannot manage API tokens" in resp.json()["detail"]
+        test_db.refresh(row)
+        assert row.revoked_at is None
 
     def test_write_token_keeps_creator_permissions_only(
         self, client, test_db, viewer_user, sample_switch_data

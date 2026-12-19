@@ -147,7 +147,7 @@ case "$MODE" in
     fi
     ;;
   docker)
-    step "docker build backend (python:3.13-slim, --require-hashes)" \
+    step "docker build backend (python:3.13-alpine, --require-hashes)" \
       docker build -t netmapper-backend:py313 "$BACKEND"
     ;;
   frontend)

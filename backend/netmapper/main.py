@@ -105,6 +105,7 @@ from netmapper.auth import (  # auth + RBAC + CSRF
     require_admin,
     require_permission,  # fine-grained permission check
     require_csrf,  # CSRF double-submit protection
+    require_cookie_session,  # API token management: no API tokens
     install_login_rate_limiter,
     install_api_rate_limiter,
     limiter as _auth_limiter,  # rate-limit unauthenticated recovery endpoints
@@ -135,7 +136,7 @@ from netmapper.notifications import (
 from netmapper.classification import classify_all_devices
 from netmapper.device_classifier import (  # smart device categorisation
     classify_device as _classify_device,
-    _VALID_DEVICE_KINDS,
+    VALID_DEVICE_KINDS as _VALID_DEVICE_KINDS,
 )
 from netmapper import network_tools
 from netmapper.scanners import ScannerFactory  # plugin-based scanner factory
@@ -208,6 +209,13 @@ _PROCESS_START_TIME = time.monotonic()
 
 install_utc_json_encoder()
 
+# Version of the HTTP API contract, reported by GET /capabilities. Clients
+# (a future CLI, scripts) compare it to the version they were built for.
+# Raise it by one on every breaking API change: a removed or renamed route,
+# field or parameter, a changed type or meaning, or a new required input.
+# Additive changes (a new route, a new optional field) keep it as is.
+API_VERSION: int = 1
+
 # Initialize FastAPI app. The interactive API docs (/docs, /redoc and the
 # /openapi.json schema) are off when NETMAPPER_ENV=production and on in
 # development and test.
@@ -215,7 +223,7 @@ _API_DOCS_ENABLED = security.api_docs_enabled()
 app = FastAPI(
     title="NETMapper",
     description="Network Device Scanner for Managed Switches",
-    version="0.1.2",
+    version="0.1.3",
     docs_url="/docs" if _API_DOCS_ENABLED else None,
     redoc_url="/redoc" if _API_DOCS_ENABLED else None,
     openapi_url="/openapi.json" if _API_DOCS_ENABLED else None,
@@ -1312,12 +1320,15 @@ def capabilities():
     nothing beyond the edition name, release versions and coarse feature
     flags.
 
-    ``version`` is Core's version. ``plugin_versions`` maps each loaded
-    plugin's name to its own release version (empty without plugins). The
-    plugin API version is not reported: it helps no user."""
+    ``version`` is Core's version. ``api_version`` is the integer version of
+    the HTTP API contract (``API_VERSION``); it goes up only on a breaking
+    API change. ``plugin_versions`` maps each loaded plugin's name to its own
+    release version (empty without plugins). The plugin API version is not
+    reported: it helps no user."""
     return {
         "edition": _extensions.edition(),
         "version": app.version,
+        "api_version": API_VERSION,
         "plugin_versions": _extensions.plugin_versions(),
         "features": _extensions.features(),
     }
@@ -6681,6 +6692,7 @@ class ForceRotationResponse(BaseModel):
     response_model=ForceRotationResponse,
     tags=["admin"],
     summary="Force password rotation on a specific user",
+    dependencies=[Depends(require_cookie_session)],
 )
 def force_password_rotation(
     user_id: int,
@@ -6777,6 +6789,7 @@ class UnlockUserResponse(BaseModel):
     response_model=UnlockUserResponse,
     tags=["admin"],
     summary="Clear the failed-login lock of a user",
+    dependencies=[Depends(require_cookie_session)],
 )
 def unlock_user(
     user_id: int,
@@ -7037,6 +7050,7 @@ def list_admin_users(
     status_code=201,
     tags=["admin"],
     summary="Create a user",
+    dependencies=[Depends(require_cookie_session)],
 )
 def create_admin_user(
     payload: AdminUserCreate,
@@ -7121,6 +7135,7 @@ def create_admin_user(
     response_model=AdminUserResponse,
     tags=["admin"],
     summary="Partial-update a user",
+    dependencies=[Depends(require_cookie_session)],
 )
 def patch_admin_user(
     user_id: int,
@@ -7214,6 +7229,7 @@ def patch_admin_user(
     "/admin/users/{user_id}",
     tags=["admin"],
     summary="Delete (or deactivate) a user",
+    dependencies=[Depends(require_cookie_session)],
 )
 def delete_admin_user(
     user_id: int,
@@ -7276,6 +7292,7 @@ def delete_admin_user(
     response_model=AdminResetPasswordResponse,
     tags=["admin"],
     summary="Admin reset a user's password",
+    dependencies=[Depends(require_cookie_session)],
 )
 def admin_reset_password(
     user_id: int,
@@ -7427,6 +7444,7 @@ def get_rbac_roles(
     response_model=AdminUserResponse,
     tags=["admin", "rbac"],
     summary="Assign a role to a user by role_id",
+    dependencies=[Depends(require_cookie_session)],
 )
 def assign_user_role(
     user_id: int,
@@ -8830,7 +8848,21 @@ async def test_ai_config(
         cfg.last_status = "error"
         cfg.last_error = _redaction.redact_text(exc)[:500]
         db.commit()
-        return {"ok": False, "detail": cfg.last_error}
+        # The response carries a fixed message, not the exception text
+        # (CodeQL py/stack-trace-exposure). The redacted detail goes to the
+        # server log and to last_error, which the provider card shows.
+        logger.warning(
+            "AI config %d probe failed: %s",
+            config_id,
+            log_safe(cfg.last_error),
+        )
+        return {
+            "ok": False,
+            "detail": (
+                "Connection test failed. The last error is shown on the "
+                "provider card."
+            ),
+        }
 
     cfg.last_used_at = datetime.now(timezone.utc)
     cfg.last_status = "ok"
@@ -10503,7 +10535,7 @@ def get_2fa_status(
     response_model=TwoFactorSetupResponse,
     tags=["2fa"],
     summary="Begin 2FA setup - generate secret + backup codes",
-    dependencies=[Depends(require_csrf)],
+    dependencies=[Depends(require_csrf), Depends(require_cookie_session)],
 )
 def setup_2fa(
     request: Request,
@@ -10603,7 +10635,7 @@ def setup_2fa(
     "/me/2fa/verify",
     tags=["2fa"],
     summary="Verify a TOTP code to activate 2FA",
-    dependencies=[Depends(require_csrf)],
+    dependencies=[Depends(require_csrf), Depends(require_cookie_session)],
 )
 def verify_2fa(
     request: Request,
@@ -10677,7 +10709,7 @@ def verify_2fa(
     "/me/2fa/disable",
     tags=["2fa"],
     summary="Disable 2FA after re-authenticating with password",
-    dependencies=[Depends(require_csrf)],
+    dependencies=[Depends(require_csrf), Depends(require_cookie_session)],
 )
 def disable_2fa(
     request: Request,
@@ -10756,7 +10788,7 @@ def disable_2fa(
     "/me/2fa/regenerate-backup-codes",
     tags=["2fa"],
     summary="Regenerate 2FA backup codes after re-authenticating",
-    dependencies=[Depends(require_csrf)],
+    dependencies=[Depends(require_csrf), Depends(require_cookie_session)],
 )
 def regenerate_backup_codes(
     request: Request,
@@ -10864,9 +10896,11 @@ def get_metrics(request: Request, db: Session = Depends(get_db)):
 # Service-account API tokens (/admin/api-tokens)
 # ============================================
 #
-# All endpoints are admin-only. POST / DELETE / POST .../rotate are
-# CSRF-gated for cookie-session callers; Bearer API-token callers are
-# exempt (require_csrf already skips Bearer requests - see auth.py).
+# All endpoints are admin-only and need a cookie session
+# (require_cookie_session): an API token, or a login JWT sent as a bearer
+# header, gets 403, so a leaked token cannot mint, rotate or revoke tokens.
+# POST / DELETE / POST .../rotate are also CSRF-gated.
+_TOKEN_MANAGEMENT_DEPENDENCIES = [Depends(require_cookie_session)]
 
 
 class ApiTokenCreateRequest(BaseModel):
@@ -10929,6 +10963,7 @@ def _api_token_to_response(token: ApiToken) -> ApiTokenResponse:
     status_code=201,
     tags=["admin"],
     summary="Create a new service-account API token",
+    dependencies=_TOKEN_MANAGEMENT_DEPENDENCIES,
 )
 def create_api_token(
     payload: ApiTokenCreateRequest,
@@ -10942,9 +10977,10 @@ def create_api_token(
     The plaintext token is returned in the response body exactly ONCE. It
     is not stored anywhere and cannot be retrieved again. Copy it immediately.
 
-    ``scope`` must be a space-separated list of valid permission strings:
-    read:devices, read:switches, read:neighbors, read:alerts, read:stats,
-    read:audit-log, read:dhcp, write:scan.
+    ``scope`` is a space-separated list of scopes from
+    ``api_tokens.valid_scopes()``. Core accepts only ``read`` (GET, HEAD and
+    OPTIONS) and ``write`` (the creator's permissions). An edition plugin
+    may register more scopes; any other value returns 422.
 
     ``expires_in_days`` is optional. Omit for a never-expiring token.
 
@@ -11016,6 +11052,7 @@ def create_api_token(
     response_model=List[ApiTokenResponse],
     tags=["admin"],
     summary="List service-account API tokens",
+    dependencies=_TOKEN_MANAGEMENT_DEPENDENCIES,
 )
 def list_api_tokens(
     db: Session = Depends(get_db),
@@ -11041,6 +11078,7 @@ def list_api_tokens(
     tags=["admin"],
     summary="Revoke an API token",
     response_model=None,
+    dependencies=_TOKEN_MANAGEMENT_DEPENDENCIES,
 )
 def revoke_api_token(
     token_id: int,
@@ -11088,6 +11126,7 @@ def revoke_api_token(
     response_model=ApiTokenCreateResponse,
     tags=["admin"],
     summary="Rotate an API token",
+    dependencies=_TOKEN_MANAGEMENT_DEPENDENCIES,
 )
 def rotate_api_token(
     token_id: int,

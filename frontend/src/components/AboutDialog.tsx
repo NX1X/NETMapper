@@ -15,6 +15,7 @@ import {
   Typography,
 } from '@mui/material';
 import { extensions } from '../extensions';
+import { RelatedProjects } from './RelatedProjects';
 
 // ---------------------------------------------------------------------------
 // Component
@@ -111,6 +112,10 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
           >
             github.com/NX1X/NETMapper
           </Link>
+
+          <Divider sx={{ my: 1.5 }} />
+
+          <RelatedProjects />
         </Paper>
       </DialogContent>
       <DialogActions>

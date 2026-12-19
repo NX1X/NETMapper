@@ -4,7 +4,7 @@
 # AND @sha256:<digest>. The tag keeps the version readable; the digest is
 # what pins, because a tag is mutable upstream and is not a supply-chain
 # guarantee. Renovate (docker:pinDigests) bumps tag and digest together.
-FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS build
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS build
 
 WORKDIR /app
 

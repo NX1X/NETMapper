@@ -159,6 +159,23 @@ describe('<Layout /> - logo and nav tooltips', () => {
     expect(buttons.length).toBeGreaterThan(0);
   });
 
+  it('nav items keep their visible text as the accessible name', () => {
+    // axe label-content-name-mismatch: the tooltip must describe the nav
+    // button, not replace its name (Tooltip describeChild).
+    render(
+      <Layout currentPage="dashboard" onNavigate={() => {}}>
+        <div>content</div>
+      </Layout>
+    );
+    for (const label of ['Dashboard', 'Statistics', 'DHCP Leases', 'Neighbors', 'AI Chat', 'Settings']) {
+      const buttons = screen.getAllByRole('button', { name: label });
+      expect(buttons.length).toBeGreaterThan(0);
+      for (const button of buttons) {
+        expect(button).not.toHaveAttribute('aria-label');
+      }
+    }
+  });
+
   it('Switches nav item tooltip text is visible on hover', async () => {
     const user = userEvent.setup();
     render(

@@ -201,7 +201,13 @@ The backend never builds it from the request's `Host` header.
 ## Calling the API from scripts
 
 Use an API token. An admin creates one with `POST /admin/api-tokens`; the
-Core web app has no page for tokens. Send the token as a bearer header:
+Core web app has no page for tokens. The `/admin/api-tokens` routes need an
+admin cookie session: an API token or a bearer header gets 403 there, so a
+token cannot mint another token. The same applies to the routes that create
+or change users, reset passwords, assign roles, change custom roles or
+change 2FA. Read routes still accept a token. See
+[api/getting-started.md](api/getting-started.md) for the list. Send the
+token as a bearer header:
 
 ```bash
 curl -H "Authorization: Bearer $NETMAPPER_TOKEN" https://netmapper.example.com/api/devices

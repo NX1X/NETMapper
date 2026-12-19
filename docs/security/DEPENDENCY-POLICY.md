@@ -86,9 +86,15 @@ open the PR; a maintainer still merges it.
 
 ### Docker allowlist
 
-- `postgres:16`, `redis:8-alpine`, `nginx:1.30-alpine`, `node:24-alpine`,
-  `node:24-slim`, `certbot/certbot`, `python:3.13-slim`,
+- `postgres:16`, `redis:8-alpine`, `nginx:1.30-alpine`, `node:26-alpine`,
+  `node:26-bookworm-slim`, `certbot/certbot`, `python:3.13-alpine`,
   `mcr.microsoft.com/devcontainers/python:3.13`.
+- `postgres:16` is also the base of our own database image,
+  `nx1x/netmapper-postgres` (`deploy/postgres/Dockerfile`). That image
+  removes every Debian package the server does not run. A package that
+  comes back with a base bump must be removed again there, not accepted.
+  Accepted findings in the packages it keeps are in
+  `deploy/postgres/.trivyignore`, each with an expiry date.
 - Every image reference in this repository is pinned by digest
   (`name:tag@sha256:...`), including the ones in documentation examples and
   in local developer tooling. Renovate opens the digest-bump PRs.

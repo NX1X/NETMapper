@@ -5,16 +5,17 @@ is the map.
 
 | Workflow | Triggers | What it gates |
 |---|---|---|
-| `ci.yml` | push, pull request, manual | ruff, black, mypy, pytest with the coverage gate, `tsc`, eslint, vitest, the production Docker build and an import smoke test of `netmapper.main`. |
+| `ci.yml` | push, pull request, manual | ruff, black, mypy, pytest with the coverage gate, `tsc`, eslint, vitest, the production Docker build and an import smoke test of `netmapper.main`. The compose smoke run builds the db (`deploy/postgres/Dockerfile`), backend and frontend images from the checkout and starts `docker-compose.yml` on them, so it works before a release publishes `nx1x/netmapper-postgres`. |
 | `e2e.yml` | push, pull request | Playwright end-to-end suite against a built stack. |
 | `code-quality.yml` | push, pull request, manual | Formatting and lint rules that are advisory rather than blocking. |
 | `lockfile-hygiene.yml` | push, pull request | `requirements*.txt` stay in sync with `requirements*.in` and keep their hashes. |
 | `supply-chain.yml` | push, pull request, manual | Dependency review and the OPSEC rules in `docs/security/DEPENDENCY-POLICY.md`. |
-| `dependencies.yml` | pull request, weekly, manual | `pip-audit`, npm audit and a Trivy scan of the built backend and frontend images (production stage). |
-| `image-scan.yml` | every 6 hours, manual | Gates nothing directly. Trivy scan of the latest release images (`nx1x/netmapper-*`) and of every third-party image in the compose files. Our images: results go to Security > Code scanning (one category per image repository, for example `image-scan/nx1x_netmapper-backend/`), and a HIGH or CRITICAL finding fails the run. `.trivyignore` (accepted findings, each with a reason and an `exp:` review date) applies to our images only. Third-party images (postgres, nginx, certbot, redis): the HIGH and CRITICAL table goes to the log and the job summary, a finding is only a warning, and nothing goes to code scanning. A red run means a patch release is due. || `security.yml` | push, pull request, weekly, manual | Bandit, gitleaks and Trivy filesystem scan. |
+| `dependencies.yml` | pull request, weekly, manual | `pip-audit`, npm audit and a Trivy scan of the built backend and frontend images (production stage) and of the database image (`deploy/postgres/Dockerfile`, with `deploy/postgres/.trivyignore`). HIGH or CRITICAL findings fail the run. |
+| `image-scan.yml` | every 6 hours, manual | Gates nothing directly. Trivy scan of the latest release images (`nx1x/netmapper-backend`, `-frontend` and, when `release.env` has `NETMAPPER_POSTGRES_DIGEST` (0.1.3 and later), `-postgres`) and of every third-party image pinned by digest in the compose files. Our images: results go to Security > Code scanning (one category per image repository, for example `image-scan/nx1x_netmapper-backend/` or `image-scan/nx1x_netmapper-postgres/`), and a HIGH or CRITICAL finding fails the run. The ignore files (accepted findings, each with a reason and an `exp:` review date) apply to our images only: `deploy/postgres/.trivyignore` to the database image, `.trivyignore` to the backend and frontend. Third-party images (postgres for the dev stack, nginx, certbot, redis): the HIGH and CRITICAL table goes to the log and the job summary, a finding is only a warning, and nothing goes to code scanning. A red run means a patch release is due. |
+| `security.yml` | push, pull request, weekly, manual | Bandit, gitleaks and Trivy filesystem scan. |
 | `codeql.yml` | push, pull request, weekly, manual | CodeQL for Python and JavaScript/TypeScript. |
 | `scorecard.yml` | push, weekly, branch protection change | OpenSSF Scorecard. |
-| `release.yml` | push of a `v*.*.*` tag | Builds and pushes the backend and frontend images to Docker Hub and GHCR, signs them with cosign, attaches SBOMs, publishes the GitHub Release with `release.env`, `SHA256SUMS`, `install.sh` and its signatures, and moves the `stable` tag. |
+| `release.yml` | push of a `v*.*.*` tag | Builds and pushes the backend, frontend and database (`nx1x/netmapper-postgres`) images to Docker Hub and GHCR, signs them with cosign, attaches SBOMs, publishes the GitHub Release with `release.env`, `SHA256SUMS`, `install.sh` and its signatures, and moves the `stable` tag. |
 | `badges.yml` | daily 04:17 UTC, manual | Gates nothing. Writes the data for the GHCR pulls and repository views badges to the `badges` branch. See [Count badges](#count-badges). |
 
 ## Secrets
@@ -124,8 +125,8 @@ git push origin v0.1.0
 The image jobs wait for approval in the `release` environment, which holds
 the Docker Hub token. Approve them under the run's summary page.
 
-The images are `nx1x/netmapper-backend` and `nx1x/netmapper-frontend` on
-Docker Hub, and the same names under `ghcr.io/nx1x/`. They are built for
+The images are `nx1x/netmapper-backend`, `nx1x/netmapper-frontend` and
+`nx1x/netmapper-postgres` on Docker Hub, and the same names under `ghcr.io/nx1x/`. They are built for
 `linux/amd64` only. arm64 waits until every locked dependency has a
 prebuilt arm64 wheel, because installs use `--only-binary`.
 

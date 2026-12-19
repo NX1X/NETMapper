@@ -150,12 +150,21 @@ otherwise the first notification after the rotation will fail HMAC verification.
 
 ## API tokens (admin-issued tokens)
 
-Admins manage API tokens through the API (`/admin/api-tokens`). To rotate a
-token:
+Admins manage API tokens through the API (`/admin/api-tokens`). These routes
+need an admin cookie session. An API token, or a login token sent as an
+`Authorization: Bearer` header, gets 403, so a leaked token cannot mint or
+rotate tokens. The user routes (create, change, delete, reset password,
+assign role, unlock, force rotation) and the 2FA changes follow the same
+rule. To rotate a token:
 
 ```bash
-curl -X POST https://your-host/admin/api-tokens/{id}/rotate \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
+curl -c cookies.txt -X POST https://your-host/auth/login/json \
+  -H "Content-Type: application/json" \
+  -d '{"username": "admin", "password": "your-password"}'
+CSRF=$(grep csrf_token cookies.txt | awk '{print $NF}')
+
+curl -b cookies.txt -X POST https://your-host/admin/api-tokens/{id}/rotate \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 1. Copy the new token value from the response. It is shown once and not
@@ -164,8 +173,8 @@ curl -X POST https://your-host/admin/api-tokens/{id}/rotate \
 
 The backend rejects the old token immediately after the rotation. A revoked
 token cannot be rotated (the call returns 400); create a new token instead.
-Requests with an `Authorization: Bearer` header skip the CSRF check. A
-browser session (cookie auth) must also send the `X-CSRF-Token` header.
+Token management always needs the `X-CSRF-Token` header on `POST` and
+`DELETE`.
 
 ---
 

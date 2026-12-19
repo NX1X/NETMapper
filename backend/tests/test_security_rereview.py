@@ -41,6 +41,7 @@ from netmapper.database import (
     User,
 )
 from netmapper.security import create_access_token, hash_password
+from tests._session import as_cookie_session
 
 REPO = Path(__file__).resolve().parents[2]
 _PW = "Pw-For-Rereview-123!"
@@ -71,6 +72,11 @@ def _bearer(username: str, role: str = "admin") -> dict:
     return {
         "Authorization": f"Bearer {create_access_token(subject=username, role=role)}"
     }
+
+
+def _session(username: str, role: str = "admin") -> dict:
+    """Cookie-session headers: 2FA and user changes need a cookie session."""
+    return as_cookie_session(_bearer(username, role))
 
 
 # ============================================
@@ -265,7 +271,7 @@ class TestRecreatedUsername:
         r = client.post(
             "/admin/users",
             json={"username": "reused", "password": _PW, "role": "viewer"},
-            headers=auth_headers,
+            headers=as_cookie_session(auth_headers),
         )
         assert r.status_code == 201, r.text
         first_id = r.json()["id"]
@@ -273,14 +279,16 @@ class TestRecreatedUsername:
         assert client.get("/auth/me", headers=old).status_code == 200
 
         # No audit rows name the user as actor, so this is a hard delete.
-        r = client.delete(f"/admin/users/{first_id}", headers=auth_headers)
+        r = client.delete(
+            f"/admin/users/{first_id}", headers=as_cookie_session(auth_headers)
+        )
         assert r.status_code == 200
         assert "deleted" in r.json()["message"]
         time.sleep(0.01)
         r = client.post(
             "/admin/users",
             json={"username": "reused", "password": _PW, "role": "viewer"},
-            headers=auth_headers,
+            headers=as_cookie_session(auth_headers),
         )
         assert r.status_code == 201
 
@@ -433,14 +441,18 @@ class TestAccountUnlock:
             account_login_guard.record_failure("locked-user")
         assert account_login_guard.retry_after("locked-user") > 0
 
-        r = client.post(f"/admin/users/{target.id}/unlock", headers=auth_headers)
+        r = client.post(
+            f"/admin/users/{target.id}/unlock", headers=as_cookie_session(auth_headers)
+        )
         assert r.status_code == 200, r.text
         assert r.json() == {"username": "locked-user", "was_locked": True}
         assert account_login_guard.retry_after("locked-user") == 0
         row = test_db.query(AuditLog).filter_by(action="user.unlock").one()
         assert row.target_id == str(target.id)
 
-        again = client.post(f"/admin/users/{target.id}/unlock", headers=auth_headers)
+        again = client.post(
+            f"/admin/users/{target.id}/unlock", headers=as_cookie_session(auth_headers)
+        )
         assert again.json()["was_locked"] is False
 
     def test_unlock_needs_admin_and_existing_user(
@@ -453,7 +465,9 @@ class TestAccountUnlock:
             == 403
         )
         assert (
-            client.post("/admin/users/99999/unlock", headers=auth_headers).status_code
+            client.post(
+                "/admin/users/99999/unlock", headers=as_cookie_session(auth_headers)
+            ).status_code
             == 404
         )
 
@@ -653,7 +667,7 @@ class TestTwoFactorReauth:
     def test_disable_with_password_only_is_refused(self, client, test_db, totp_user):
         user, _ = totp_user
         r = client.post(
-            "/me/2fa/disable", json={"password": _PW}, headers=_bearer(user.username)
+            "/me/2fa/disable", json={"password": _PW}, headers=_session(user.username)
         )
         assert r.status_code == 400
         test_db.refresh(user)
@@ -663,7 +677,7 @@ class TestTwoFactorReauth:
 
     def test_disable_with_wrong_code_or_password(self, client, test_db, totp_user):
         user, secret = totp_user
-        hdr = _bearer(user.username)
+        hdr = _session(user.username)
         r = client.post(
             "/me/2fa/disable", json={"password": _PW, "code": "000000"}, headers=hdr
         )
@@ -682,7 +696,7 @@ class TestTwoFactorReauth:
         r = client.post(
             "/me/2fa/disable",
             json={"password": _PW, "code": _current_totp(secret)},
-            headers=_bearer(user.username),
+            headers=_session(user.username),
         )
         assert r.status_code == 200, r.text
         test_db.refresh(user)
@@ -694,7 +708,7 @@ class TestTwoFactorReauth:
         r = client.post(
             "/me/2fa/disable",
             json={"password": _PW, "code": "abcdefghjk"},
-            headers=_bearer(user.username),
+            headers=_session(user.username),
         )
         assert r.status_code == 200, r.text
         test_db.refresh(user)
@@ -702,7 +716,7 @@ class TestTwoFactorReauth:
 
     def test_regenerate_needs_code(self, client, test_db, totp_user):
         user, secret = totp_user
-        hdr = _bearer(user.username)
+        hdr = _session(user.username)
         r = client.post(
             "/me/2fa/regenerate-backup-codes", json={"password": _PW}, headers=hdr
         )
@@ -727,7 +741,7 @@ class TestTwoFactorReauth:
         from netmapper.two_factor import verify_backup_code
 
         user, _ = totp_user
-        hdr = _bearer(user.username)
+        hdr = _session(user.username)
         r = client.post(
             "/me/2fa/regenerate-backup-codes",
             json={"password": _PW, "code": "MNPQRSTUVW"},
@@ -749,7 +763,7 @@ class TestTwoFactorReauth:
     def test_disable_without_2fa_needs_only_password(self, client, test_db):
         user = _make_user(test_db, "no-tfa")
         r = client.post(
-            "/me/2fa/disable", json={"password": _PW}, headers=_bearer(user.username)
+            "/me/2fa/disable", json={"password": _PW}, headers=_session(user.username)
         )
         assert r.status_code == 200
 

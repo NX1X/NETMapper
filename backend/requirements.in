@@ -219,18 +219,23 @@ sentry-sdk==2.77.0
 pysnmp==7.1.34
 
 # Statistical anomaly detection ------------------------------------------
-# ruptures provides Bayesian change-point detection (Pelt algorithm).
-# numpy + scipy are transitives: numpy for EWMA weighting and array ops,
-# scipy for detrend + zscore in the STL-residual scorer.  Used by
-# anomaly.py's nightly scorer to flag per-switch device-count drifts that
-# the stdlib z-score misses.
+# numpy for EWMA weighting and array ops, scipy for detrend in the
+# STL-residual scorer and pairwise distances in the PELT change-point
+# detector (netmapper/changepoint.py).  Used by anomaly.py's nightly scorer
+# to flag per-switch device-count drifts that the stdlib z-score misses.
 #
-# Supply-chain check 2026-06-12 (ruptures 1.1.10 + numpy + scipy):
-# - ruptures: BSD-2-Clause, PyPI upload 2025-09-10 (>> 7-day cooldown),
-#   cp313 wheels confirmed, 0 open CVEs.
-# - numpy + scipy: standard scientific stack, pre-built manylinux wheels
-#   for cp313, 0 open CVEs against current majors. Added as transitives.
-ruptures==1.1.10
+# Supply-chain check 2026-06-12 (numpy + scipy): standard scientific
+# stack, pre-built manylinux wheels for cp313, 0 open CVEs against current
+# majors.
+#
+# 2026-12-19: ruptures removed. It has no musllinux (Alpine) wheels and
+# releases rarely. netmapper/changepoint.py implements the same PELT + RBF
+# cost and gives identical breakpoints to ruptures 1.1.10 (parity fixture
+# in tests/fixtures/changepoint/). numpy and scipy were transitives of
+# ruptures; they are now pinned here directly, at the versions already in
+# the lock.
+numpy==2.5.5
+scipy==1.18.1
 
 # -------------------------------------------------------------------------
 # Directly pinned transitive packages (OPSEC cooldown)

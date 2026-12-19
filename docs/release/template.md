@@ -51,7 +51,7 @@ Upgrade from vX.Y.Z:
 # Docker Compose: in the directory with docker-compose.yml. It backs up,
 # pulls, migrates and checks readiness, and prints the rollback command if
 # a step fails.
-scripts/upgrade.sh <version> <backend-digest> <frontend-digest>
+scripts/upgrade.sh <version> <backend-digest> <frontend-digest> <postgres-digest>
 ```
 
 ```bash

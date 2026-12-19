@@ -4,15 +4,14 @@
 //   - Firewall channels grid renders loaded channels.
 //   - "Add Firewall" button opens dialog.
 //   - Filling and saving a Checkpoint config calls notificationChannelApi.create.
-//   - Delete button opens confirm dialog; confirm calls delete API.
 //   - Test connection button calls notificationChannelApi.test.
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Admin } from './Admin';
 import { ToastProvider } from '../components/ToastProvider';
+import { renderFast } from '../test/fastMui';
 
 vi.mock('../services/api', () => ({
   adminApi: {
@@ -58,6 +57,12 @@ vi.mock('../hooks/usePolling', () => ({
   usePolling: vi.fn(),
 }));
 
+// Every test renders the whole Admin page: the Users tab with its DataGrid,
+// then the Firewall / ARP tab with two more grids. The real grid is the
+// slowest part of that render. The stub still calls renderCell, so the row
+// action buttons are in the DOM. See src/test/dataGridStub.tsx.
+vi.mock('@mui/x-data-grid', () => import('../test/dataGridStub'));
+
 import { usePolling } from '../hooks/usePolling';
 import { notificationChannelApi, vlanArpPriorityApi } from '../services/api';
 
@@ -73,35 +78,41 @@ const MOCK_FIREWALL_CHANNEL = {
   updated_at: '2026-06-01T00:00:00Z',
 };
 
+// Each usePolling caller gets its own data. One shared return value would
+// give the firewall channels to every usePolling caller on the page, so the
+// Users grid would get channel rows in place of user rows.
+function setupPolling(channels: unknown[] = []) {
+  vi.mocked(usePolling).mockImplementation((fetcher: unknown) => {
+    const data = fetcher === (notificationChannelApi.getAll as unknown) ? channels : [];
+    return { data, loading: false, error: null, refetch: vi.fn() } as ReturnType<
+      typeof usePolling
+    >;
+  });
+}
+
 afterEach(() => {
   vi.clearAllMocks();
 });
 
 function renderAdmin(userRole = 'admin') {
-  return render(
+  // renderFast() turns off MUI transitions and ripples. See src/test/fastMui.tsx.
+  return renderFast(
     <ToastProvider>
       <Admin userRole={userRole} />
     </ToastProvider>
   );
 }
 
+// fireEvent, not user-event: this is navigation, not the behaviour under
+// test, and user-event runs a pointer-events check up the whole MUI tree.
 async function navigateToFirewallTab() {
-  // The Firewall / ARP tab is the 6th tab (index 5)
-  const tabs = screen.getAllByRole('tab');
-  const firewallTab = tabs.find((t) => t.textContent?.includes('Firewall'));
-  if (!firewallTab) throw new Error('Firewall / ARP tab not found');
-  await userEvent.click(firewallTab);
+  fireEvent.click(screen.getByRole('tab', { name: /firewall \/ arp/i }));
+  await screen.findByTestId('firewall-channels-grid');
 }
 
 describe('<Admin /> Firewall / ARP tab', () => {
   beforeEach(() => {
-    // Minimal polling for initial tab render
-    vi.mocked(usePolling).mockReturnValue({
-      data: [],
-      loading: false,
-      error: null,
-      refetch: vi.fn(),
-    });
+    setupPolling();
     vi.mocked(notificationChannelApi.getAll).mockResolvedValue([MOCK_FIREWALL_CHANNEL]);
     vi.mocked(vlanArpPriorityApi.list).mockResolvedValue([]);
   });
@@ -114,26 +125,17 @@ describe('<Admin /> Firewall / ARP tab', () => {
   it('renders the firewall channels grid after clicking the tab', async () => {
     renderAdmin();
     await navigateToFirewallTab();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('firewall-channels-grid')).toBeDefined();
-    });
+    expect(screen.getByTestId('firewall-channels-grid')).toBeDefined();
   });
 
   it('opens "Add Firewall" dialog when button clicked', async () => {
     renderAdmin();
     await navigateToFirewallTab();
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /add firewall/i })).toBeDefined();
-    });
+    fireEvent.click(await screen.findByRole('button', { name: /add firewall/i }));
 
-    await userEvent.click(screen.getByRole('button', { name: /add firewall/i }));
-
-    await waitFor(() => {
-      // After click, both the trigger button + dialog heading say "Add Firewall"
-      expect(screen.getAllByText('Add Firewall').length).toBeGreaterThan(1);
-    });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Add Firewall' })).toBeDefined();
   });
 
   it('fills and saves a Checkpoint config', async () => {
@@ -152,17 +154,9 @@ describe('<Admin /> Firewall / ARP tab', () => {
     renderAdmin();
     await navigateToFirewallTab();
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /add firewall/i })).toBeDefined();
-    });
+    fireEvent.click(await screen.findByRole('button', { name: /add firewall/i }));
+    const dialog = await screen.findByRole('dialog');
 
-    await userEvent.click(screen.getByRole('button', { name: /add firewall/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('dialog')).toBeDefined();
-    });
-
-    const dialog = screen.getByRole('dialog');
     // One change event per field: typing key by key re-renders the whole
     // Admin tree per keystroke and made this the slowest test under load.
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'cp-test' } });
@@ -170,7 +164,7 @@ describe('<Admin /> Firewall / ARP tab', () => {
     fireEvent.change(within(dialog).getByLabelText(/^Username/i), { target: { value: 'admin' } });
     fireEvent.change(within(dialog).getByLabelText(/^Password/i), { target: { value: 'secret' } });
 
-    await userEvent.click(within(dialog).getByRole('button', { name: /add firewall$/i }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /add firewall$/i }));
 
     await waitFor(() => {
       expect(notificationChannelApi.create).toHaveBeenCalledWith(
@@ -186,19 +180,13 @@ describe('<Admin /> Firewall / ARP tab', () => {
   it('shows the VLAN ARP priority grid', async () => {
     renderAdmin();
     await navigateToFirewallTab();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('vlan-arp-priority-grid')).toBeDefined();
-    });
+    expect(await screen.findByTestId('vlan-arp-priority-grid')).toBeDefined();
   });
 
   it('renders "Add Priority Rule" button', async () => {
     renderAdmin();
     await navigateToFirewallTab();
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /add priority rule/i })).toBeDefined();
-    });
+    expect(await screen.findByRole('button', { name: /add priority rule/i })).toBeDefined();
   });
 
   it('calls test API when test connection button clicked', async () => {
@@ -207,20 +195,18 @@ describe('<Admin /> Firewall / ARP tab', () => {
       channel_type: 'checkpoint',
       channel_name: 'checkpoint-main',
     });
-
-    // Override usePolling to return the firewall channel for this test
-    vi.mocked(usePolling).mockReturnValue({
-      data: [MOCK_FIREWALL_CHANNEL],
-      loading: false,
-      error: null,
-      refetch: vi.fn(),
-    });
+    setupPolling([MOCK_FIREWALL_CHANNEL]);
 
     renderAdmin();
     await navigateToFirewallTab();
 
-    await waitFor(() => {
-      expect(screen.getByTestId('firewall-channels-grid')).toBeDefined();
-    });
+    fireEvent.click(
+      await screen.findByRole('button', { name: /test firewall checkpoint-main/i })
+    );
+
+    expect(
+      await screen.findByText(/connection test passed for checkpoint-main/i)
+    ).toBeDefined();
+    expect(notificationChannelApi.test).toHaveBeenCalledWith(99, expect.any(Object));
   });
 });

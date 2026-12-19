@@ -71,6 +71,7 @@ from netmapper.database import (
     UserTotpAttempt,
     get_db,
 )
+from netmapper.redaction import log_safe
 from netmapper.request_utils import _request_ip
 from netmapper.security import (
     create_access_token,
@@ -369,7 +370,7 @@ def install_login_rate_limiter(app: FastAPI) -> None:
 # would otherwise burn through any reasonable budget).
 
 ENV_API_RATELIMIT = "NETMAPPER_API_RATELIMIT"
-_DEFAULT_API_RATELIMIT = "120/minute"
+# The default ("120/minute") lives in the settings registry (api_rate_limit).
 
 # Substring patterns whose presence in request.url.path causes the key_func
 # to return a path-scoped key. This is NOT an "exempt" mechanism (slowapi's
@@ -509,6 +510,21 @@ class UserResponse(BaseModel):
     permissions: list[str] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class MeResponse(UserResponse):
+    """Response of ``GET /auth/me``: the user plus how this request authenticated.
+
+    ``auth_method`` is ``"session"`` for a login session (the cookie or the
+    JWT bearer from ``/auth/login``) and ``"api_token"`` for a service-account
+    API token. The ``token_*`` fields are set only for ``"api_token"`` and are
+    null otherwise. They never carry the token value or its hash.
+    """
+
+    auth_method: str = "session"
+    token_scopes: Optional[list[str]] = None
+    token_name: Optional[str] = None
+    token_expires_at: Optional[datetime] = None
 
 
 class ChangePasswordRequest(BaseModel):
@@ -720,6 +736,10 @@ def _try_api_token_auth(
             request.state.token_scope = parse_scope(candidate.scope)
         except Exception:  # noqa: BLE001 - malformed scope should not crash auth
             request.state.token_scope = frozenset()
+        # Non-secret token metadata for GET /auth/me. Never the token value
+        # or its hash.
+        request.state.api_token_name = candidate.name
+        request.state.api_token_expires_at = candidate.expires_at
 
         logger.info(
             "Auth: API token id=%d prefix=%r authenticated user=%r",
@@ -772,6 +792,12 @@ def get_current_user(
 
     # Ensure token_scope starts as None (cookie-session default).
     request.state.token_scope = None
+    request.state.api_token_name = None
+    request.state.api_token_expires_at = None
+    # How this request authenticated: "cookie", "bearer" (a login JWT in the
+    # Authorization header) or "api_token". Set just before a successful
+    # return; read by require_cookie_session().
+    request.state.auth_source = None
 
     # --- token resolution with cookie-wins precedence ---
     token: Optional[str] = None
@@ -804,6 +830,7 @@ def get_current_user(
                 # API token auth succeeded. Skip must_change_password check
                 # for service accounts (they have no interactive password).
                 _enforce_token_scope_method(request)
+                request.state.auth_source = "api_token"
                 return api_user
         raise credentials_exc
 
@@ -874,7 +901,76 @@ def get_current_user(
             ),
         )
 
+    request.state.auth_source = (
+        "cookie" if cookie_token and token == cookie_token else "bearer"
+    )
     return user
+
+
+#: 403 details for credential and privilege routes reached without a cookie
+#: session (API tokens, users, roles, 2FA). See require_cookie_session.
+API_TOKEN_SELF_MANAGEMENT_DENIED = (
+    "API tokens cannot manage API tokens, users, roles or two-factor "
+    "authentication. This route needs a signed-in session cookie from "
+    "/auth/login. Sign in and send the request with that session instead."
+)
+COOKIE_SESSION_REQUIRED = (
+    "This route needs a signed-in session cookie from /auth/login. A token "
+    "in the Authorization header is not accepted here. Send the request "
+    "with the session cookie (and the X-CSRF-Token header) instead."
+)
+
+
+def require_cookie_session(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Dependency: allow only requests authenticated by a cookie session.
+
+    Used on every route that grants credentials or privileges: API token
+    management (``/admin/api-tokens``), user create, update, delete,
+    password reset, unlock, forced rotation and role assignment
+    (``/admin/users...``), the 2FA changes (``/me/2fa/*`` POST routes) and
+    custom role changes (edition plugins). A leaked API token therefore
+    cannot mint a new token, create an admin with a known password, or
+    change 2FA, and so cannot keep access after it is revoked. A request
+    authenticated with an API token, or with a login JWT sent as a bearer
+    header, gets 403. Read routes (``GET /admin/users`` and so on) do not
+    use this dependency.
+
+    ``require_csrf`` skips its check when an Authorization header is present,
+    even if the cookie is what authenticated. Here the cookie always is, so
+    a state-changing request must pass the CSRF double-submit check too.
+    """
+    source = getattr(request.state, "auth_source", None)
+    if source == "cookie":
+        if request.method.upper() not in SAFE_METHODS:
+            csrf_cookie = request.cookies.get("csrf_token") or ""
+            csrf_header = request.headers.get("X-CSRF-Token") or ""
+            if not csrf_cookie or not hmac.compare_digest(
+                csrf_cookie.encode("utf-8"), csrf_header.encode("utf-8")
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="csrf token missing or mismatch",
+                )
+        return current_user
+    logger.warning(
+        "Auth: %s request for user %s denied at %s %s: credential and "
+        "privilege routes need a cookie session",
+        source or "unknown",
+        log_safe(current_user.username),
+        request.method,
+        log_safe(request.url.path),
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=(
+            API_TOKEN_SELF_MANAGEMENT_DENIED
+            if source == "api_token"
+            else COOKIE_SESSION_REQUIRED
+        ),
+    )
 
 
 def _is_admin(user: User) -> bool:
@@ -1137,13 +1233,15 @@ def _authenticate(
     if len(username) <= LOGIN_USERNAME_MAX_LENGTH:
         user = db.query(User).filter(User.username == username).first()
 
+    # password_ok is read first in the check below, so its False default
+    # is the value used for an unknown username (no dead store).
+    password_ok = False
     if user is None:
         verify_password_dummy(password)
-        password_ok = False
     else:
         password_ok = verify_password(password, user.hashed_password)
 
-    if user is None or not user.is_active or not password_ok:
+    if not password_ok or user is None or not user.is_active:
         account_login_guard.record_failure(username)
         audit_username = (
             user.username[:AUDIT_USERNAME_MAX_LENGTH]
@@ -1649,18 +1747,33 @@ def _bootstrap_locked(
     return _complete_login(db, response, user, ip, variant="bootstrap")
 
 
-@router.get("/me", response_model=UserResponse)
+@router.get("/me", response_model=MeResponse)
 def read_me(
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Return the current user and the permission keys of their role."""
+    """Return the current user, the permission keys of their role, and how
+    this request authenticated.
+
+    With an API token, the response also names the token's scopes, its name
+    and its expiry (null for a token that never expires), so a client can
+    check what it may do before it tries. The token value and its hash are
+    never returned.
+    """
     from netmapper.permissions import ALL_PERMISSION_KEYS
 
-    response = UserResponse.model_validate(current_user)
+    response = MeResponse.model_validate(current_user)
     response.permissions = [
         key for key in ALL_PERMISSION_KEYS if user_has_permission(current_user, key, db)
     ]
+    # get_current_user sets token_scope to a frozenset only for API tokens.
+    token_scope = getattr(request.state, "token_scope", None)
+    if token_scope is not None:
+        response.auth_method = "api_token"
+        response.token_scopes = sorted(token_scope)
+        response.token_name = getattr(request.state, "api_token_name", None)
+        response.token_expires_at = getattr(request.state, "api_token_expires_at", None)
     return response
 
 

@@ -14,9 +14,26 @@ A plugin declares the plugin API version it was written for in
 :attr:`Plugin.plugin_api`. Core loads it only if that value equals
 :data:`PLUGIN_API_VERSION`. A missing or different value aborts startup.
 
-Fail closed: a plugin that is installed but cannot be loaded aborts startup.
-Silently starting without it would run the deployment without features and
-checks the operator installed. For the same reason
+Only allowlisted plugins load. Core reads the distribution (package) name of
+each entry point and loads it only if that name is in
+``NETMAPPER_PLUGIN_ALLOWLIST`` (comma-separated). When the variable is unset
+or empty, the allowlist is :data:`DEFAULT_PLUGIN_ALLOWLIST`, which is empty:
+deny by default, Core loads no plugin. To load a plugin, set the variable to
+the distribution names of the plugins you install. A plugin that is not on
+the list is never imported: Core logs a warning that names it and goes on
+without it. This stops any installed package (for example a
+compromised dependency) from running code in Core just by advertising the
+entry point. The allowlist is environment-only, like the other bootstrap
+values (see ``settings_registry``): plugins load before a database exists.
+
+Extensions add, never replace. A registry refuses a name that Core already
+provides (a built-in DHCP provider, scanner, notification channel kind,
+audit export format or secrets provider), logs an error and raises
+``ValueError``. Inside ``Plugin.register()`` that aborts startup.
+
+Fail closed: a plugin that is allowlisted and installed but cannot be loaded
+aborts startup. Silently starting without it would run the deployment without
+features and checks the operator installed. For the same reason
 ``NETMAPPER_DISABLE_PLUGINS`` is honoured only together with
 ``NETMAPPER_TESTING=1``.
 
@@ -28,6 +45,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 import threading
 from dataclasses import dataclass
@@ -39,8 +57,34 @@ logger = logging.getLogger(__name__)
 ENTRY_POINT_GROUP = "netmapper.plugins"
 ENV_DISABLE = "NETMAPPER_DISABLE_PLUGINS"
 ENV_TESTING = "NETMAPPER_TESTING"
+ENV_ALLOWLIST = "NETMAPPER_PLUGIN_ALLOWLIST"
+
+#: Distribution names of the plugins Core loads when NETMAPPER_PLUGIN_ALLOWLIST
+#: is unset or empty: none. Deny by default; a deployment that installs a
+#: plugin names its distribution in NETMAPPER_PLUGIN_ALLOWLIST.
+DEFAULT_PLUGIN_ALLOWLIST: tuple = ()
 
 CORE_EDITION = "core"
+
+#: Names that Core provides itself. A plugin may add other names to these
+#: registries, but never one of these (extensions add, never replace). Keep
+#: them equal to ``main._ALL_KNOWN_CHANNEL_KINDS``, ``main._AUDIT_EXPORT_FORMATS``
+#: and the built-ins of ``secrets_provider.get_active_provider``; a test checks.
+CORE_NOTIFICATION_CHANNEL_KINDS = frozenset(
+    {
+        "email",
+        "webhook",
+        "slack",
+        "teams",
+        "telegram",
+        "discord",
+        "mattermost",
+        "pagerduty",
+        "opsgenie",
+    }
+)
+CORE_AUDIT_EXPORT_FORMATS = frozenset({"csv"})
+CORE_SECRETS_PROVIDERS = frozenset({"env", "file"})
 
 #: Version of the plugin interface. Bump only when an existing plugin would
 #: break. A plugin must declare the same value or Core refuses to load it.
@@ -125,14 +169,44 @@ _scheduler_coordinator: Optional[Any] = None
 _update_check_disabled_reason: Optional[str] = None
 
 
+def _safe(value: Any) -> str:
+    """``redaction.log_safe``, imported late so this module stays a leaf."""
+    from netmapper.redaction import log_safe  # noqa: PLC0415
+
+    return log_safe(value)
+
+
+def refuse_override(registry: str, name: str, reason: str) -> None:
+    """Log an ERROR and raise ``ValueError``: extensions add, never replace.
+
+    Shared by every registry that refuses to let a registration replace a
+    built-in or an earlier registration."""
+    message = (
+        f"Refusing to register {registry} {name!r}: {reason}. Extensions may "
+        "add new names but never replace an existing one."
+    )
+    logger.error(
+        "Refusing to register %s %s: %s. Extensions may add new names but never "
+        "replace an existing one.",
+        registry,
+        _safe(repr(name)),
+        reason,
+    )
+    raise ValueError(message)
+
+
 def register_notification_channel(
     kind: str,
     handler: ChannelHandler,
     validate: Optional[ChannelValidator] = None,
 ) -> None:
     """Make ``kind`` a deliverable, API-creatable notification channel type."""
+    if kind in CORE_NOTIFICATION_CHANNEL_KINDS:
+        refuse_override(
+            "notification channel kind", kind, "it is built into NETMapper Core"
+        )
     if kind in _channel_kinds:
-        raise ValueError(f"notification channel kind {kind!r} is already registered")
+        refuse_override("notification channel kind", kind, "it is already registered")
     _channel_kinds[kind] = ChannelKind(kind, handler, validate)
 
 
@@ -150,8 +224,10 @@ def register_audit_export_format(
     name: str, formatter: Callable[[Sequence[Any]], str], media_type: str, filename: str
 ) -> None:
     """Add a ``?format=<name>`` to ``GET /admin/audit-log/export``."""
+    if name in CORE_AUDIT_EXPORT_FORMATS:
+        refuse_override("audit export format", name, "it is built into NETMapper Core")
     if name in _audit_export_formats:
-        raise ValueError(f"audit export format {name!r} is already registered")
+        refuse_override("audit export format", name, "it is already registered")
     _audit_export_formats[name] = AuditExportFormat(
         name, formatter, media_type, filename
     )
@@ -191,8 +267,10 @@ def legal_acceptance_hooks() -> List[Callable[..., None]]:
 def register_secrets_provider(name: str, factory: Callable[[], Any]) -> None:
     """Make ``NETMAPPER_SECRETS_PROVIDER=<name>`` resolve to ``factory()``."""
     name = name.lower().strip()
+    if name in CORE_SECRETS_PROVIDERS:
+        refuse_override("secrets provider", name, "it is built into NETMapper Core")
     if name in _secrets_providers:
-        raise ValueError(f"secrets provider {name!r} is already registered")
+        refuse_override("secrets provider", name, "it is already registered")
     _secrets_providers[name] = factory
 
 
@@ -212,6 +290,17 @@ def set_scheduler_coordinator(coordinator: Any) -> None:
     if _scheduler_coordinator is not None:
         raise ValueError("a scheduler coordinator is already registered")
     _scheduler_coordinator = coordinator
+    logger.info(
+        "Scheduler coordinator installed: %s", _safe(_describe_object(coordinator))
+    )
+
+
+def _describe_object(obj: Any) -> str:
+    """``module.QualName`` of ``obj`` (or of its class), for log lines."""
+    target = obj if isinstance(obj, type) else type(obj)
+    return (
+        f"{getattr(target, '__module__', '?')}.{getattr(target, '__qualname__', '?')}"
+    )
 
 
 def scheduler_coordinator() -> Optional[Any]:
@@ -257,6 +346,41 @@ def _plugins_disabled() -> bool:
     return False
 
 
+_NAME_NORMALIZE_RE = re.compile(r"[-_.]+")
+
+
+def _normalize_name(name: str) -> str:
+    """PEP 503 normalisation: ``Example_Plugin`` and ``example-plugin`` match."""
+    return _NAME_NORMALIZE_RE.sub("-", name.strip()).lower()
+
+
+def plugin_allowlist() -> frozenset:
+    """Normalised distribution names that may load as plugins.
+
+    ``NETMAPPER_PLUGIN_ALLOWLIST`` (comma- or space-separated) when it is set
+    and not empty, else :data:`DEFAULT_PLUGIN_ALLOWLIST` (empty: no plugin)."""
+    raw = os.environ.get(ENV_ALLOWLIST, "")
+    names = [n for n in re.split(r"[,\s]+", raw) if n.strip()]
+    if not names:
+        names = list(DEFAULT_PLUGIN_ALLOWLIST)
+    return frozenset(_normalize_name(n) for n in names)
+
+
+def _entry_point_dist(ep: Any) -> tuple:
+    """``(distribution name, distribution version)`` of an entry point, or
+    ``(None, None)`` when the entry point names no distribution."""
+    dist = getattr(ep, "dist", None)
+    if dist is None:
+        return None, None
+    name = getattr(dist, "name", None)
+    if not name:
+        try:
+            name = dist.metadata["Name"]
+        except Exception:  # noqa: BLE001 - unreadable metadata means "unknown"
+            name = None
+    return name, getattr(dist, "version", None)
+
+
 def _core_version() -> str:
     """Core's running version, for log lines. Never imports ``main``."""
     main = sys.modules.get("netmapper.main")
@@ -300,9 +424,11 @@ def _check_plugin_api(ep_name: str, plugin: Plugin) -> None:
 
 
 def load_plugins() -> List[Plugin]:
-    """Discover, instantiate and register every installed plugin. Idempotent.
+    """Discover, instantiate and register every allowlisted plugin. Idempotent.
 
-    Raises :class:`PluginLoadError` if any installed plugin fails.
+    An installed plugin whose distribution is not on :func:`plugin_allowlist`
+    is skipped with a WARNING and never imported. Raises
+    :class:`PluginLoadError` if an allowlisted plugin fails.
     """
     global _plugins
     if _plugins is not None:
@@ -317,10 +443,26 @@ def load_plugins() -> List[Plugin]:
         if _plugins_disabled():
             logger.info("Plugins disabled for this test process.")
             return loaded
+        allowlist = plugin_allowlist()
         try:
             for ep in sorted(
                 metadata.entry_points(group=ENTRY_POINT_GROUP), key=lambda e: e.name
             ):
+                dist_name, dist_version = _entry_point_dist(ep)
+                if dist_name is None or _normalize_name(dist_name) not in allowlist:
+                    # Values from package metadata: log_safe, never raw.
+                    logger.warning(
+                        "Plugin %s from distribution %s %s is not on the plugin "
+                        "allowlist (%s=%s); not loaded. Add the distribution "
+                        "name to %s to load it.",
+                        _safe(ep.name),
+                        _safe(dist_name or "<unknown>"),
+                        _safe(dist_version or "<unknown>"),
+                        ENV_ALLOWLIST,
+                        _safe(",".join(sorted(allowlist)) or "<empty>"),
+                        ENV_ALLOWLIST,
+                    )
+                    continue
                 try:
                     obj = ep.load()
                     plugin = obj() if isinstance(obj, type) else obj
@@ -338,11 +480,14 @@ def load_plugins() -> List[Plugin]:
                     ) from exc
                 loaded.append(plugin)
                 logger.info(
-                    "Loaded plugin %s (edition=%s, plugin_api=%s, version=%s)",
-                    plugin.name,
-                    plugin.edition,
-                    plugin.plugin_api,
-                    plugin.version,
+                    "Loaded plugin %s (version=%s, distribution=%s %s, "
+                    "edition=%s, plugin_api=%s)",
+                    _safe(plugin.name),
+                    _safe(plugin.version),
+                    _safe(dist_name),
+                    _safe(dist_version),
+                    _safe(plugin.edition),
+                    _safe(plugin.plugin_api),
                 )
         except BaseException:
             _plugins = None

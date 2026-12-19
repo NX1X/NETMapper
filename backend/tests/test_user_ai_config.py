@@ -396,3 +396,41 @@ class TestUserIsolation:
         )
         assert resp.status_code == 201
         assert resp.json()["scope"] == "read-only"
+
+
+# ============================================
+# POST /me/ai-configs/{id}/test
+# ============================================
+
+
+@pytest.mark.integration
+@pytest.mark.ai
+class TestProbeAIConfig:
+    def test_failed_probe_returns_generic_detail(
+        self, client, test_db, monkeypatch, caplog
+    ):
+        """The provider error stays out of the response. It goes to the
+        server log and to last_error, which the provider card shows."""
+        from netmapper import ai_query
+
+        async def _fail(**_kwargs):
+            raise ai_query.AIQueryError("openai rejected the API key (401).")
+
+        monkeypatch.setattr(ai_query, "run_query", _fail)
+        user = _make_user(test_db, "ai_probe_fail")
+        cfg = _create_config(test_db, user, provider="openai")
+        token = _token_for(client, "ai_probe_fail")
+
+        with caplog.at_level("WARNING"):
+            resp = client.post(f"/me/ai-configs/{cfg.id}/test", headers=_headers(token))
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["ok"] is False
+        assert "rejected the API key" not in body["detail"]
+        assert body["detail"].startswith("Connection test failed.")
+        assert "rejected the API key" in caplog.text
+
+        test_db.refresh(cfg)
+        assert cfg.last_status == "error"
+        assert "rejected the API key" in cfg.last_error

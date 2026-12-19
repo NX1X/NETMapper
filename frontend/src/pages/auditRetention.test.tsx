@@ -7,11 +7,11 @@
 //   - Legal hold banner + disabled prune button + 423 toast.
 
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Admin } from './Admin';
 import { ToastProvider } from '../components/ToastProvider';
+import { fastUser, renderFast } from '../test/fastMui';
 
 vi.mock('../services/api', () => ({
   adminApi: {
@@ -46,6 +46,12 @@ vi.mock('../hooks/usePolling', () => ({
   usePolling: vi.fn(),
 }));
 
+// Every test renders the whole Admin page: the Users tab with its DataGrid,
+// then the Audit Log tab with a second DataGrid. The real grid is the
+// slowest part of that render, and this file timed out at 5 s on the lab
+// runner. The panel under test is not in a grid. See src/test/dataGridStub.tsx.
+vi.mock('@mui/x-data-grid', () => import('../test/dataGridStub'));
+
 import { usePolling } from '../hooks/usePolling';
 import { auditLogApi } from '../services/api';
 
@@ -74,7 +80,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-import { rbacApi } from '../services/api';
+import { adminApi, rbacApi } from '../services/api';
 
 // Sets up usePolling so that the AuditRetentionPanel call returns retentionData
 // and all other calls return safe empty defaults.
@@ -89,8 +95,10 @@ function setupPollingMock(retentionData: RetentionData | null = MOCK_RETENTION_E
       return { data: [], loading: false, error: null, refetch: vi.fn() };
     }
     // AdminUsers calls usePolling(adminApi.listUsers) - must return an array.
-    // AdminRoles / AdminAuditLog - return an audit-log envelope for the audit
-    // log DataGrid or empty array for others.
+    if (fetcher === (adminApi.listUsers as unknown)) {
+      return { data: [], loading: false, error: null, refetch: vi.fn() };
+    }
+    // AdminAuditLog - return an audit-log envelope for the audit log grid.
     return {
       data: { total: 0, limit: 50, offset: 0, rows: [] },
       loading: false,
@@ -106,15 +114,19 @@ async function renderAdminAuditTab(retentionData: RetentionData | null = MOCK_RE
   // We need the mock set up BEFORE render.
   setupPollingMock(retentionData);
 
-  const utils = render(
+  // renderFast() turns off MUI transitions and ripples. See src/test/fastMui.tsx.
+  const utils = renderFast(
     <ToastProvider>
       <Admin userRole="admin" />
     </ToastProvider>
   );
 
-  // Navigate to Audit Log tab (index 3, label "Audit Log").
-  const auditTab = utils.getByRole('tab', { name: /audit log/i });
-  await userEvent.click(auditTab);
+  // Navigate to Audit Log tab (index 3, label "Audit Log"). fireEvent, not
+  // user-event: user-event runs a pointer-events check (getComputedStyle up
+  // the whole MUI tree) on every click, and this is navigation, not the
+  // behaviour under test. findBy waits for the panel instead of assuming it.
+  fireEvent.click(utils.getByRole('tab', { name: /audit log/i }));
+  await screen.findByRole('button', { name: /prune audit log now/i });
 
   return utils;
 }
@@ -164,16 +176,11 @@ describe('AuditRetentionPanel - Prune now action', () => {
     await renderAdminAuditTab();
 
     const pruneBtn = screen.getByRole('button', { name: /prune audit log now/i });
-    await userEvent.click(pruneBtn);
-
-    await waitFor(() => {
-      expect(auditLogApi.pruneNow).toHaveBeenCalledTimes(1);
-    });
+    await fastUser().click(pruneBtn);
 
     // Toast should appear with delete count.
-    await waitFor(() => {
-      expect(screen.getByText(/pruned 5 rows/i)).toBeInTheDocument();
-    });
+    expect(await screen.findByText(/pruned 5 rows/i)).toBeInTheDocument();
+    expect(auditLogApi.pruneNow).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -221,14 +228,7 @@ describe('AuditRetentionPanel - legal hold', () => {
 
   it('shows backend 423 detail as toast when prune-now returns 423', async () => {
     // Simulate race condition: hold activates between render and click.
-    setupPollingMock(MOCK_RETENTION_ENV);
-    const utils = render(
-      <ToastProvider>
-        <Admin userRole="admin" />
-      </ToastProvider>
-    );
-    const auditTab = utils.getByRole('tab', { name: /audit log/i });
-    await userEvent.click(auditTab);
+    await renderAdminAuditTab(MOCK_RETENTION_ENV);
 
     vi.mocked(auditLogApi.pruneNow).mockRejectedValue(
       new Error(
@@ -237,11 +237,9 @@ describe('AuditRetentionPanel - legal hold', () => {
     );
 
     const pruneBtn = screen.getByRole('button', { name: /prune audit log now/i });
-    await userEvent.click(pruneBtn);
+    await fastUser().click(pruneBtn);
 
-    await waitFor(() => {
-      expect(screen.getByText(/Audit log prune blocked/i)).toBeInTheDocument();
-    });
+    expect(await screen.findByText(/Audit log prune blocked/i)).toBeInTheDocument();
   });
 
   it('legal hold banner contains navigation hint to settings', async () => {

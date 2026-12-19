@@ -1,15 +1,19 @@
 // Alerting Settings: notification channels.
 //
-// Creates a webhook channel pointing at an unroutable local port, sends a
+// Creates a webhook channel pointing at an unroutable address, sends a
 // test notification through it, and checks the result snackbar. The
 // backend cannot deliver to that URL, so the snackbar is the "Test failed"
 // or "non-2xx" variant; the point is that the round trip
 // (POST /notification-channels/{id}/test -> UI feedback) works. The channel
 // is deleted afterwards.
 //
+// The target is 192.0.2.1 (TEST-NET-1, RFC 5737, never routed). Loopback
+// is not an option: the outbound policy rejects a loopback webhook URL with
+// 422, so the backend cannot be pointed at itself.
+//
 // Manual equivalent:
 //   1. Open #/alerting-settings (a Settings sub-tab).
-//   2. Add Channel -> type webhook -> URL http://127.0.0.1:9/ -> Add.
+//   2. Add Channel -> type webhook -> URL http://192.0.2.1:9/ -> Add.
 //   3. Click "Send test" on the new row and read the snackbar.
 
 import { test, expect } from '@playwright/test';
@@ -72,6 +76,8 @@ test.describe('Alerting Settings - notification channels', () => {
   });
 
   test('a webhook channel can be created and "Send test" reports a result', async ({ page }) => {
+    // Delivery to the unroutable target waits for the 10 s HTTP timeout.
+    test.setTimeout(60_000);
     await page.getByRole('button', { name: /add a new notification channel/i }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -79,8 +85,9 @@ test.describe('Alerting Settings - notification channels', () => {
     await dialog.getByLabel(/^name/i).fill(channelName);
     await dialog.getByRole('combobox', { name: /^type/i }).click();
     await page.getByRole('option', { name: /^webhook$/i }).click();
-    // Nothing listens on port 9 (discard), so delivery fails fast.
-    await dialog.getByLabel(/^url/i).fill('http://127.0.0.1:9/e2e-hook');
+    // TEST-NET-1 is never routed, so delivery fails within the backend's
+    // 10 s HTTP timeout.
+    await dialog.getByLabel(/^url/i).fill('http://192.0.2.1:9/e2e-hook');
 
     const created = page.waitForResponse(
       (res) =>
@@ -88,7 +95,8 @@ test.describe('Alerting Settings - notification channels', () => {
         res.request().method() === 'POST',
     );
     await dialog.getByRole('button', { name: /^add$/i }).click();
-    expect((await created).ok()).toBe(true);
+    const createdRes = await created;
+    expect(createdRes.ok(), await createdRes.text()).toBe(true);
     await expect(dialog).toBeHidden({ timeout: 10_000 });
 
     const row = page.getByRole('row', { name: new RegExp(channelName) });

@@ -27,32 +27,28 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.13"
 
-      - name: Install pinned pip-tools
-        # Must match the pins in scripts/lock-deps.{sh,ps1} and
-        # lockfile-hygiene.yml: the pip version changes the resolution and the
-        # pip-tools version changes the header. pip-tools 7.7.0 needs
-        # pip>=26.2.2 and supports pip up to 26.3. pip is upgraded first so it
-        # understands --uploaded-prior-to; pip-tools is installed under the
-        # cooldown cutoff from backend/lock-cutoff.txt.
-        run: |
-          CUTOFF=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' backend/lock-cutoff.txt | head -n 1 | tr -d '[:space:]')
-          python -m pip install --upgrade "pip==26.3"
-          python -m pip install --uploaded-prior-to="$CUTOFF" "pip-tools==7.7.0"
+      - name: Install pinned pip-tools (hash-pinned)
+        # pip and pip-tools come from the hash-locked
+        # .github/workflows/requirements/pip-tools.txt. Its pins must match
+        # scripts/lock-deps.{sh,ps1} and lockfile-hygiene.yml: the pip version
+        # changes the resolution and the pip-tools version changes the header.
+        # pip-tools 7.7.0 needs pip>=26.2.2 and supports pip up to 26.3.
+        run: python -m pip install --require-hashes -r .github/workflows/requirements/pip-tools.txt
 
       # NOTE: this recompile is a *verification-only* drift check. Its output
       # is diffed and discarded - it never feeds the app/Docker build, which
@@ -102,18 +98,18 @@ jobs:
     needs: python-lock-integrity
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.13"
 
@@ -154,20 +150,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: "24"
+          node-version: "26"
 
       - name: Install exactly from the lockfile (fails if package.json drifts)
         working-directory: frontend
@@ -205,13 +201,13 @@ jobs:
       pull-requests: read
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false

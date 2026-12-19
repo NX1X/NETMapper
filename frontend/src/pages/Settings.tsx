@@ -53,6 +53,7 @@ import { usePreference } from '../hooks/usePreference';
 import type { SettingsTab } from './settingsHash';
 import { extensions } from '../extensions';
 import { WEBSITE_URL } from '../branding';
+import { RelatedProjects } from '../components/RelatedProjects';
 
 type SettingsSection = 'Operational' | 'Data' | 'Integrations' | 'Admin' | 'Resources';
 
@@ -195,6 +196,8 @@ const AboutTab: React.FC = () => {
             github.com/NX1X/NETMapper
           </a>
         </Typography>
+        <Divider sx={{ my: 1.5 }} />
+        <RelatedProjects />
         <Divider sx={{ my: 1.5 }} />
         <Typography variant="subtitle2" gutterBottom>
           License

@@ -467,7 +467,7 @@ export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavi
               </Button>
             </span>
           </Tooltip>
-          <Tooltip title="Add a new switch to the inventory">
+          <Tooltip title="Add a new switch to the inventory" describeChild>
             <Button
               variant="contained"
               startIcon={<AddIcon />}

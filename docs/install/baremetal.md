@@ -18,8 +18,8 @@ container runtime.
 - Root access (the script must run as root or under `sudo`).
 - PostgreSQL 16 server, local or reachable over the network. The script
   installs only the PostgreSQL client, not the server.
-- Node 24.x for the frontend build. The script installs the distribution's
-  `nodejs` and `npm` packages. Check that `node --version` reports 24.x;
+- Node 26.x for the frontend build. The script installs the distribution's
+  `nodejs` and `npm` packages. Check that `node --version` reports 26.x;
   an older Node may fail the build.
 - nginx (or another reverse proxy), installed before you run the script if
   you want it to write a sample config.

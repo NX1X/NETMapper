@@ -43,6 +43,7 @@ from netmapper.notifications import (
     _throttle_state,
     write_delivery,
 )
+from tests._session import cookie_session
 
 # ============================================================
 # Fixtures
@@ -51,13 +52,14 @@ from netmapper.notifications import (
 
 @pytest.fixture
 def admin_headers(client, admin_user):
-    """Auth headers for the admin user."""
+    """Cookie-session headers for the admin user. User management needs a
+    cookie session (API tokens and bearer headers get 403)."""
     resp = client.post(
         "/auth/login", data={"username": "test-admin", "password": "admin-pw"}
     )
     assert resp.status_code == 200
     token = resp.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    return cookie_session(token)
 
 
 @pytest.fixture

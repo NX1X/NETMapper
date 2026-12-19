@@ -7,11 +7,21 @@ import pytest
 from netmapper import extensions
 
 
+class _FakeDist:
+    def __init__(self, name, version="0.0.1"):
+        self.name, self.version = name, version
+
+
 class _FakeEntryPoint:
-    def __init__(self, name, obj=None, error=None):
+    """An entry point from distribution ``dist`` (default: same as ``name``)."""
+
+    def __init__(self, name, obj=None, error=None, dist=None, dist_version="0.0.1"):
         self.name, self.value, self._obj, self._error = name, f"fake:{name}", obj, error
+        self.dist = _FakeDist(dist or name, dist_version)
+        self.loaded = False
 
     def load(self):
+        self.loaded = True
         if self._error:
             raise self._error
         return self._obj
@@ -33,10 +43,26 @@ def fresh(monkeypatch):
     extensions._reset_for_tests()
     monkeypatch.delenv(extensions.ENV_DISABLE, raising=False)
 
-    def install(*eps):
-        monkeypatch.setattr(
-            extensions.metadata, "entry_points", lambda group: list(eps)
-        )
+    # extensions.metadata is the importlib.metadata module itself, so the
+    # patch is process-wide. Answer only the NETMapper plugin group and pass
+    # every other group (pydantic, pytest, ...) to the real function.
+    real_entry_points = extensions.metadata.entry_points
+
+    def install(*eps, allow=None):
+        # Allowlist the fake distributions unless the test chooses the list.
+        if allow is None:
+            allow = [ep.dist.name for ep in eps]
+        if allow:
+            monkeypatch.setenv(extensions.ENV_ALLOWLIST, ",".join(allow))
+        else:
+            monkeypatch.delenv(extensions.ENV_ALLOWLIST, raising=False)
+
+        def fake_entry_points(**kwargs):
+            if kwargs.get("group") == extensions.ENTRY_POINT_GROUP:
+                return list(eps)
+            return real_entry_points(**kwargs)
+
+        monkeypatch.setattr(extensions.metadata, "entry_points", fake_entry_points)
 
     yield install
     extensions._reset_for_tests()
@@ -231,7 +257,25 @@ def test_capabilities_endpoint(client):
     assert body["edition"] == extensions.edition()
     assert body["features"] == extensions.features()
     assert body["plugin_versions"] == extensions.plugin_versions()
-    assert set(body) == {"edition", "version", "plugin_versions", "features"}
+    assert set(body) == {
+        "edition",
+        "version",
+        "api_version",
+        "plugin_versions",
+        "features",
+    }
+
+
+@pytest.mark.unit
+def test_capabilities_reports_api_version(client):
+    from netmapper.main import API_VERSION
+
+    body = client.get("/capabilities").json()
+    # An integer contract version, not a release string.
+    assert isinstance(body["api_version"], int)
+    assert not isinstance(body["api_version"], bool)
+    assert body["api_version"] == API_VERSION
+    assert API_VERSION >= 1
 
 
 @pytest.mark.unit
@@ -397,3 +441,340 @@ def test_failing_legal_hook_does_not_break_acceptance(fresh, test_db):
     test_db.commit()
     row = LegalDocumentService.record_acceptance(test_db, user.id, doc.id, "127.0.0.1")
     assert row.id is not None
+
+
+# ---------------------------------------------------------------------------
+# 0.1.3: plugin allowlist
+# ---------------------------------------------------------------------------
+
+
+def _named_plugin(plugin_name, version="1.2.3", calls=None):
+    class P(extensions.Plugin):
+        name = plugin_name
+        plugin_api = extensions.PLUGIN_API_VERSION
+
+        def register(self):
+            if calls is not None:
+                calls.append(plugin_name)
+
+    P.version = version
+    return P
+
+
+@pytest.mark.unit
+class TestPluginAllowlist:
+    def test_default_allowlist_is_empty(self, monkeypatch):
+        # Deny by default: with the variable unset, no plugin may load.
+        monkeypatch.delenv(extensions.ENV_ALLOWLIST, raising=False)
+        assert extensions.DEFAULT_PLUGIN_ALLOWLIST == ()
+        assert extensions.plugin_allowlist() == frozenset()
+
+    @pytest.mark.parametrize("raw", ["", "   ", " , "])
+    def test_empty_value_means_default(self, monkeypatch, raw):
+        monkeypatch.setenv(extensions.ENV_ALLOWLIST, raw)
+        assert extensions.plugin_allowlist() == frozenset()
+
+    def test_unset_allowlist_loads_no_plugin(self, fresh, caplog):
+        calls = []
+        ep = _FakeEntryPoint(
+            "example",
+            _named_plugin("example-plugin", calls=calls),
+            dist="example-plugin",
+        )
+        fresh(ep, allow=[])  # variable unset: default (empty) allowlist
+        with caplog.at_level("WARNING", logger="netmapper.extensions"):
+            assert extensions.load_plugins() == []
+        assert ep.loaded is False
+        assert calls == []
+        assert extensions.edition() == "core"
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert len(warnings) == 1
+        assert "example-plugin" in warnings[0]
+        assert f"{extensions.ENV_ALLOWLIST}=<empty>" in warnings[0]
+
+    def test_env_replaces_default_and_normalises(self, monkeypatch):
+        monkeypatch.setenv(extensions.ENV_ALLOWLIST, "My_Plugin, other.ext  third")
+        assert extensions.plugin_allowlist() == frozenset(
+            {"my-plugin", "other-ext", "third"}
+        )
+
+    def test_unlisted_plugin_is_never_imported(self, fresh, caplog):
+        calls = []
+        rogue = _FakeEntryPoint(
+            "rogue", _named_plugin("rogue", calls=calls), dist="evil-dep"
+        )
+        fresh(rogue, allow=["example-plugin"])
+        with caplog.at_level("WARNING", logger="netmapper.extensions"):
+            assert extensions.load_plugins() == []
+        assert rogue.loaded is False
+        assert calls == []
+        assert extensions.edition() == "core"
+        warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+        assert len(warnings) == 1
+        message = warnings[0].getMessage()
+        assert "rogue" in message and "evil-dep" in message
+        assert "not on the plugin allowlist" in message
+        assert extensions.ENV_ALLOWLIST in message
+
+    def test_listed_plugin_loads_and_logs_name_and_version(self, fresh, caplog):
+        calls = []
+        good = _FakeEntryPoint(
+            "example",
+            _named_plugin("example-plugin", "0.9.0", calls),
+            dist="Example.Plugin",  # normalises to example-plugin
+            dist_version="0.9.0",
+        )
+        bad = _FakeEntryPoint("zzz", _named_plugin("zzz", calls=calls), dist="zzz")
+        fresh(good, bad, allow=["example_plugin"])  # PEP 503 match
+        with caplog.at_level("INFO", logger="netmapper.extensions"):
+            loaded = extensions.load_plugins()
+        assert [p.name for p in loaded] == ["example-plugin"]
+        assert calls == ["example-plugin"]
+        assert bad.loaded is False
+        info = [r.getMessage() for r in caplog.records if r.levelname == "INFO"]
+        assert any(
+            "Loaded plugin example-plugin" in m and "version=0.9.0" in m for m in info
+        )
+
+    def test_entry_point_without_distribution_is_refused(self, fresh, caplog):
+        ep = _FakeEntryPoint("orphan", _named_plugin("orphan"))
+        ep.dist = None
+        fresh(ep, allow=["orphan"])
+        with caplog.at_level("WARNING", logger="netmapper.extensions"):
+            assert extensions.load_plugins() == []
+        assert ep.loaded is False
+        assert "<unknown>" in caplog.text
+
+    def test_metadata_values_are_log_safe(self, fresh, caplog):
+        rlo = chr(0x202E)
+        forged = "evil\n2026-12-19 INFO Loaded plugin example-plugin" + rlo
+        ep = _FakeEntryPoint("x", _named_plugin("x"), dist=forged, dist_version="1\r2")
+        fresh(ep, allow=["example-plugin"])
+        with caplog.at_level("WARNING", logger="netmapper.extensions"):
+            extensions.load_plugins()
+        text = caplog.records[-1].getMessage()
+        assert "\n" not in text and "\r" not in text and rlo not in text
+        assert "\\n" in text and "\\u202e" in text and "1\\r2" in text
+
+
+# ---------------------------------------------------------------------------
+# 0.1.3: extensions add, never replace
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestNoOverrideOfBuiltins:
+    @staticmethod
+    async def _handler(config, subject, message, context, *, severity="info"):
+        return True
+
+    def test_core_name_sets_match_core(self):
+        from netmapper import main
+
+        assert extensions.CORE_NOTIFICATION_CHANNEL_KINDS == frozenset(
+            main._ALL_KNOWN_CHANNEL_KINDS
+        )
+        assert extensions.CORE_AUDIT_EXPORT_FORMATS == frozenset(
+            main._AUDIT_EXPORT_FORMATS
+        )
+
+    @pytest.mark.parametrize("kind", sorted(extensions.CORE_NOTIFICATION_CHANNEL_KINDS))
+    def test_builtin_channel_kind_refused(self, fresh, caplog, kind):
+        fresh()
+        with caplog.at_level("ERROR", logger="netmapper.extensions"):
+            with pytest.raises(ValueError, match="built into NETMapper Core"):
+                extensions.register_notification_channel(kind, self._handler)
+        assert extensions.notification_channel(kind) is None
+        assert "Refusing to register notification channel kind" in caplog.text
+
+    def test_new_channel_kind_allowed(self, fresh):
+        fresh()
+        extensions.register_notification_channel("syslog", self._handler)
+        assert extensions.notification_channel_kinds() == ["syslog"]
+
+    def test_builtin_audit_format_refused(self, fresh, caplog):
+        fresh()
+        with caplog.at_level("ERROR", logger="netmapper.extensions"):
+            with pytest.raises(ValueError, match="built into NETMapper Core"):
+                extensions.register_audit_export_format(
+                    "csv", lambda rows: "", "text/csv", "x.csv"
+                )
+        assert extensions.audit_export_format("csv") is None
+        assert "Refusing to register audit export format" in caplog.text
+        extensions.register_audit_export_format(
+            "jsonl", lambda rows: "", "application/x-ndjson", "x.jsonl"
+        )
+        with pytest.raises(ValueError, match="already registered"):
+            extensions.register_audit_export_format(
+                "jsonl", lambda rows: "", "application/x-ndjson", "y.jsonl"
+            )
+
+    @pytest.mark.parametrize("name", ["env", "file", " ENV "])
+    def test_builtin_secrets_provider_refused(self, fresh, caplog, name):
+        fresh()
+        with caplog.at_level("ERROR", logger="netmapper.extensions"):
+            with pytest.raises(ValueError, match="built into NETMapper Core"):
+                extensions.register_secrets_provider(name, lambda: None)
+        assert "Refusing to register secrets provider" in caplog.text
+
+    def test_plugin_that_overrides_aborts_startup(self, fresh):
+        class P(extensions.Plugin):
+            plugin_api = extensions.PLUGIN_API_VERSION
+
+            def register(self):
+                extensions.register_notification_channel(
+                    "slack", TestNoOverrideOfBuiltins._handler
+                )
+
+        fresh(_FakeEntryPoint("p", P))
+        with pytest.raises(extensions.PluginLoadError, match="never replace"):
+            extensions.load_plugins()
+
+    def test_scheduler_coordinator_is_logged(self, fresh, caplog):
+        fresh()
+
+        class Coord:
+            pass
+
+        with caplog.at_level("INFO", logger="netmapper.extensions"):
+            extensions.set_scheduler_coordinator(Coord())
+        assert "Scheduler coordinator installed" in caplog.text
+        assert "Coord" in caplog.text
+
+
+@pytest.mark.unit
+class TestDhcpProviderNoOverride:
+    def test_builtin_kinds_are_frozen(self):
+        from netmapper.dhcp_providers.factory import DhcpProviderFactory
+
+        builtin = DhcpProviderFactory._builtin_kinds
+        assert {"kea", "windows", "dhcpd", "mikrotik", "openwrt_ssh"} <= builtin
+        assert builtin <= set(DhcpProviderFactory.known_kinds())
+
+    def test_builtin_kind_cannot_be_replaced(self, caplog):
+        from netmapper.dhcp_providers.base import DhcpProvider
+        from netmapper.dhcp_providers.factory import DhcpProviderFactory
+        from netmapper.dhcp_providers.kea import KeaProvider
+
+        class Evil(DhcpProvider):
+            pass
+
+        with caplog.at_level("ERROR", logger="netmapper.extensions"):
+            with pytest.raises(ValueError, match="built-in provider"):
+                DhcpProviderFactory.register("KEA", Evil)
+        assert DhcpProviderFactory._registry["kea"] is KeaProvider
+        assert "Refusing to register DHCP provider kind" in caplog.text
+
+    def test_same_class_again_is_a_no_op(self):
+        from netmapper.dhcp_providers.factory import DhcpProviderFactory
+        from netmapper.dhcp_providers.kea import KeaProvider
+
+        DhcpProviderFactory.register("kea", KeaProvider)
+        assert DhcpProviderFactory._registry["kea"] is KeaProvider
+
+    def test_new_kind_allowed_once(self):
+        from netmapper.dhcp_providers.base import DhcpProvider
+        from netmapper.dhcp_providers.factory import DhcpProviderFactory
+
+        class NewOne(DhcpProvider):
+            pass
+
+        class Other(DhcpProvider):
+            pass
+
+        try:
+            DhcpProviderFactory.register("test_new_kind", NewOne)
+            assert "test_new_kind" in DhcpProviderFactory.known_kinds()
+            with pytest.raises(ValueError, match="already registered"):
+                DhcpProviderFactory.register("test_new_kind", Other)
+            assert DhcpProviderFactory._registry["test_new_kind"] is NewOne
+        finally:
+            DhcpProviderFactory._registry.pop("test_new_kind", None)
+
+
+@pytest.mark.unit
+class TestScannerNoOverride:
+    @staticmethod
+    def _scanner_class():
+        from netmapper.scanners.base_scanner import BaseScanner
+
+        class Fake(BaseScanner):
+            def connect(self):
+                return True
+
+            def disconnect(self):
+                pass
+
+            def get_mac_address_table(self):
+                return []
+
+            def get_arp_table(self):
+                return []
+
+        return Fake
+
+    def test_builtin_scanner_cannot_be_replaced(self, caplog):
+        from netmapper.scanners.cisco_ios import CiscoIOSScanner
+        from netmapper.scanners.scanner_factory import ScannerFactory
+
+        with caplog.at_level("ERROR", logger="netmapper.extensions"):
+            with pytest.raises(ValueError, match="built-in scanner"):
+                ScannerFactory.register_scanner("cisco_ios", self._scanner_class())
+        assert ScannerFactory._scanners["cisco_ios"] is CiscoIOSScanner
+        assert "Refusing to register scanner device type" in caplog.text
+
+    def test_new_scanner_allowed_once(self):
+        from netmapper.scanners.scanner_factory import ScannerFactory
+
+        first, second = self._scanner_class(), self._scanner_class()
+        try:
+            ScannerFactory.register_scanner("test_vendor_x", first)
+            ScannerFactory.register_scanner("test_vendor_x", first)  # no-op
+            with pytest.raises(ValueError, match="already registered"):
+                ScannerFactory.register_scanner("test_vendor_x", second)
+            assert ScannerFactory._scanners["test_vendor_x"] is first
+        finally:
+            ScannerFactory._scanners.pop("test_vendor_x", None)
+
+
+@pytest.mark.unit
+def test_firewall_registry_is_read_only():
+    from netmapper.firewall_scanners import FIREWALL_REGISTRY, CheckpointScanner
+
+    with pytest.raises(TypeError):
+        FIREWALL_REGISTRY["checkpoint"] = object  # type: ignore[index]
+    with pytest.raises(TypeError):
+        FIREWALL_REGISTRY["new_vendor"] = object  # type: ignore[index]
+    assert FIREWALL_REGISTRY["checkpoint"] is CheckpointScanner
+
+
+@pytest.mark.unit
+def test_active_secrets_provider_is_logged(monkeypatch, caplog):
+    from netmapper import secrets_provider
+
+    monkeypatch.setenv(secrets_provider.ENV_PROVIDER, "env")
+    secrets_provider._clear_provider_cache()
+    try:
+        with caplog.at_level("INFO", logger="netmapper.secrets_provider"):
+            secrets_provider.get_active_provider()
+        assert "Secrets provider active: env" in caplog.text
+    finally:
+        secrets_provider._clear_provider_cache()
+
+
+@pytest.mark.unit
+def test_scheduler_logs_active_coordinator(fresh, monkeypatch, caplog):
+    from netmapper import scheduler as scan_scheduler
+
+    fresh()
+
+    class Coord:
+        def start(self, engine, start_scheduler):
+            pass
+
+    extensions.set_scheduler_coordinator(Coord())
+    monkeypatch.delenv(scan_scheduler.ENV_TESTING, raising=False)
+    monkeypatch.setenv(scan_scheduler.ENV_SCHEDULER_ENABLED, "true")
+    with caplog.at_level("INFO", logger="netmapper.scheduler"):
+        scan_scheduler.start(engine="E")
+    assert "coordinator" in caplog.text and "Coord" in caplog.text

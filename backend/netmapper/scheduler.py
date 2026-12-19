@@ -320,8 +320,14 @@ def start(engine=None) -> None:
 
     coordinator = _extensions.scheduler_coordinator()
     if coordinator is not None:
+        logger.info(
+            "scheduler.start: coordinator %s.%s decides which replica runs jobs",
+            type(coordinator).__module__,
+            type(coordinator).__qualname__,
+        )
         coordinator.start(_resolve_engine(engine), _start_scheduler_as_leader)
         return
+    logger.info("scheduler.start: no coordinator installed (single-node mode)")
 
     if is_active_active_enabled():
         logger.warning(

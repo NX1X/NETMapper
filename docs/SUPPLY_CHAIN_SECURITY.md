@@ -90,14 +90,64 @@ workflow map.
 ## Pinning that Renovate maintains
 
 - `docker:pinDigests`: every image is pinned as `name:tag@sha256:<digest>`,
-  for example the `python:3.13` slim, `node:24` alpine and `nginx:1.30`
+  for example the `python:3.13` alpine, `node:26` alpine and `nginx:1.30`
   alpine base images in the Dockerfiles.
 - `helpers:pinGitHubActionDigests`: every `uses:` is pinned to a commit SHA,
   with the version in a trailing comment.
 
 Renovate groups minor, patch and digest updates per area. Python and Node
 minor and major updates, and PostgreSQL minor and major updates, wait for
-approval on the dependency dashboard.
+approval on the dependency dashboard. The PostgreSQL rule also covers the
+base image of `deploy/postgres/Dockerfile`.
+
+## Database image (nx1x/netmapper-postgres)
+
+From 0.1.3 the release workflow builds a third image next to backend and
+frontend: `nx1x/netmapper-postgres`, from `deploy/postgres/Dockerfile`. It
+gets the same treatment as the other two: Docker Hub and GHCR, cosign
+keyless signatures on both copies, an SPDX SBOM, build provenance
+(`mode=max`), and its digest in `release.env` (`NETMAPPER_POSTGRES_DIGEST`).
+
+The image is the official `postgres:16.16` image, pinned by digest, with:
+
+- `apt-get upgrade` at build time, so Debian fixes published after the base
+  image land in the next build.
+- No gosu: the image runs as the `postgres` user (uid 999), so the
+  entrypoint never switches users.
+- The packages the server never runs removed: perl, gnupg, apt,
+  util-linux and its libraries, login and passwd, the PAM modules, ncurses
+  tools, systemd, sqlite, the locale sources, the Debian cluster tools and,
+  last, dpkg itself.
+- The result copied into one layer, so the removed files are not in a lower
+  layer either.
+- `pg_hba.conf` without `trust`, the NETMapper role scripts and connection
+  logging built in, so the container runs with a read-only root file system.
+
+HIGH and CRITICAL findings in packages that postgres or psql links and that
+have no fix yet are accepted in `deploy/postgres/.trivyignore`, each with a
+reason and an expiry date.
+
+From 0.1.3 the `db` service of `docker-compose.yml` runs this image, pinned
+by version and digest like the backend and frontend
+(`nx1x/netmapper-postgres:${NETMAPPER_VERSION}@${NETMAPPER_POSTGRES_DIGEST}`),
+with a read-only root file system. The dev stack (`docker-compose.dev.yml`)
+keeps the official `postgres:16.16` image, pinned to the same digest as the
+base of `deploy/postgres/Dockerfile`.
+
+The image is scanned like the other two:
+
+- `dependencies.yml` builds it from `deploy/postgres/Dockerfile` (context
+  `deploy/`) on every pull request and weekly, and fails on HIGH or
+  CRITICAL findings, with `deploy/postgres/.trivyignore`.
+- `image-scan.yml` scans the released image every 6 hours, when
+  `release.env` of the latest release has `NETMAPPER_POSTGRES_DIGEST`. Its
+  results go to code scanning as `image-scan/nx1x_netmapper-postgres/`.
+- The CI compose smoke run (`ci.yml`) builds it from the checkout and starts
+  the release stack on it.
+
+`deploy/postgres/.trivyignore` applies to this image only. Its entries go by
+CVE ID, so a shared file would also hide them in the backend and frontend
+images.
 
 ## Dry-running the workflows locally
 

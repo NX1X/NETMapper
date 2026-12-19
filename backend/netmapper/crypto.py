@@ -131,14 +131,17 @@ def _get_fernet() -> Fernet:
             "the insecure development key is not used in production."
         )
 
+    # The setting names are written out, not passed as ENV_KEY and
+    # ENV_PASSPHRASE: CodeQL reads a variable called *PASSPHRASE as a secret
+    # value (py/clear-text-logging-sensitive-data). Only the names are
+    # logged. test_crypto_dev_key_warning_names_settings keeps the text in
+    # step with the constants.
     logger.warning(
-        "SECURITY: neither %s nor %s is set. Falling back to a DETERMINISTIC "
-        "INSECURE development key derived from source. Stored secrets are NOT "
-        "protected. Set %s (preferred) or %s before any production use.",
-        ENV_KEY,
-        ENV_PASSPHRASE,
-        ENV_KEY,
-        ENV_PASSPHRASE,
+        "SECURITY: neither NETMAPPER_ENCRYPTION_KEY nor "
+        "NETMAPPER_ENCRYPTION_PASSPHRASE is set. Falling back to a "
+        "DETERMINISTIC INSECURE development key derived from source. Stored "
+        "secrets are NOT protected. Set NETMAPPER_ENCRYPTION_KEY (preferred) "
+        "or NETMAPPER_ENCRYPTION_PASSPHRASE before any production use."
     )
     return Fernet(_derive_key(_INSECURE_DEV_SEED))
 

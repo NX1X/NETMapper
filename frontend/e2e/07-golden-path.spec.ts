@@ -68,7 +68,7 @@ test.describe('Golden path - day 1 flow', () => {
     });
 
     // --- Step 4: Add a new switch -------------------------------------
-    await page.getByRole('button', { name: /add a new switch/i }).click();
+    await page.getByRole('button', { name: /^add switch$/i }).click();
     const addDialog = page.getByRole('dialog');
     await expect(addDialog).toBeVisible();
 

@@ -102,18 +102,25 @@ If your install has no `scripts/` folder, download them by hand:
 
 ### Run the upgrade
 
-1. Copy the three values from the GitHub release notes: the version, the
-   backend digest and the frontend digest.
+1. Copy the four values from the GitHub release notes: the version, the
+   backend digest, the frontend digest and the postgres digest
+   (`NETMAPPER_POSTGRES_DIGEST`, the `nx1x/netmapper-postgres` image).
 2. In the directory with `docker-compose.yml` and `.env`, run:
 
    ```bash
-   scripts/upgrade.sh <version> <backend-digest> <frontend-digest>
+   scripts/upgrade.sh <version> <backend-digest> <frontend-digest> <postgres-digest>
    ```
 
-You can also put the three values into `.env` first and run
+Releases before 0.1.3 have no postgres digest. For an upgrade to such a
+release, give only the first three values.
+
+You can also put the values into `.env` first and run
 `scripts/upgrade.sh` without arguments. The stack must then still run the
 old release, because the script reads the previous values from the running
 containers.
+
+When `docker-compose.yml` runs `nx1x/netmapper-postgres` (0.1.3 and later),
+`upgrade.sh` stops before the backup if the postgres digest is missing.
 
 With the HTTPS overlay, set
 `COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml` in `.env` (or in
@@ -124,11 +131,15 @@ The script:
 1. Takes a backup with `scripts/backup.sh` and prints its path, for example
    `backups/netmapper-<time>.dump.gz`. Next to it, it saves
    `netmapper-<time>.env` (mode 600). That file holds only the PREVIOUS
-   `NETMAPPER_VERSION`, `NETMAPPER_BACKEND_DIGEST` and
-   `NETMAPPER_FRONTEND_DIGEST`. It holds no secrets.
+   `NETMAPPER_VERSION`, `NETMAPPER_BACKEND_DIGEST`,
+   `NETMAPPER_FRONTEND_DIGEST` and `NETMAPPER_POSTGRES_DIGEST` (which can be
+   empty). It holds no secrets.
 2. Writes the new version and digests into `.env`.
-3. Pulls the new images (`docker compose pull backend frontend`).
-4. Runs `alembic upgrade heads` in a one-off container of the new backend
+3. Pulls the new images (`docker compose pull db backend frontend`).
+4. Runs `docker compose up -d --wait db`. This recreates the `db` container
+   only if its settings or its image changed, for example after you put a
+   newer `docker-compose.yml` in place, and waits until it is healthy. Then
+   it runs `alembic upgrade heads` in a one-off container of the new backend
    image. Alembic connects as the owner role (`DATABASE_MIGRATION_URL`).
 5. Recreates the backend and frontend containers. With the HTTPS overlay it
    also restarts nginx.
@@ -137,6 +148,58 @@ The script:
 
 If any step fails, it prints the step number and the rollback command.
 
+### 0.1.3: the db image changes
+
+**Changed in 0.1.3:** the `db` container runs a different image. The data
+volume (`pg_data`) stays as it is.
+
+- Before 0.1.3, the `db` service ran the official `postgres:16.16` image.
+- From 0.1.3, it runs `nx1x/netmapper-postgres`, the hardened NETMapper
+  database image, pinned by `NETMAPPER_VERSION` and
+  `NETMAPPER_POSTGRES_DIGEST`. It is PostgreSQL 16 with the same data
+  directory, so the existing database starts unchanged. No dump and
+  restore is needed.
+- The container runs as the `postgres` user (uid 999) with no Linux
+  capabilities and a read-only root file system. `pg_hba.conf`,
+  `pg_ident.conf`, the role scripts and connection logging are built into
+  the image: passwords (`scram-sha-256`) over TCP, `peer` on the socket
+  inside the container, no `trust`. See "How the database container is
+  locked down" in [docs/install/docker-compose.md](../install/docker-compose.md).
+- `docker-compose.yml` of 0.1.3 refuses to start without
+  `NETMAPPER_POSTGRES_DIGEST` in `.env`.
+
+`upgrade.sh` does not download a new `docker-compose.yml`. To upgrade from
+0.1.2 or earlier:
+
+1. Get the scripts of 0.1.3 (see [Get the scripts](#get-the-scripts), with
+   `TAG=v0.1.3`). An `upgrade.sh` from 0.1.2 or earlier accepts only three
+   values and does not write `NETMAPPER_POSTGRES_DIGEST` into `.env`.
+2. Run `scripts/upgrade.sh` for 0.1.3 with all four values, as above. The
+   `db` container keeps the official image for now.
+3. Put the `docker-compose.yml` of 0.1.3 in place: re-run `install.sh` in
+   the same directory (it keeps `.env` and the data), or download the file
+   from the release and check it against `SHA256SUMS`.
+4. Run `docker compose up -d`. Docker Compose recreates the `db` container
+   with the new image, on the same volume.
+
+If the `docker-compose.yml` of 0.1.3 is already in place before step 2,
+step 2 still works: `upgrade.sh` gives the new postgres digest to its own
+`docker compose` calls until it has written it into `.env`. Its step 4 then
+switches the `db` container to the new image.
+
+The data volume needs no change: the official image already wrote it as
+uid 999. Tested on a volume made by the `postgres:16.16` image of 0.1.2,
+with a locally built `nx1x/netmapper-postgres` (both orders above): the
+rows were all there, the app logged in as its role, and the backend
+started and wrote new rows.
+
+To roll back to 0.1.2 after the switch, put the `docker-compose.yml` of
+0.1.2 back first (from its release, checked against its `SHA256SUMS`).
+Then run `scripts/rollback.sh` as below. `rollback.sh` refuses to start
+while the `docker-compose.yml` of 0.1.3 is in place, because the saved
+0.1.2 pins have no postgres digest. The `db` container then goes back to
+the official image, on the same volume.
+
 ---
 
 ## Manual procedure (Docker Compose)
@@ -144,7 +207,8 @@ If any step fails, it prints the step number and the rollback command.
 ```bash
 # 1. Pre-flight backup (see above)
 
-# 2. Edit .env: new NETMAPPER_VERSION and the two digests
+# 2. Edit .env: new NETMAPPER_VERSION and the three digests
+#    (NETMAPPER_POSTGRES_DIGEST from 0.1.3 on)
 
 # 3. Pull the new images and recreate the containers
 docker compose pull

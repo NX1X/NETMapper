@@ -1,9 +1,11 @@
 name: Image scan
 
-# Every 6 hours, scan the images people actually run: the backend and
-# frontend of the latest release (digests from its release.env asset), and
-# every third-party image pinned in the compose files on main (PostgreSQL,
-# nginx and certbot for HTTPS, Redis for the dev stack).
+# Every 6 hours, scan the images people actually run: the backend, frontend
+# and database images of the latest release (digests from its release.env
+# asset), and every third-party image pinned by digest in the compose files
+# on main (nginx and certbot for HTTPS; PostgreSQL and Redis for the dev
+# stack). The release compose file pins our own images with variables, so
+# they are not in the third-party list.
 #
 # New CVEs are published every day, so an image that was clean at release
 # time can turn red without any change here. This workflow finds that within
@@ -11,11 +13,15 @@ name: Image scan
 #
 # Our own images (nx1x/netmapper-*):
 #   - Their results go to Security > Code scanning, one category per image
-#     repository (image-scan/nx1x_netmapper-backend/ and -frontend/). The
-#     category has no version in it, so an alert closes by itself once a
-#     release with a fixed image ships.
+#     repository (image-scan/nx1x_netmapper-backend/, -frontend/ and
+#     -postgres/). The category has no version in it, so an alert closes by
+#     itself once a release with a fixed image ships.
+#   - nx1x/netmapper-postgres is in release.env from 0.1.3 on
+#     (NETMAPPER_POSTGRES_DIGEST). For an older latest release it is skipped.
 #   - A HIGH or CRITICAL finding fails the run (GitHub emails the repository
-#     owner). .trivyignore applies to these images only.
+#     owner). The ignore files apply to these images only:
+#     deploy/postgres/.trivyignore to nx1x/netmapper-postgres, .trivyignore
+#     to the backend and frontend.
 # Third-party images (postgres, nginx, certbot, redis):
 #   - Scanned with no ignore file. The HIGH and CRITICAL table goes to the log
 #     and to the job summary. Nothing goes to code scanning: we cannot fix
@@ -60,20 +66,20 @@ jobs:
       own_failed: ${{ steps.own.outputs.own_failed }}
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout repository
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Install Trivy
-        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.70.0
+          version: v0.76.2
           cache: true
 
       - name: List the images
@@ -87,15 +93,20 @@ jobs:
           ver=$(sed -n 's/^NETMAPPER_VERSION=//p' "$RUNNER_TEMP/release.env")
           be=$(sed -n 's/^NETMAPPER_BACKEND_DIGEST=//p' "$RUNNER_TEMP/release.env")
           fe=$(sed -n 's/^NETMAPPER_FRONTEND_DIGEST=//p' "$RUNNER_TEMP/release.env")
+          # The database image is optional: releases before 0.1.3 have none.
+          pg=$(sed -n 's/^NETMAPPER_POSTGRES_DIGEST=//p' "$RUNNER_TEMP/release.env")
           for v in "$ver" "$be" "$fe"; do
             [ -n "$v" ] || { echo "::error::release.env of $tag is incomplete"; exit 1; }
           done
           {
             echo "nx1x/netmapper-backend:$ver@$be"
             echo "nx1x/netmapper-frontend:$ver@$fe"
+            if [ -n "$pg" ]; then
+              echo "nx1x/netmapper-postgres:$ver@$pg"
+            fi
           } > "$own"
           # Third-party images: every `image:` pinned by digest in the
-          # compose files. The two app images use variables and are skipped.
+          # compose files. Our own images use variables and are skipped.
           grep -hoE 'image: [^ $]+@sha256:[0-9a-f]{64}' docker-compose*.yml \
             | sed 's/^image: //' | sort -u > "$third"
           echo "Release $tag. Our images:"
@@ -114,11 +125,17 @@ jobs:
             name=${image%@*}
             repo=${name%:*}
             safe=$(printf '%s' "$repo" | tr '/:' '__')
+            # The database image has its own ignore file. The entries go by
+            # CVE ID, so one shared file would hide a CVE in every image.
+            case "$repo" in
+              */netmapper-postgres) ignorefile=deploy/postgres/.trivyignore ;;
+              *) ignorefile=.trivyignore ;;
+            esac
             echo "::group::$name"
             # One code-scanning category per image repository
             # (automationDetails.id), so the uploads do not replace each
             # other and the next release updates the same alerts.
-            if trivy image --quiet --ignorefile .trivyignore --format sarif \
+            if trivy image --quiet --ignorefile "$ignorefile" --format sarif \
                 --output "$RUNNER_TEMP/$safe.sarif" "$image"; then
               jq --arg id "image-scan/$safe/" \
                 '.runs[].automationDetails = {id: $id}' \
@@ -128,7 +145,7 @@ jobs:
               own_failed=1
             fi
             table="$RUNNER_TEMP/$safe.txt"
-            if trivy image --quiet --ignorefile .trivyignore \
+            if trivy image --quiet --ignorefile "$ignorefile" \
                 --severity HIGH,CRITICAL --exit-code 1 \
                 --format table --output "$table" "$image"; then
               result="no HIGH or CRITICAL findings"
@@ -182,7 +199,7 @@ jobs:
 
       - name: Upload our results to code scanning
         if: ${{ !cancelled() }}
-        uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4.36.2
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ runner.temp }}/sarif
 

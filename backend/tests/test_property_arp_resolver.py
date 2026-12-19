@@ -45,6 +45,19 @@ def _fresh_session() -> Session:
     return sessionmaker(bind=engine, autoflush=False, autocommit=False)()
 
 
+def _close_session(db: Session) -> None:
+    """Close the session and dispose of its engine.
+
+    Session.close() alone hands the connection back to the engine's pool,
+    which keeps the in-memory database open until garbage collection. With
+    about 550 examples per run under coverage, those databases (about 1.5 MB
+    each) stayed alive, and this file added about 800 MB to a full run.
+    """
+    engine = db.get_bind()
+    db.close()
+    engine.dispose()
+
+
 # ---------------------------------------------------------------------------
 # Strategies
 # ---------------------------------------------------------------------------
@@ -137,7 +150,7 @@ class TestArpResolverProperties:
             else:
                 assert winner is None
         finally:
-            db.close()
+            _close_session(db)
 
     @given(entry=_entry_strategy())
     @settings(
@@ -152,7 +165,7 @@ class TestArpResolverProperties:
             winner = resolve_arp_for_vlan(db, 10, [entry])
             assert winner is entry
         finally:
-            db.close()
+            _close_session(db)
 
     @given(candidates=st.lists(_entry_strategy(), min_size=2, max_size=8))
     @settings(
@@ -169,7 +182,7 @@ class TestArpResolverProperties:
             assert winner is not None
             assert winner.observed_at == expected_max
         finally:
-            db.close()
+            _close_session(db)
 
     @given(
         candidates=st.lists(_entry_strategy(), min_size=2, max_size=8),
@@ -219,7 +232,7 @@ class TestArpResolverProperties:
                     f"beaten by candidate rank {c_rank} for {c.source_kind!r}"
                 )
         finally:
-            db.close()
+            _close_session(db)
 
     def test_empty_candidates_returns_none(self):
         """P5. Empty candidate list -> None."""
@@ -227,4 +240,4 @@ class TestArpResolverProperties:
         try:
             assert resolve_arp_for_vlan(db, 10, []) is None
         finally:
-            db.close()
+            _close_session(db)
