@@ -125,11 +125,12 @@ dependency PR against that list.
 
 ### Category B: license-incompatible
 
-NETMapper Core is licensed AGPL-3.0-only, and NX1X LAB also distributes
-the same code under commercial terms (that is what the
-[Contributor License Agreement](../../CLA.md) allows). A dependency under a
-strong copyleft license would be fine for the AGPL distribution but would
-block the commercial one, so dependency-license discipline stays strict.
+NETMapper Core is licensed AGPL-3.0-only. The
+[Contributor License Agreement](../../CLA.md) also lets NX1X LAB distribute
+the same code under other license terms. A dependency under a strong
+copyleft license would be fine for the AGPL distribution but would block a
+distribution under other terms, so dependency-license discipline stays
+strict.
 Dependencies must be under one of:
 
 - Apache-2.0, MIT, BSD (2 / 3-Clause), ISC, PSFL, MPL-2.0,
@@ -138,7 +139,7 @@ Dependencies must be under one of:
 Dependencies under any of these are **rejected**:
 
 - **GPL-3.0**, **AGPL-3.0**, **SSPL** - strong copyleft that cannot be
-  combined into the commercially licensed distribution. (LGPL components
+  combined into a distribution under other license terms. (LGPL components
   used as unmodified libraries, such as Paramiko and psycopg, are fine.)
 - **BUSL-1.1**, **Elastic License v2** - source-available but
   non-OSI; each new one requires legal sign-off (currently: no

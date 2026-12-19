@@ -54,9 +54,15 @@ or CRITICAL vulnerabilities at release time, except one accepted finding in
 
 - **CI:** two new checks on GitHub. "Core boundary" runs
   `scripts/check-core-boundary.sh` on every pull request and push to `main`.
-  It fails if Pro code, key material, stray secrets or licensing code is in
-  the tree. "Frontend tests" runs ESLint, the type check, vitest and the
-  production build.
+  It fails if code from outside Core, key material, stray secrets or
+  licensing code is in the tree. "Frontend tests" runs ESLint, the type
+  check, vitest and the production build.
+
+### Changed
+
+- **Docs:** shorter edition wording in the README, NOTICE, ROADMAP,
+  CONTRIBUTING and the versioning and dependency policy docs. The login
+  footer now says AGPL-3.0.
 
 ### Fixed
 

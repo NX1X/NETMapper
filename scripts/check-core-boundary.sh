@@ -54,7 +54,7 @@ check() { # check <description> <grep -E pattern> [extra grep args...]
 check "imports of the Pro package"   '^[[:space:]]*(from|import) netmapper[_]pro' --include='*.py'
 check "imports of the Pro UI module"  "from ['\"](\.\./)+pro/" --include='*.ts' --include='*.tsx'
 # The route-auth test names the Pro package to prove that Core never loads it.
-check "paid-edition package name"     'netmapper[_]pro' --exclude='test_route_auth_coverage.py'
+check "Pro package name"              'netmapper[_]pro' --exclude='test_route_auth_coverage.py'
 check "personal filesystem paths"     '/home/[a-z0-9_-]+/|/mnt/[a-z]/tech-projects'
 check "Keygen licensing code"         'api\.keygen\.sh|KEYGEN[_]ACCOUNT_ID|NETMAPPER[_]LICENSE_' --exclude-dir=alembic
 # A real PEM block has the header alone on its line (or closing a string

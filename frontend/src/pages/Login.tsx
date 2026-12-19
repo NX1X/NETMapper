@@ -591,7 +591,7 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
             </Stack>
           </Box>
           <Typography variant="caption" sx={{ opacity: 0.7, mt: 3 }}>
-            v{APP_VERSION} - self-hosted - commercial -{' '}
+            v{APP_VERSION} - self-hosted - AGPL-3.0 -{' '}
             <a
               href={WEBSITE_URL}
               target="_blank"

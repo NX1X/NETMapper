@@ -8,7 +8,7 @@
 |---|---|
 | **Current version** | `v0.1.0` - pre-1.0 |
 | **Repository** | [github.com/NX1X/NETMapper](https://github.com/NX1X/NETMapper) |
-| **License** | [AGPL-3.0-only](LICENSE) (Core). Pro add-on: commercial. |
+| **License** | [AGPL-3.0-only](LICENSE) (Core) |
 | **Website** | [netmapper.nx1xlab.dev](https://netmapper.nx1xlab.dev) |
 | **Contact** | [GitHub issues](https://github.com/NX1X/NETMapper/issues) or [nx1xlab.dev/contact](https://nx1xlab.dev/contact) |
 

@@ -19,6 +19,8 @@ monitoring suites - no cloud, no per-seat licensing, no telco-scale complexity.
 NETMapper Core is free software under the [AGPL-3.0](LICENSE). Use it only on
 networks you own or are explicitly authorized to assess.
 
+NETMapper Core is complete on its own. Optional extensions may come later.
+
 [![CI](https://github.com/NX1X/NETMapper/actions/workflows/ci.yml/badge.svg)](https://github.com/NX1X/NETMapper/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/NX1X/NETMapper/actions/workflows/codeql.yml/badge.svg)](https://github.com/NX1X/NETMapper/actions/workflows/codeql.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
@@ -124,14 +126,6 @@ All scanners live under `backend/netmapper/scanners/` and register automatically
 
 FRR/Linux acts as an LLDP peer in the containerlab topology but does not have
 a dedicated scanner module yet.
-
----
-
-## Editions
-
-NETMapper Pro is a separate commercial edition from NX1X LAB. See
-<https://netmapper.nx1xlab.dev> for what it adds. Core is complete on its
-own and stays AGPL.
 
 ---
 

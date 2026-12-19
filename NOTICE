@@ -13,9 +13,6 @@ FOR A PARTICULAR PURPOSE.
 NETMapper scans networks. Use it only on networks you own or are explicitly
 authorized to assess.
 
-NETMapper Pro is a separate commercial edition from NX1X LAB and is not part
-of this repository.
-
 This software bundles or depends on third-party open-source components, each
 distributed under its own license. Nothing in the NETMapper LICENSE restricts
 your rights under those upstream licenses. Notable runtime dependencies:
