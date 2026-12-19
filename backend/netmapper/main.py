@@ -3456,7 +3456,9 @@ async def get_switch_ports(
         port_entries = scanner.get_port_entries()
     except Exception as exc:
         logger.warning(
-            "SNMP port poll failed for switch %s: %s", log_safe(switch_id), log_safe(exc)
+            "SNMP port poll failed for switch %s: %s",
+            log_safe(switch_id),
+            log_safe(exc),
         )
         raise HTTPException(status_code=503, detail="SNMP device unreachable")
 
