@@ -68,6 +68,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from netmapper.redaction import log_safe
+
 logger = logging.getLogger(__name__)
 
 # How long a cached database value is trusted before it is re-read. Short
@@ -531,9 +533,9 @@ def _coerce(setting: Setting, raw: Any, *, source: str) -> Any:
         if source == "api":
             raise SettingError(f"{setting.key}: must be at least {setting.minimum}")
         logger.warning(
-            "settings: %s=%r is below the minimum %s; using %s",
+            "settings: %s=%s is below the minimum %s; using %s",
             setting.key,
-            value,
+            log_safe(repr(value)),
             setting.minimum,
             setting.minimum,
         )
@@ -542,9 +544,9 @@ def _coerce(setting: Setting, raw: Any, *, source: str) -> Any:
         if source == "api":
             raise SettingError(f"{setting.key}: must be at most {setting.maximum}")
         logger.warning(
-            "settings: %s=%r is above the maximum %s; using %s",
+            "settings: %s=%s is above the maximum %s; using %s",
             setting.key,
-            value,
+            log_safe(repr(value)),
             setting.maximum,
             setting.maximum,
         )
@@ -674,14 +676,18 @@ def resolve(key: str, db=None) -> Tuple[Any, str]:
         try:
             return _coerce(setting, raw_env, source="env"), "env"
         except SettingError as exc:
-            logger.warning("settings: ignoring %s: %s", setting.env, exc)
+            logger.warning("settings: ignoring %s: %s", setting.env, log_safe(exc))
 
     raw_db = _load_db_values(db).get(key)
     if raw_db is not None:
         try:
             return _coerce(setting, raw_db, source="database"), "database"
         except SettingError as exc:
-            logger.warning("settings: ignoring stored value for %s: %s", key, exc)
+            logger.warning(
+                "settings: ignoring stored value for %s: %s",
+                log_safe(key),
+                log_safe(exc),
+            )
 
     return setting.default, "default"
 
@@ -726,7 +732,9 @@ def resolve_secret(key: str, db=None) -> Tuple[Optional[str], str]:
             with SessionLocal() as session:
                 stored = _read(session)
     except Exception:  # noqa: BLE001
-        logger.warning("settings: could not read stored %s; failing closed", key)
+        logger.warning(
+            "settings: could not read stored %s; failing closed", log_safe(key)
+        )
         if db is not None:
             try:
                 db.rollback()
@@ -743,7 +751,7 @@ def resolve_secret(key: str, db=None) -> Tuple[Optional[str], str]:
         logger.warning(
             "settings: stored %s could not be decrypted with the configured key; "
             "failing closed",
-            key,
+            log_safe(key),
         )
         return None, "unreadable"
 

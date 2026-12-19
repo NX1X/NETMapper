@@ -19,12 +19,14 @@ monitoring suites - no cloud, no per-seat licensing, no telco-scale complexity.
 NETMapper Core is free software under the [AGPL-3.0](LICENSE). Use it only on
 networks you own or are explicitly authorized to assess.
 
+NETMapper Core is complete on its own. Optional extensions may come later.
+
 [![CI](https://github.com/NX1X/NETMapper/actions/workflows/ci.yml/badge.svg)](https://github.com/NX1X/NETMapper/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/NX1X/NETMapper/actions/workflows/codeql.yml/badge.svg)](https://github.com/NX1X/NETMapper/actions/workflows/codeql.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/)
 [![Node](https://img.shields.io/badge/node-24.x-green.svg)](https://nodejs.org/)
-[![Release](https://img.shields.io/badge/release-v0.1.1-orange.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v0.1.2-orange.svg)](CHANGELOG.md)
 [![GitHub stars](https://img.shields.io/github/stars/NX1X/NETMapper?label=stars)](https://github.com/NX1X/NETMapper/stargazers)
 [![Docker Hub pulls: backend](https://img.shields.io/docker/pulls/nx1x/netmapper-backend?label=backend%20pulls)](https://hub.docker.com/r/nx1x/netmapper-backend)
 [![Docker Hub pulls: frontend](https://img.shields.io/docker/pulls/nx1x/netmapper-frontend?label=frontend%20pulls)](https://hub.docker.com/r/nx1x/netmapper-frontend)
@@ -127,14 +129,6 @@ a dedicated scanner module yet.
 
 ---
 
-## Editions
-
-NETMapper Pro is a separate commercial edition from NX1X LAB. See
-<https://netmapper.nx1xlab.dev> for what it adds. Core is complete on its
-own and stays AGPL.
-
----
-
 ## Security and privacy
 
 - Deploy on a trusted, isolated management network.
@@ -198,8 +192,6 @@ contributions right now.
 - **Documentation:** [docs/ in the repository](https://github.com/NX1X/NETMapper/tree/main/docs)
 - **Security vulnerabilities:** see [SECURITY.md](SECURITY.md) - do NOT open a
   public issue for security reports.
-- **Sponsor:** if NETMapper is useful to you, you can
-  [sponsor the project](https://github.com/sponsors/NX1X).
 
 ---
 

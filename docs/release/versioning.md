@@ -144,11 +144,6 @@ version is `PLUGIN_API_VERSION`, a string with one integer (now `"1"`).
   plugin would break. It does not follow MINOR releases.
 - A change of the plugin API version is in the CHANGELOG.
 
-### The commercial edition
-
-NETMapper Pro, the commercial edition, uses the same MAJOR.MINOR as Core.
-For example, Pro `0.2.x` goes with Core `0.2.x`.
-
 ---
 
 ## Support policy

@@ -12,7 +12,9 @@ Three consumers share the sensitive-key list below:
   webhook paths, URL credentials and secret-looking query values.
 
 The module also holds ``csv_safe_cell``, the single helper that neutralises
-spreadsheet formula injection in CSV exports.
+spreadsheet formula injection in CSV exports, and ``log_safe``, the single
+helper that neutralises log injection (CR, LF and other control characters)
+in user-controlled values.
 """
 
 from __future__ import annotations
@@ -289,3 +291,34 @@ def csv_safe_cell(value: Any) -> Any:
 def csv_safe_row(values: Iterable[Any]) -> list:
     """Apply ``csv_safe_cell`` to every cell of a row."""
     return [csv_safe_cell(v) for v in values]
+
+
+# ---------------------------------------------------------------------------
+# Log injection
+# ---------------------------------------------------------------------------
+
+# C0 controls, DEL, C1 controls (includes NEL U+0085) and the Unicode line and
+# paragraph separators. Any of these in a user-controlled value can fake a new
+# log line or hide text in a terminal.
+_LOG_CONTROL_RE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+def _escape_control(match: "re.Match[str]") -> str:
+    code = ord(match.group(0))
+    return f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}"
+
+
+def log_safe(value: Any) -> str:
+    """Return ``value`` as text that cannot break or forge a log line.
+
+    Use it on every user-controlled value before it goes into a log message.
+    CR and LF become the visible escapes ``\\r`` and ``\\n``; every other
+    control character becomes ``\\xNN`` or ``\\uNNNN``. Printable text,
+    including non-ASCII letters, is unchanged, so ``log_safe("sw-01")`` is
+    ``"sw-01"`` and ``log_safe(None)`` is ``"None"``, as ``%s`` would give.
+    """
+    text = value if isinstance(value, str) else str(value)
+    # The literal "\r\n" / "\n" replace calls are what static analysers
+    # (CodeQL py/log-injection) recognise as a line-break sanitiser.
+    text = text.replace("\r\n", "\\r\\n").replace("\n", "\\n").replace("\r", "\\r")
+    return _LOG_CONTROL_RE.sub(_escape_control, text)

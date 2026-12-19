@@ -121,6 +121,8 @@ jobs:
           format: 'table'
           exit-code: '1'
           severity: 'CRITICAL,HIGH'
+          # Accepted findings, each with a reason and a review date.
+          trivyignores: '.trivyignore'
 
       - name: Run Trivy on the frontend image (block on HIGH/CRITICAL)
         if: ${{ !cancelled() }}
@@ -130,6 +132,7 @@ jobs:
           format: 'table'
           exit-code: '1'
           severity: 'CRITICAL,HIGH'
+          trivyignores: '.trivyignore'
 
       - name: Run Snyk Docker scan (blocking when SNYK_TOKEN is configured)
         if: ${{ env.SNYK_TOKEN != '' }}

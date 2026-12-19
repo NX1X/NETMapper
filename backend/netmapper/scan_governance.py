@@ -52,8 +52,7 @@ ENV_SCAN_COOLDOWN_SECONDS = "NETMAPPER_SCAN_COOLDOWN_SECONDS"
 ENV_SCAN_USER_HOURLY_LIMIT = "NETMAPPER_SCAN_USER_HOURLY_LIMIT"
 ENV_AUTO_SCAN_ENABLED = "NETMAPPER_AUTO_SCAN_ENABLED"
 
-_DEFAULT_COOLDOWN_SECONDS = 30
-_DEFAULT_USER_HOURLY_LIMIT = 30
+# The defaults for these settings live in ``settings_registry``.
 
 
 def scan_cooldown_seconds() -> int:
@@ -223,7 +222,7 @@ def enforce_scan_governance(db: Session, user_id: int) -> None:
 # functions below when decorating the routes.
 
 ENV_MUTATION_RATE_LIMIT = "NETMAPPER_MUTATION_RATE_LIMIT"
-_DEFAULT_MUTATION_RATE_LIMIT = "60/minute"
+# Default ("60/minute") lives in ``settings_registry`` (mutation_rate_limit).
 
 
 def mutation_rate_limit() -> str:

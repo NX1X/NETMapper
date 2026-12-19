@@ -9,9 +9,7 @@ a **FastAPI + SQLAlchemy 2.0 (PostgreSQL prod, SQLite tests)** backend and a
 sign the [Contributor License Agreement](CLA.md) - a bot comments on the pull
 request with a one-click link, and you sign once for all future
 contributions. You keep the copyright on your work. The CLA lets NX1X LAB
-ship your contribution under the AGPL and also under other license terms
-(for example to customers who cannot use AGPL software), which is what funds
-the project.
+ship your contribution under the AGPL and also under other license terms.
 
 **Where Core ends:** plugins hook into Core through
 `backend/netmapper/extensions.py` and the frontend `src/extensions/`

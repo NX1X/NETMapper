@@ -15,6 +15,10 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // CI runners are slower and shared (a full run took 16 min on the lab
+    // runner, 2026-12-18), so a render test can pass 5 s there with no bug.
+    // CI gets 20 s; local runs keep the 5 s default so slow tests still show.
+    testTimeout: process.env.CI ? 20_000 : 5_000,
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     // Playwright e2e specs live in e2e/ and import @playwright/test which is

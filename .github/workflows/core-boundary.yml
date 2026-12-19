@@ -1,0 +1,73 @@
+name: Core boundary
+
+# Proves on every pull request and every push to main that the tree holds
+# only NETMapper Core: no Pro code or imports, no private key material, no
+# stray secrets or databases, no licensing code, no personal paths, and the
+# AGPL LICENSE. The checks are in scripts/check-core-boundary.sh.
+#
+# Optional private patterns come from the repository secret
+# CORE_LEAK_PATTERNS (one grep -E pattern per line). The script prints only
+# file and line number on a hit, never the patterns. Pull requests from forks
+# get no secrets: the generic checks still run, with a notice.
+#
+# Not path-filtered: "Core boundary" is meant as a required status check in
+# the `main-protection` ruleset, and a filtered workflow would leave a PR
+# waiting forever.
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+# Least-privilege default token for every job in this workflow.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-boundary:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Core boundary
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Write the private patterns to a temp file
+        id: patterns
+        env:
+          CORE_LEAK_PATTERNS: ${{ secrets.CORE_LEAK_PATTERNS }}
+        run: |
+          if [ -z "${CORE_LEAK_PATTERNS}" ]; then
+            echo "::notice title=Core boundary::CORE_LEAK_PATTERNS is not set (or this is a fork PR). Only the generic checks run."
+            echo "file=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          umask 077
+          file="${RUNNER_TEMP}/core-leak-patterns.txt"
+          printf '%s\n' "${CORE_LEAK_PATTERNS}" > "$file"
+          chmod 600 "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
+      - name: Run the Core boundary checks
+        env:
+          CORE_LEAK_PATTERNS_FILE: ${{ steps.patterns.outputs.file }}
+        run: bash scripts/check-core-boundary.sh
+
+      - name: Delete the private patterns file
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/core-leak-patterns.txt"

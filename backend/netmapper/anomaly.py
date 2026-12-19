@@ -93,19 +93,14 @@ logger = logging.getLogger(__name__)
 # Statistical scoring constants
 # ---------------------------------------------------------------------------
 
-_ENV_THRESHOLD = "NETMAPPER_ANOMALY_THRESHOLD"
-_ENV_ENABLED = "NETMAPPER_ANOMALY_SCORING_ENABLED"
-_ENV_DISPATCH = "NETMAPPER_ANOMALY_DISPATCH_ALERTS"
 CATEGORICAL_THRESHOLD = 1.0  # flat score for unknown-ghost anomalies
 
 # ---------------------------------------------------------------------------
 # Time-series scoring constants
 # ---------------------------------------------------------------------------
 
-_ENV_EWMA_K = "NETMAPPER_ANOMALY_EWMA_K_SIGMAS"
-_ENV_STL_K = "NETMAPPER_ANOMALY_STL_K_SIGMAS"
-_ENV_CP_PEN = "NETMAPPER_ANOMALY_CHANGEPOINT_PEN"
-_ENV_CP_RECENT = "NETMAPPER_ANOMALY_CHANGEPOINT_RECENT_DAYS"
+# The NETMAPPER_ANOMALY_* environment variable names live with their
+# defaults in ``settings_registry``.
 
 _EWMA_HALFLIFE_DAYS = 7  # half-life used for EWMA weight decay
 
@@ -888,13 +883,8 @@ def score_ewma_drift(
             # Too short to compute meaningful residuals.
             continue
 
-        # Build EWMA weights: weight[i] = exp(-lambda * (n-1-i))
-        # where lambda = ln(2) / half_life.
+        # EWMA decay rate: lambda = ln(2) / half_life.
         decay = np.log(2.0) / halflife
-        indices = np.arange(n, dtype=float)
-        weights = np.exp(  # noqa: F841  # precomputed for future weighted-sum path
-            -decay * (n - 1 - indices)
-        )
 
         # Rolling EWMA via cumulative weighted sum (causal - each position
         # uses only past observations including itself).

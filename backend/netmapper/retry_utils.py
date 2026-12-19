@@ -119,6 +119,10 @@ def retry_with_backoff(
                     delay = min(delay * backoff_factor, max_delay)
                     attempt += 1
 
+            # Every attempt either returns or raises, so this line is only
+            # reached when max_attempts < 1 and func was never called.
+            raise ValueError("retry_with_backoff: max_attempts must be at least 1")
+
         return wrapper
 
     return decorator

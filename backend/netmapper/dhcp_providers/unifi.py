@@ -142,7 +142,7 @@ class UnifiProvider(DhcpProvider):
                 if isinstance(extra.get("is_unifi_os"), bool):
                     defaults["is_unifi_os"] = extra["is_unifi_os"]
         except (ValueError, TypeError):
-            pass
+            logger.debug("unifi: extra_json is not valid JSON; using defaults")
         return defaults
 
     async def _login(

@@ -25,11 +25,10 @@ _BACKEND = _HERE.parent.parent
 if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
 
+# Importing ``netmapper.database`` also registers every model on
+# Base.metadata (that module defines them all today), so the metadata is
+# fully populated before autogenerate runs.
 from netmapper.database import Base  # noqa: E402  (sys.path set above)
-
-# Import every model module so Base.metadata is fully populated before
-# autogenerate runs. ``database`` defines them all today.
-from netmapper import database  # noqa: E402,F401
 
 config = context.config
 

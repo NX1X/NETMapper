@@ -28,7 +28,7 @@ Available today:
 The resolver is not yet wired into the scan persistence path.  The scan
 persistence code in main.py is large and interleaved with device-state
 diffing logic, so the wiring plan is documented at the bottom of this
-module instead.  See: ``_SCAN_PERSISTENCE_WIRING_NOTE`` below.
+module instead.  See the "Scan persistence wiring note" comment below.
 """
 
 from __future__ import annotations
@@ -191,4 +191,3 @@ def resolve_arp_for_vlan(
 # The complexity here is that the current scan worker processes devices one at a
 # time rather than grouping by MAC+VLAN first, so a small refactor is needed to
 # collect all sources before applying the resolver.
-_SCAN_PERSISTENCE_WIRING_NOTE = "See module docstring for wiring plan."

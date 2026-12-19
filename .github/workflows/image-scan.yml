@@ -6,13 +6,28 @@ name: Image scan
 # nginx and certbot for HTTPS, Redis for the dev stack).
 #
 # New CVEs are published every day, so an image that was clean at release
-# time can turn red without any change here. This job finds that within
-# 6 hours:
-#   - the job fails (GitHub emails the repository owner), and
-#   - each image's results go to Security > Code scanning, one category
-#     per image, so an alert closes by itself once a fixed image ships.
+# time can turn red without any change here. This workflow finds that within
+# 6 hours.
+#
+# Our own images (nx1x/netmapper-*):
+#   - Their results go to Security > Code scanning, one category per image
+#     repository (image-scan/nx1x_netmapper-backend/ and -frontend/). The
+#     category has no version in it, so an alert closes by itself once a
+#     release with a fixed image ships.
+#   - A HIGH or CRITICAL finding fails the run (GitHub emails the repository
+#     owner). .trivyignore applies to these images only.
+# Third-party images (postgres, nginx, certbot, redis):
+#   - Scanned with no ignore file. The HIGH and CRITICAL table goes to the log
+#     and to the job summary. Nothing goes to code scanning: we cannot fix
+#     these images, only move to a newer pin.
+#   - A HIGH or CRITICAL finding is a warning annotation, not a failure.
 # A fixed Debian or Alpine package reaches the release images only through
-# a rebuild, so a red run here means: cut a patch release.
+# a rebuild, so a red run means: cut a patch release.
+#
+# Two jobs on purpose. `scan` uploads the SARIF and succeeds when the scans
+# ran; `gate` fails the run. If the job that uploads to code scanning fails,
+# GitHub can mark the Trivy configuration as failing ("Trivy is reporting
+# errors"), even when every upload succeeded.
 on:
   schedule:
     - cron: "23 */6 * * *"
@@ -41,6 +56,8 @@ jobs:
       security-events: write   # upload the SARIF results
     env:
       GH_TOKEN: ${{ github.token }}
+    outputs:
+      own_failed: ${{ steps.own.outputs.own_failed }}
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
@@ -62,8 +79,8 @@ jobs:
       - name: List the images
         run: |
           set -euo pipefail
-          list="$RUNNER_TEMP/images.txt"
-          : > "$list"
+          own="$RUNNER_TEMP/own-images.txt"
+          third="$RUNNER_TEMP/third-party-images.txt"
           tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p release.env -O "$RUNNER_TEMP/release.env"
           # release.env holds plain KEY=value lines written by release.yml.
@@ -73,52 +90,121 @@ jobs:
           for v in "$ver" "$be" "$fe"; do
             [ -n "$v" ] || { echo "::error::release.env of $tag is incomplete"; exit 1; }
           done
-          echo "nx1x/netmapper-backend:$ver@$be" >> "$list"
-          echo "nx1x/netmapper-frontend:$ver@$fe" >> "$list"
+          {
+            echo "nx1x/netmapper-backend:$ver@$be"
+            echo "nx1x/netmapper-frontend:$ver@$fe"
+          } > "$own"
           # Third-party images: every `image:` pinned by digest in the
           # compose files. The two app images use variables and are skipped.
           grep -hoE 'image: [^ $]+@sha256:[0-9a-f]{64}' docker-compose*.yml \
-            | sed 's/^image: //' | sort -u >> "$list"
-          echo "Release $tag. Images to scan:"
-          cat "$list"
+            | sed 's/^image: //' | sort -u > "$third"
+          echo "Release $tag. Our images:"
+          cat "$own"
+          echo "Third-party images:"
+          cat "$third"
 
-      - name: Scan each image
+      - name: Scan our images
+        id: own
         run: |
           set -uo pipefail
           mkdir -p "$RUNNER_TEMP/sarif"
-          failed=0
+          own_failed=0
+          echo "## Our images (fail the run)" >> "$GITHUB_STEP_SUMMARY"
           while read -r image; do
             name=${image%@*}
-            safe=$(printf '%s' "$name" | tr '/:' '__')
+            repo=${name%:*}
+            safe=$(printf '%s' "$repo" | tr '/:' '__')
             echo "::group::$name"
-            # One code-scanning category per image (automationDetails.id),
-            # so the uploads do not replace each other.
-            if trivy image --quiet --format sarif \
+            # One code-scanning category per image repository
+            # (automationDetails.id), so the uploads do not replace each
+            # other and the next release updates the same alerts.
+            if trivy image --quiet --ignorefile .trivyignore --format sarif \
                 --output "$RUNNER_TEMP/$safe.sarif" "$image"; then
               jq --arg id "image-scan/$safe/" \
                 '.runs[].automationDetails = {id: $id}' \
                 "$RUNNER_TEMP/$safe.sarif" > "$RUNNER_TEMP/sarif/$safe.sarif"
             else
-              failed=1
+              echo "::error::Trivy could not scan $name"
+              own_failed=1
             fi
-            if ! trivy image --quiet --severity HIGH,CRITICAL --exit-code 1 \
-                --format table "$image"; then
+            table="$RUNNER_TEMP/$safe.txt"
+            if trivy image --quiet --ignorefile .trivyignore \
+                --severity HIGH,CRITICAL --exit-code 1 \
+                --format table --output "$table" "$image"; then
+              result="no HIGH or CRITICAL findings"
+            else
               echo "::error::$name has HIGH or CRITICAL findings"
-              failed=1
+              result="HIGH or CRITICAL findings, fails the run"
+              own_failed=1
             fi
+            [ -f "$table" ] && cat "$table"
+            {
+              echo "### $name: $result"
+              echo '```'
+              [ -f "$table" ] && cat "$table"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
             echo "::endgroup::"
-          done < "$RUNNER_TEMP/images.txt"
-          echo "failed=$failed" >> "$GITHUB_ENV"
+          done < "$RUNNER_TEMP/own-images.txt"
+          echo "own_failed=$own_failed" >> "$GITHUB_OUTPUT"
 
-      - name: Upload results to code scanning
+      - name: Scan third-party images (warnings only)
+        run: |
+          set -uo pipefail
+          # An empty ignore file: .trivyignore is for our images only.
+          : > "$RUNNER_TEMP/no-ignore"
+          echo "## Third-party images (warnings only)" >> "$GITHUB_STEP_SUMMARY"
+          while read -r image; do
+            name=${image%@*}
+            safe=$(printf '%s' "$name" | tr '/:' '__')
+            echo "::group::$name"
+            table="$RUNNER_TEMP/third-$safe.txt"
+            if trivy image --quiet --ignorefile "$RUNNER_TEMP/no-ignore" \
+                --severity HIGH,CRITICAL --exit-code 1 \
+                --format table --output "$table" "$image"; then
+              result="no HIGH or CRITICAL findings"
+            elif [ -s "$table" ]; then
+              echo "::warning::$name has HIGH or CRITICAL findings (third-party image, does not fail the run)"
+              result="HIGH or CRITICAL findings, warning only"
+            else
+              echo "::warning::Trivy could not scan $name"
+              result="scan failed, warning only"
+            fi
+            [ -f "$table" ] && cat "$table"
+            {
+              echo "### $name: $result"
+              echo '```'
+              [ -f "$table" ] && cat "$table"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::endgroup::"
+          done < "$RUNNER_TEMP/third-party-images.txt"
+
+      - name: Upload our results to code scanning
         if: ${{ !cancelled() }}
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4.36.2
         with:
           sarif_file: ${{ runner.temp }}/sarif
 
-      - name: Fail on HIGH or CRITICAL findings
+  gate:
+    name: Fail on HIGH or CRITICAL in our images
+    needs: scan
+    if: ${{ !cancelled() && github.repository == 'NX1X/NETMapper' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check the scan result
+        env:
+          SCAN_RESULT: ${{ needs.scan.result }}
+          OWN_FAILED: ${{ needs.scan.outputs.own_failed }}
         run: |
-          if [ "${failed:-1}" != "0" ]; then
-            echo "::error::At least one image has HIGH or CRITICAL findings. See the scan step and Security > Code scanning."
+          if [ "$SCAN_RESULT" != "success" ]; then
+            echo "::error::The scan job did not finish ($SCAN_RESULT)."
             exit 1
           fi
+          if [ "${OWN_FAILED:-1}" != "0" ]; then
+            echo "::error::A release image has HIGH or CRITICAL findings. See the scan job summary and Security > Code scanning."
+            exit 1
+          fi
+          echo "Our release images have no HIGH or CRITICAL findings."

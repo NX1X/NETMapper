@@ -466,6 +466,8 @@ class SNMPScanner(BaseScanner):
                 try:
                     ifindex_to_name[int(idx_str)] = str(val)
                 except (TypeError, ValueError):
+                    # Non-numeric ifIndex suffix in a malformed SNMP row:
+                    # skip it.
                     pass
 
         base_fdb = "1.3.6.1.2.1.17.4.3.1."

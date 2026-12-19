@@ -10,6 +10,73 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-18
+
+Security release: new HIGH vulnerabilities were published for packages in
+the 0.1.1 images after 0.1.1 shipped. The 0.1.2 images carry no known HIGH
+or CRITICAL vulnerabilities at release time, except one accepted finding in
+`.trivyignore` (see below).
+
+### Security
+
+- **Frontend image:** rebuilt on a newer `nginx:1.30.9-alpine` build
+  (same tag, new digest). busybox, busybox-binsh and ssl_client go from
+  1.37.0-r32 to 1.37.0-r35 (CVE-2026-38754, CVE-2026-124747).
+- **Backend image:** rebuilt with `apt-get upgrade`. login.defs goes to
+  1:4.17.5-0+deb13u1 (CVE-2026-150246). The production image now also
+  removes dpkg itself, as the last build step, so dpkg's CVE-2026-91094
+  (no fix yet) is not in the image. Nothing in the container installs or
+  queries packages at runtime.
+- **Accepted finding:** CVE-2026-146838 in libc6 (no fixed Debian package
+  yet). It affects only the CP1255 character set of the yi_US locale; the
+  image has only the C.UTF-8 locale. The `.trivyignore` entry expires on
+  2027-01-18.
+- **HTTPS overlay:** the same newer `nginx:1.30.9-alpine` build.
+- **Frontend dev dependencies:** minimatch 11.0.10 (cross-spawn stays at
+  7.1.1). Neither is in the image.
+- **CI:** `image-scan.yml` uploads to Security > Code scanning only for our
+  own images, one category per image repository without the version, so
+  alerts close when a fixed release ships. A HIGH or CRITICAL finding in
+  our images fails the run. Third-party images (postgres, nginx, certbot,
+  redis) are still scanned, but their findings are warnings in the log and
+  the job summary. The run fails in a separate job, after the upload.
+- **Log injection:** user-controlled values (device names, addresses,
+  request fields) are escaped before they reach a log line, so CR, LF and
+  other control characters cannot forge or hide log entries (CodeQL
+  py/log-injection). Values CodeQL flagged as sensitive are no longer
+  logged.
+- **SSH DHCP sources:** new opt-in host key checking with
+  `NETMAPPER_SSH_HOST_KEY_POLICY` (`accept-new` or `strict`) and
+  `NETMAPPER_SSH_KNOWN_HOSTS_FILE`. Empty keeps today's behaviour (any key
+  accepted), so no existing scan breaks.
+
+### Added
+
+- **CI:** two new checks on GitHub. "Core boundary" runs
+  `scripts/check-core-boundary.sh` on every pull request and push to `main`.
+  It fails if code from outside Core, key material, stray secrets or
+  licensing code is in the tree. "Frontend tests" runs ESLint, the type
+  check, vitest and the production build.
+
+### Changed
+
+- **Docs:** shorter edition wording in the README, NOTICE, ROADMAP,
+  CONTRIBUTING and the versioning and dependency policy docs. The login
+  footer now says AGPL-3.0.
+
+### Removed
+
+- The GitHub sponsor button (`.github/FUNDING.yml`) and the sponsor line in
+  the README. NETMapper asks for no support or donations.
+
+### Fixed
+
+- **Tests:** vitest gives each test 20 s in CI (`CI` set) instead of 5 s.
+  Render tests timed out on slow shared runners with no bug behind them.
+- **Code quality:** unused imports and variables removed, empty `except`
+  blocks log at debug level or say why they are empty, `exit()` replaced
+  with `SystemExit` (CodeQL notes).
+
 ## [0.1.1] - 2026-12-13
 
 Security release: the images carry no known HIGH or CRITICAL
@@ -146,5 +213,7 @@ The installer and the quickstart zip put the `scripts/` folder next to
 
 <sub>Pre-1.0 software. Always test in a non-production environment first.</sub>
 
-[Unreleased]: https://github.com/NX1X/NETMapper/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/NX1X/NETMapper/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/NX1X/NETMapper/releases/tag/v0.1.2
+[0.1.1]: https://github.com/NX1X/NETMapper/releases/tag/v0.1.1
 [0.1.0]: https://github.com/NX1X/NETMapper/releases/tag/v0.1.0

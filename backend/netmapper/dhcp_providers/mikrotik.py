@@ -140,7 +140,7 @@ class MikrotikProvider(DhcpProvider):
                     if isinstance(extra.get("verify_tls"), bool):
                         verify_tls = extra["verify_tls"]
             except (ValueError, TypeError):
-                pass
+                logger.debug("mikrotik: extra_json is not valid JSON; using defaults")
 
         # If the hostname already carries a scheme, respect it.
         if host.startswith(("http://", "https://")):

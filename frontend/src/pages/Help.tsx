@@ -216,7 +216,7 @@ export const Help: React.FC = () => {
                 color: "text.secondary",
                 mb: 1
               }}>
-              Direct reach for professional enquiries and networking.
+              Connect with the maintainer.
             </Typography>
             <Tooltip title="Connect with the maintainer on LinkedIn">
               <Button

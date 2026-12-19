@@ -141,7 +141,7 @@ class PfsenseProvider(DhcpProvider):
             if isinstance(extra, dict) and isinstance(extra.get("verify_tls"), bool):
                 return extra["verify_tls"]
         except (ValueError, TypeError):
-            pass
+            logger.debug("pfsense: extra_json is not valid JSON; using defaults")
         return True
 
     def _build_xmlrpc_body(self, php: str) -> bytes:

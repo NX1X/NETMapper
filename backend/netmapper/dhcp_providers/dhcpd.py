@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional
 
 from .base import DhcpProvider, LeaseDict, ProviderError
 from .factory import DhcpProviderFactory
+from .ssh_host_keys import apply_host_key_policy
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,6 @@ _DEFAULT_LEASES_PATH = "/var/lib/dhcp/dhcpd.leases"
 #
 # We grab the IP from the header, then parse the body lines.
 _LEASE_BLOCK_RE = re.compile(r"lease\s+(\S+)\s*\{(.*?)\}", re.DOTALL | re.IGNORECASE)
-_KV_LINE_RE = re.compile(r"^\s*([\w-]+(?:\s+\w+)?)\s+(.+?);\s*$", re.MULTILINE)
 _HARDWARE_RE = re.compile(r"hardware\s+ethernet\s+([0-9a-fA-F:]{17})", re.IGNORECASE)
 _BINDING_RE = re.compile(r"binding\s+state\s+(\w+)", re.IGNORECASE)
 _HOSTNAME_RE = re.compile(r'client-hostname\s+"([^"]*)"', re.IGNORECASE)
@@ -159,12 +159,9 @@ class DhcpdProvider(DhcpProvider):
 
         def _run() -> str:
             client = paramiko.SSHClient()
-            # nosec B507 - AutoAddPolicy is intentional for a discovery tool.
-            # Operators register switch credentials via the admin UI; we cannot
-            # require a pre-provisioned known_hosts entry for every new switch.
-            # The host string itself is operator-controlled (DhcpSource row),
-            # not attacker-controlled.
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # nosec B507
+            # Host key checking follows NETMAPPER_SSH_HOST_KEY_POLICY
+            # (default auto-add, see ssh_host_keys).
+            apply_host_key_policy(client)
             try:
                 client.connect(
                     hostname=host,
