@@ -29,20 +29,20 @@ jobs:
     steps:
       - name: Harden runner
         # v2.19.4 - SHA verified against step-security/harden-runner repo
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
           disable-sudo: false
 
       - name: Checkout
         # v4.3.1 - SHA verified in repo; newer than the v4.2.2 task floor
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Python 3.13
         # v5.6.0 - SHA verified in repo; newer than v5.4.0 task floor
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.13"
 
