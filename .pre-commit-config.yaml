@@ -27,7 +27,7 @@ repos:
   # used to run here too, and the two disagreed on 52 files, so the hooks
   # rewrote each other's output and CI rejected whichever ran last.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.18
+    rev: v0.17.6
     hooks:
       - id: ruff
         args: ["--fix"]
