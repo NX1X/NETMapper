@@ -9,7 +9,7 @@ image:
   # The backend image. This chart deploys the backend only; serve the
   # frontend separately or use the Compose stack.
   repository: ghcr.io/nx1x/netmapper-backend
-  tag: ""  # defaults to `.Chart.AppVersion` if empty
+  tag: "@sha256:911e63d2e13b272781372d1e259adf65b7de88a87d14c7246e85ce308ba976d2"  # defaults to `.Chart.AppVersion` if empty
   # Required. The image is always pulled by digest; the tag only keeps the
   # version legible. Each release lists its digest in the release notes, or
   # read it with: docker buildx imagetools inspect <repository>:<tag>
