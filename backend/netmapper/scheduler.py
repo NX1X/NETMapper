@@ -298,8 +298,8 @@ def start(engine=None) -> None:
 
     Single-node by default: every process that calls ``start()`` runs the
     scheduler. When an edition plugin has registered a scheduler coordinator
-    (``netmapper.extensions.set_scheduler_coordinator``; NETMapper Pro
-    ships Postgres advisory-lock leader election for active-active replicas),
+    (``netmapper.extensions.set_scheduler_coordinator``; an extension can
+    ship Postgres advisory-lock leader election for active-active replicas),
     the coordinator decides whether and when this process starts it.
 
     ``engine`` is the SQLAlchemy Engine handed to the coordinator. If not
@@ -332,7 +332,7 @@ def start(engine=None) -> None:
     if is_active_active_enabled():
         logger.warning(
             "scheduler.start: %s is set, but active-active leader election is a "
-            "NETMapper Pro feature and no coordinator is installed. "
+            "an extension feature and no coordinator is installed. "
             "Starting the scheduler on this process; with more than one replica "
             "every replica will run scheduled jobs.",
             ENV_ACTIVE_ACTIVE,

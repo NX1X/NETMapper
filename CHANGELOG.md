@@ -10,6 +10,12 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+
+- Backend log messages and comments now say "extension" for features that
+  an extension adds, for example the active-active scheduler warning and
+  the unknown `vault` secrets provider warning.
+
 ### Fixed
 
 - **Image license annotation:** the manifest and index annotations of the
