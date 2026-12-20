@@ -12,6 +12,18 @@ version number means and how deprecations work.
 
 ### Changed
 
+- **Breaking (extension builds only):** the frontend extension UI hook has
+  new names. Core users are not affected. Extension builds must use the new
+  names:
+  - the import alias `@netmapper/pro` is now `@netmapper/extension-ui`
+  - the drop-in folder `frontend/src/pro/` is now
+    `frontend/src/extension-ui/`
+  - the build variable `NETMAPPER_PRO_UI` is now `NETMAPPER_EXTENSION_UI`
+
+  `.gitignore` and `frontend/.dockerignore` still ignore the old folder, so
+  an old extension checkout is never committed or copied into the image.
+  `scripts/check-core-boundary.sh` blocks the new folder and every old name.
+
 - Backend log messages and comments now say "extension" for features that
   an extension adds, for example the active-active scheduler warning and
   the unknown `vault` secrets provider warning.

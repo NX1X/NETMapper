@@ -6,12 +6,12 @@
 
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
-import { proAliasTarget } from './pro-alias';
+import { extensionUiAliasTarget } from './extension-ui-alias';
 
 export default defineConfig({
   plugins: [react()],
   // Edition extension seam. Must stay in sync with vite.config.ts.
-  resolve: { alias: { '@netmapper/pro': proAliasTarget() } },
+  resolve: { alias: { '@netmapper/extension-ui': extensionUiAliasTarget() } },
   test: {
     environment: 'jsdom',
     globals: true,

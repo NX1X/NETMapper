@@ -25,7 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Core behavior is asserted against the empty edition manifest, whether or
 // not an edition module is present on disk.
-vi.mock('@netmapper/pro', async () => await import('../extensions/pro-stub'));
+vi.mock('@netmapper/extension-ui', async () => await import('../extensions/extension-ui-stub'));
 
 // ---- Mock all child page components so Settings tests don't pull in their deps ----
 vi.mock('./Schedules', () => ({ Schedules: () => <div data-testid="mock-schedules">Schedules</div> }));
