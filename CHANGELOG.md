@@ -10,6 +10,13 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Image license annotation:** the manifest and index annotations of the
+  published images now carry the same license as the image label
+  (`PostgreSQL AND AGPL-3.0-only` for the database image), not the
+  repository default `AGPL-3.0`.
+
 ## [0.1.3] - 2026-12-19
 
 Hardening release. NETMapper now ships its own database image

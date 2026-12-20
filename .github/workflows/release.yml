@@ -169,8 +169,11 @@ jobs:
             org.opencontainers.image.description=${{ matrix.description }}
           # GHCR shows the package description from the index annotation
           # (the push is an index because of the provenance and SBOM).
+          # The action adds a default licenses annotation from the repo
+          # license (AGPL-3.0); a custom line with the same key replaces it.
           annotations: |
             org.opencontainers.image.description=${{ matrix.description }}
+            org.opencontainers.image.licenses=${{ matrix.licenses }}
         env:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
 
