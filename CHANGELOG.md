@@ -14,6 +14,8 @@ version number means and how deprecations work.
 - Development moves to GitHub: every Core change is now a pull request on
   this repository. The workflows README lists `core-boundary.yml` and its
   optional `CORE_LEAK_PATTERNS` secret.
+- CI runs the full backend test suite on PostgreSQL 16 too (new job
+  `Run Tests (Postgres)`), with the same 70% coverage gate.
 
 ## [0.1.3] - 2026-12-19
 

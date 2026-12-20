@@ -156,8 +156,23 @@ logger = logging.getLogger(__name__)
 # Docker availability guard (used only in Postgres mode)
 # ---------------------------------------------------------------------------
 
+# NETMAPPER_TEST_DATABASE_URL points Postgres mode at a database that is
+# already running (CI uses a service container) instead of a testcontainer.
+# DATABASE_URL is set here, before database.py is imported, so the
+# module-level engine and SessionLocal use the test database too. The
+# database should be empty: migrations run on it and every test truncates
+# the application tables.
+_EXTERNAL_PG_URL = (
+    os.environ.get("NETMAPPER_TEST_DATABASE_URL", "").strip() if _POSTGRES_MODE else ""
+)
+if _EXTERNAL_PG_URL:
+    os.environ["DATABASE_URL"] = _EXTERNAL_PG_URL
+    # alembic env.py prefers DATABASE_MIGRATION_URL; drop a leftover one so
+    # the migrations run on the test database.
+    os.environ.pop("DATABASE_MIGRATION_URL", None)
+
 _DOCKER_AVAILABLE = False
-if _POSTGRES_MODE:
+if _POSTGRES_MODE and not _EXTERNAL_PG_URL:
     try:
         import docker as _docker_sdk
 
@@ -284,6 +299,10 @@ def postgres_url():
     Skips the test if Docker is not available on the current host.
     """
     global _pg_container
+
+    if _EXTERNAL_PG_URL:
+        yield _EXTERNAL_PG_URL
+        return
 
     if not _DOCKER_AVAILABLE:
         pytest.skip(
@@ -419,10 +438,36 @@ _ALL_TABLES = (
 )
 
 
+_truncate_tables: list[str] = []
+
+
+def _tables_to_truncate(conn) -> list[str]:
+    """Return every table in the public schema except ``alembic_version``.
+
+    Read from the database once per session, after the migrations, so a new
+    table (or one an installed plugin adds) is truncated without editing
+    ``_ALL_TABLES``. Partitions are left out: truncating the parent
+    truncates them. ``_ALL_TABLES`` is the fallback if the query finds none.
+    """
+    if not _truncate_tables:
+        rows = conn.execute(
+            text(
+                "SELECT c.relname FROM pg_class c "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') "
+                "AND NOT c.relispartition AND c.relname <> 'alembic_version' "
+                "ORDER BY c.relname"
+            )
+        ).scalars()
+        _truncate_tables.extend(rows)
+    return _truncate_tables or list(_ALL_TABLES)
+
+
 def _truncate_all(engine) -> None:
     """TRUNCATE every application table so the next test starts clean."""
-    table_list = ", ".join(_ALL_TABLES)
     with engine.connect() as conn:
+        tables = _tables_to_truncate(conn)
+        table_list = ", ".join(f'"{name}"' for name in tables)
         conn.execute(text(f"TRUNCATE TABLE {table_list} RESTART IDENTITY CASCADE"))
         conn.commit()
 
