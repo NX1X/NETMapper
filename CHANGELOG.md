@@ -24,6 +24,22 @@ version number means and how deprecations work.
   an old extension checkout is never committed or copied into the image.
   `scripts/check-core-boundary.sh` blocks the new folder and every old name.
 
+- Backend log messages and comments now say "extension" for features that
+  an extension adds, for example the active-active scheduler warning and
+  the unknown `vault` secrets provider warning.
+
+### Fixed
+
+- **Image license annotation:** the manifest and index annotations of the
+  published images now carry the same license as the image label
+  (`PostgreSQL AND AGPL-3.0-only` for the database image), not the
+  repository default `AGPL-3.0`.
+
+### Changed
+- Development moves to GitHub: every Core change is now a pull request on
+  this repository. The workflows README lists `core-boundary.yml` and its
+  optional `CORE_LEAK_PATTERNS` secret.
+
 ## [0.1.3] - 2026-12-19
 
 Hardening release. NETMapper now ships its own database image
