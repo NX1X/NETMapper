@@ -27,6 +27,8 @@ test-results/
 
 # Optional extension UI module. Safety net: a local copy must never reach
 # this image. Builds that need it use their own context and Dockerfile.
+# src/pro/ is the folder name before 0.2.0 and stays excluded too.
+src/extension-ui/
 src/pro/
 
 # Logs, editor and OS files

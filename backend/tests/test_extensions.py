@@ -91,20 +91,20 @@ class TestLoading:
         calls = []
 
         class P(extensions.Plugin):
-            name, edition, features = "p", "pro", ("b", "a")
+            name, edition, features = "p", "example", ("b", "a")
             plugin_api = extensions.PLUGIN_API_VERSION
 
             def register(self):
                 calls.append("register")
 
         fresh(_FakeEntryPoint("p", P))
-        assert extensions.edition() == "pro"
+        assert extensions.edition() == "example"
         assert extensions.features() == ["a", "b"]
         extensions.load_plugins()
         assert calls == ["register"]
 
     def test_broken_plugin_fails_closed(self, fresh):
-        fresh(_FakeEntryPoint("pro", error=ImportError("boom")))
+        fresh(_FakeEntryPoint("example", error=ImportError("boom")))
         with pytest.raises(extensions.PluginLoadError, match="Refusing to start"):
             extensions.load_plugins()
         # Still failing on the next call: a broken plugin never degrades to Core.
@@ -210,7 +210,7 @@ class TestPluginApiVersion:
         assert extensions.edition() == "core"
 
     def test_disable_flag_needs_testing_flag(self, fresh, monkeypatch):
-        fresh(_FakeEntryPoint("pro", error=ImportError("boom")))
+        fresh(_FakeEntryPoint("example", error=ImportError("boom")))
         monkeypatch.setenv(extensions.ENV_DISABLE, "1")
         monkeypatch.delenv(extensions.ENV_TESTING, raising=False)
         # Ignored outside tests, so the broken plugin still aborts startup.
@@ -218,7 +218,7 @@ class TestPluginApiVersion:
             extensions.load_plugins()
 
     def test_disable_flag_honoured_under_testing(self, fresh, monkeypatch):
-        fresh(_FakeEntryPoint("pro", error=ImportError("boom")))
+        fresh(_FakeEntryPoint("example", error=ImportError("boom")))
         monkeypatch.setenv(extensions.ENV_DISABLE, "1")
         monkeypatch.setenv(extensions.ENV_TESTING, "1")
         assert extensions.load_plugins() == []
@@ -380,7 +380,7 @@ def test_core_scheduler_warns_when_active_active_requested(fresh, monkeypatch, c
     with caplog.at_level("WARNING", logger="netmapper.scheduler"):
         scan_scheduler.start(engine=object())
     assert started == [1]
-    assert "NETMapper Pro feature" in caplog.text
+    assert "an extension feature" in caplog.text
 
 
 @pytest.mark.unit

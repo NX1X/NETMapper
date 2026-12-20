@@ -16,8 +16,8 @@ import { ToastProvider } from '../components/ToastProvider';
 
 // Role management is the plugin "custom-roles" feature. Pin it on so
 // these tests do not depend on whether an edition module is present on disk.
-vi.mock('@netmapper/pro', async () => {
-  const stub = (await import('../extensions/pro-stub')).default;
+vi.mock('@netmapper/extension-ui', async () => {
+  const stub = (await import('../extensions/extension-ui-stub')).default;
   return { default: { ...stub, features: ['custom-roles'] } };
 });
 

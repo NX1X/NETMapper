@@ -115,7 +115,7 @@ class LegalDocumentService:
         db.add(row)
         db.flush()
 
-        # Edition plugins may react (NETMapper Pro emails the vendor's
+        # Edition plugins may react (a plugin can email the vendor's
         # operator mailbox). A hook must never block or fail the acceptance.
         from netmapper import extensions  # noqa: PLC0415
 

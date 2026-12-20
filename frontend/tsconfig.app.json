@@ -16,9 +16,9 @@
     "noEmit": true,
     "jsx": "react-jsx",
 
-    /* Edition extension seam: first existing path wins (see pro-alias.ts). */
+    /* Edition extension seam: first existing path wins (see extension-ui-alias.ts). */
     "paths": {
-      "@netmapper/pro": ["./src/pro/index.tsx", "./src/extensions/pro-stub.ts"]
+      "@netmapper/extension-ui": ["./src/extension-ui/index.tsx", "./src/extensions/extension-ui-stub.ts"]
     },
 
     /* Linting */
