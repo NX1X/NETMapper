@@ -89,7 +89,7 @@ The full feature list of NETMapper Core. The README has a short summary.
 
 ## Architecture
 
-FastAPI + SQLAlchemy 2.0 + PostgreSQL 16/SQLite + Alembic; React 19 + Vite +
+FastAPI + SQLAlchemy 2.0 + PostgreSQL 18/SQLite + Alembic; React 19 + Vite +
 MUI 9; on-demand and scheduled scans via APScheduler; vendor-scanner plugin
 factory (`ScannerFactory`). Full diagram and component walkthrough:
 [architecture.md](architecture.md).

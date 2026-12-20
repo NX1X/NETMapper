@@ -6,7 +6,7 @@ inner loop). The Postgres testcontainer mode is the pre-push gate.
 
 In CI, the `test` job in `.github/workflows/ci.yml` runs pytest in the
 default SQLite mode with the coverage gate. The separate `alembic-postgres`
-job runs the migrations against a real PostgreSQL 16 service.
+job runs the migrations against a real PostgreSQL 18 service.
 
 ---
 
@@ -47,7 +47,7 @@ NETMAPPER_TEST_DB=postgres bash scripts/dev-verify.sh test-pg
 bash scripts/dev-verify.sh test-pg
 ```
 
-A PostgreSQL 16 container is started once for the session via
+A PostgreSQL 18 container is started once for the session via
 `testcontainers[postgres]`.  `alembic upgrade heads` runs once against the
 container; per-test isolation is achieved via `TRUNCATE ... CASCADE` on
 teardown.

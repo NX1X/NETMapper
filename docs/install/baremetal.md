@@ -16,7 +16,8 @@ container runtime.
 - One of the supported distributions above. Other Linux distributions may
   work but are untested. macOS is not a supported production target.
 - Root access (the script must run as root or under `sudo`).
-- PostgreSQL 16 server, local or reachable over the network. The script
+- PostgreSQL 18 server, local or reachable over the network. The release
+  images and CI use 18; PostgreSQL 16 still works with 0.2.0. The script
   installs only the PostgreSQL client, not the server.
 - Node 26.x for the frontend build. The script installs the distribution's
   `nodejs` and `npm` packages. Check that `node --version` reports 26.x;

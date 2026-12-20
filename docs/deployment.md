@@ -1,7 +1,7 @@
 # Deployment
 
 This is the reference for a single-host Docker Compose deployment of
-NETMapper. The stack is PostgreSQL 16, the FastAPI backend and the React
+NETMapper. The stack is PostgreSQL 18, the FastAPI backend and the React
 frontend. For the short install path, see
 [install/docker-compose.md](install/docker-compose.md).
 
@@ -181,7 +181,9 @@ request lines.
 
 ### Backup
 
-The database lives in the `pg_data` named volume of the `db` service.
+The database lives in the `pg18_data` named volume of the `db` service
+(`pg_data` in 0.1.x, PostgreSQL 16; see
+[operations/upgrade.md](operations/upgrade.md#020-postgresql-18)).
 `scripts/backup.sh` takes a compressed `pg_dump` inside the `db` container,
 as the owner role, and writes it to `./backups` (see
 [admin/restore-from-backup.md](admin/restore-from-backup.md)). For a

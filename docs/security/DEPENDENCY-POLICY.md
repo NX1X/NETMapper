@@ -86,10 +86,13 @@ open the PR; a maintainer still merges it.
 
 ### Docker allowlist
 
-- `postgres:16`, `redis:8-alpine`, `nginx:1.30-alpine`, `node:26-alpine`,
+- `postgres:18`, `redis:8-alpine`, `nginx:1.30-alpine`, `node:26-alpine`,
   `node:26-bookworm-slim`, `certbot/certbot`, `python:3.13-alpine`,
   `mcr.microsoft.com/devcontainers/python:3.13`.
-- `postgres:16` is also the base of our own database image,
+- `postgres:16` only as the PostgreSQL 16 image of the 0.1.x upgrade path:
+  `scripts/upgrade.sh` starts `nx1x/netmapper-postgres:0.1.3` (built on
+  `postgres:16.16`, pinned by digest) to read the old database once.
+- `postgres:18` is also the base of our own database image,
   `nx1x/netmapper-postgres` (`deploy/postgres/Dockerfile`). That image
   removes every Debian package the server does not run. A package that
   comes back with a base bump must be removed again there, not accepted.

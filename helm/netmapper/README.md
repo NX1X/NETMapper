@@ -15,7 +15,8 @@ cluster. This is a v0.1 chart, so expect rough edges.
   `fullnameOverride: backend` and `service.port: 8000`. Then point the
   Ingress at a Service for the frontend on port 8080, not at this chart.
 - The published images are linux/amd64 only for now.
-- Bring your own PostgreSQL 16: the chart does not bundle a database.
+- Bring your own PostgreSQL 18: the chart does not bundle a database.
+  PostgreSQL 16 still works with 0.2.0.
 - The chart creates no Secrets. You pre-create them (see below), for
   example with sealed-secrets or external-secrets.
 - TLS via the Ingress + cert-manager pattern.

@@ -180,10 +180,11 @@ Deploy in this order:
 
 1. Create the database roles. Generate two passwords, for example with
    `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. RDS is
-   private, so run psql in a Pod inside the cluster. The image is the same
-   pinned `postgres` image as in `docker-compose.yml`.
+   private, so run psql in a Pod inside the cluster. The image is the
+   pinned official `postgres` image that CI uses. Its psql (18) also works
+   with the PostgreSQL 16 server that this module creates.
    ```bash
-   IMG='postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a'
+   IMG='postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579'
    CONN="host=<rds_endpoint host> port=5432 dbname=netmapper sslmode=require"
 
    # As the master user: create the roles, give the database to the owner.

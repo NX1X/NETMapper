@@ -17,7 +17,12 @@ services:
     # base of deploy/postgres/Dockerfile. Pinned by digest. Renovate's
     # docker:pinDigests policy opens a PR when the upstream digest for this
     # tag moves.
-    image: postgres:16.16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+    # PostgreSQL 18 keeps its data in /var/lib/postgresql/18/docker, with the
+    # volume at /var/lib/postgresql. The volume is pg18_data, so an old dev
+    # volume (pg_data, PostgreSQL 16) is not used: the dev stack starts with
+    # an empty database. Remove the old one with
+    #   docker volume rm <project>_pg_data
+    image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     restart: unless-stopped
     environment:
       # All three are interpolated from the host .env. No hardcoded credentials
@@ -31,7 +36,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - pg_data:/var/lib/postgresql/data
+      - pg18_data:/var/lib/postgresql
     healthcheck:
       # $$ escapes the dollar so docker compose passes a literal $POSTGRES_*
       # to the container's shell, which then expands it against the postgres
@@ -154,7 +159,7 @@ services:
 
 volumes:
   oui_cache:
-  pg_data:
+  pg18_data:
     driver: local
   backend_data:
     driver: local

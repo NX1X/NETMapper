@@ -142,7 +142,7 @@ jobs:
     # Never runs in the private Enterprise repository (no Actions minutes).
     if: github.repository == 'NX1X/NETMapper'
     # T9 schema-authority gate: prove the Alembic baseline migration applies
-    # cleanly against the documented production database (Postgres 16). The
+    # cleanly against the documented production database (Postgres 18). The
     # existing 'test' job covers SQLite via in-memory engines; this job is the
     # only thing that exercises Postgres in CI, so it is intentionally a hard
     # gate and runs in parallel with 'test' (no needs:).
@@ -152,7 +152,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           # Literal ephemeral credentials for the CI service container only.
           # Each workflow run gets a fresh container and tears it down; these
@@ -433,7 +433,7 @@ jobs:
     # the role split on it with the files in deploy/postgres-init/.
     services:
       postgres:
-        image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           # Literal ephemeral credentials for the CI service container only.
           # Each workflow run gets a fresh container and tears it down; these

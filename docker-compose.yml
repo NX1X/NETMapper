@@ -34,16 +34,22 @@
 services:
   db:
     # The hardened NETMapper database image (deploy/postgres/Dockerfile):
-    # the official postgres:16.16 image with the Debian security fixes, no
-    # gosu and no packages the server never runs. Same PostgreSQL 16, same
-    # data directory, so a pg_data volume made by the official image of an
-    # older release starts here unchanged.
+    # the official postgres:18.7 image with the Debian security fixes, no
+    # gosu and no packages the server never runs.
+    #
+    # PostgreSQL 18 from 0.2.0. Releases 0.1.x ran PostgreSQL 16 in the
+    # volume pg_data. A new major version cannot open that data, so 0.2.0
+    # uses a new volume, pg18_data. To move an existing database, run
+    # scripts/upgrade.sh (docs/operations/upgrade.md): it copies the data
+    # with a dump and restore and does not change pg_data, so the old
+    # release can start on it again. pg_data is not listed under volumes:
+    # below, so "docker compose down -v" does not remove it either.
     image: nx1x/netmapper-postgres:${NETMAPPER_VERSION:?set NETMAPPER_VERSION in .env (see the release notes)}@${NETMAPPER_POSTGRES_DIGEST:?set NETMAPPER_POSTGRES_DIGEST in .env (see the release notes)}
     restart: always
     # Runtime hardening. The server runs as the postgres user (uid 999, the
-    # owner of the data in pg_data), never as root, so it needs no Linux
+    # owner of the data in pg18_data), never as root, so it needs no Linux
     # capability: cap_drop ALL adds none back. The root file system is
-    # read-only: Postgres writes only to pg_data, its socket directory and
+    # read-only: Postgres writes only to pg18_data, its socket directory and
     # /tmp, and the last two are tmpfs. The image runs only as uid 999 (it
     # has no gosu), so do not start it as root.
     user: "999:999"
@@ -57,7 +63,7 @@ services:
       - no-new-privileges:true
     # Built into the image (its CMD), so there is no command: here:
     #   - Authentication from /etc/netmapper/pg_hba.conf and pg_ident.conf
-    #     (deploy/postgres/; the pg_hba.conf in pg_data is not used):
+    #     (deploy/postgres/; the pg_hba.conf in the data directory is not used):
     #     passwords as scram-sha-256 over TCP from 127.0.0.1 and this stack's
     #     network only, and peer on the socket inside the container. No
     #     "trust" anywhere.
@@ -77,8 +83,10 @@ services:
       POSTGRES_APP_USER: ${POSTGRES_APP_USER:-netmapper_app}
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}
     volumes:
-      - pg_data:/var/lib/postgresql/data
-    # The role scripts are in the image. It runs them once, when pg_data is
+      # The data directory is /var/lib/postgresql/18/docker (PGDATA of the
+      # image), inside this volume.
+      - pg18_data:/var/lib/postgresql
+    # The role scripts are in the image. It runs them once, when pg18_data is
     # first created. They stay in the container, so this re-runs them on an
     # existing volume (for example after a password change in .env):
     #   docker compose exec db sh /docker-entrypoint-initdb.d/10-netmapper-roles.sh
@@ -230,7 +238,7 @@ configs:
 
 volumes:
   oui_cache:
-  pg_data:
+  pg18_data:
 
 networks:
   netmapper:

@@ -53,9 +53,18 @@ def test_db_takes_its_configuration_from_the_image():
     # Built in: no configs to mount, no command to override the image CMD.
     assert "configs" not in db
     assert "command" not in db
-    # The data volume stays where every release had it.
-    assert "pg_data:/var/lib/postgresql/data" in db["volumes"]
+    # PostgreSQL 18 (0.2.0): a new volume at the layout of the official
+    # postgres:18 image. The PostgreSQL 16 volume of 0.1.x (pg_data) is not
+    # mounted and not declared, so "docker compose down -v" keeps it as the
+    # way back (scripts/upgrade.sh copies the data across).
+    assert "pg18_data:/var/lib/postgresql" in db["volumes"]
+    compose = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    assert "pg18_data" in compose["volumes"]
+    assert "pg_data" not in compose["volumes"]
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    assert "PG_MAJOR=18" in dockerfile
+    assert "PGDATA=/var/lib/postgresql/18/docker" in dockerfile
+    assert "VOLUME /var/lib/postgresql\n" in dockerfile
     for setting in (
         "hba_file=/etc/netmapper/pg_hba.conf",
         "ident_file=/etc/netmapper/pg_ident.conf",

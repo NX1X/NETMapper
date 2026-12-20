@@ -54,7 +54,7 @@ pytest --pdb                            # debugger on failure
 | Value | Database | Notes |
 |---|---|---|
 | unset or `sqlite` | in-memory SQLite, fresh per test | No Docker needed. About 3 minutes. Sets `NETMAPPER_ALLOW_SQLITE=true` for the test process. |
-| `postgres` | PostgreSQL 16 testcontainer, one per session | Runs `alembic upgrade head` once and truncates tables after each test. About 25-40 minutes. Needs Docker. |
+| `postgres` | PostgreSQL 18 testcontainer, one per session | Runs `alembic upgrade head` once and truncates tables after each test. About 25-40 minutes. Needs Docker. |
 
 Tests marked `postgres_only` are skipped in SQLite mode.
 
