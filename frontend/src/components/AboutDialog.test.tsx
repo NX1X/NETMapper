@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@netmapper/pro', async () => await import('../extensions/pro-stub'));
+vi.mock('@netmapper/extension-ui', async () => await import('../extensions/extension-ui-stub'));
 
 import { AboutDialog } from './AboutDialog';
 import { RELATED_PROJECTS } from '../branding';

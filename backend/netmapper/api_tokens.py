@@ -35,7 +35,7 @@ Design notes:
 * Core ships two coarse scopes, ``read`` and ``write``, enforced once in
   ``auth.get_current_user``: a ``read`` token may call only GET / HEAD /
   OPTIONS (403 otherwise); a ``write`` token acts with the creator's
-  permissions. NETMapper Pro registers a fine-grained vocabulary
+  permissions. An extension can register a fine-grained vocabulary
   (``read:devices`` ...) and the ``require_scope()`` dependency that
   enforces it per endpoint. A token whose stored scope is not valid in the
   running edition authenticates with an empty scope set, which is

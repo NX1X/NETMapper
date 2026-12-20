@@ -7,7 +7,7 @@ Create Date: 2026-12-13
 Migration 0031 inserted the system roles admin, operator and viewer with
 the explicit ids 1, 2 and 3. On PostgreSQL an explicit id does not advance
 the sequence behind ``roles.id``, so the next role created without an id
-(a custom role, NETMapper Pro) got id 1 and failed with a duplicate key.
+(a custom role, from an extension) got id 1 and failed with a duplicate key.
 The first three tries failed that way.
 
 Upgrade (PostgreSQL only; SQLite takes max(id) + 1 by itself):

@@ -1,9 +1,9 @@
 // The extension seam itself, exercised with a throwaway manifest: a page, a
-// palette command and a gate contributed through `@netmapper/pro` must reach
-// the router, the command palette and the gate ordering.
+// palette command and a gate contributed through `@netmapper/extension-ui`
+// must reach the router, the command palette and the gate ordering.
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@netmapper/pro', () => ({
+vi.mock('@netmapper/extension-ui', () => ({
   default: {
     edition: 'pro',
     features: ['demo'],
@@ -36,7 +36,9 @@ describe('extensions', () => {
   it('ships an empty Core stub', async () => {
     // In a Core checkout the alias resolves to this very file, so the mock
     // above would replace it too. Load the real module.
-    const { default: stub } = await vi.importActual<typeof import('./pro-stub')>('./pro-stub');
+    const { default: stub } = await vi.importActual<typeof import('./extension-ui-stub')>(
+      './extension-ui-stub',
+    );
     expect(stub.edition).toBe('core');
     const lists: Record<string, unknown> = { ...stub };
     delete lists.edition;
