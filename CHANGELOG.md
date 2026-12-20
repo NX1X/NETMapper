@@ -12,9 +12,9 @@ version number means and how deprecations work.
 
 ### Changed
 
-- Backend log messages and comments now say "extension" instead of
-  naming a paid edition, for example the active-active scheduler warning
-  and the unknown `vault` secrets provider warning.
+- Backend log messages and comments now say "extension" for features that
+  an extension adds, for example the active-active scheduler warning and
+  the unknown `vault` secrets provider warning.
 
 ## [0.1.3] - 2026-12-19
 
