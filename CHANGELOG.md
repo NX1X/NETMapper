@@ -10,6 +10,13 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Added
+
+- **Terraform modules for Hetzner Cloud and Nutanix AHV (beta):**
+  `terraform/hetzner` and `terraform/nutanix` create one server or VM that
+  runs the release Docker Compose stack with all three images (see
+  [docs/install/terraform.md](docs/install/terraform.md)).
+
 ## [0.1.3] - 2026-12-19
 
 Hardening release. NETMapper now ships its own database image
