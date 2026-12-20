@@ -10,6 +10,13 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Added
+
+- **Terraform modules for Hetzner Cloud and Nutanix AHV (beta):**
+  `terraform/hetzner` and `terraform/nutanix` create one server or VM that
+  runs the release Docker Compose stack with all three images (see
+  [docs/install/terraform.md](docs/install/terraform.md)).
+
 ### Changed
 
 - **Breaking (extension builds only):** the frontend extension UI hook has
