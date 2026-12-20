@@ -759,9 +759,10 @@ class SwitchCreate(BaseModel):
 class SwitchUpdate(BaseModel):
     """Request model for editing a switch (PUT /switches/{id}).
 
-    The API never returns stored credentials, so an edit form cannot echo
-    them back. Every field is therefore optional and an omitted value keeps
-    what is stored:
+    The API never returns stored secrets, so an edit form cannot echo them
+    back. GET /switches returns ``username`` and ``port``, so a form can
+    prefill those. Every field is optional and an omitted value keeps what
+    is stored:
 
     * ``name``, ``ip_address``, ``username``, ``port``, ``auth_method``:
       omitted or null keeps the stored value.
@@ -800,6 +801,14 @@ class SwitchResponse(BaseModel):
     id: int
     name: str
     ip_address: str
+    # Login name and port, so the edit form can show the stored values.
+    # Every switches:read user sees the login name (accepted trade-off).
+    # Secrets (password, SNMP community, SSH key, passphrase) are never
+    # part of this model. For SNMP switches ``username`` is the SNMPv3 user
+    # and ``port`` is the same stored column (SNMP polls 161 when it is 22).
+    username: str
+    # Nullable on legacy rows; the SSH scanner then uses its default.
+    port: Optional[int] = None
     is_active: bool
     last_scan: Optional[datetime] = None
     # Device info read from the switch
@@ -1384,6 +1393,8 @@ def _switch_response(
         id=switch.id,
         name=switch.name,
         ip_address=switch.ip_address,
+        username=switch.username,
+        port=switch.port,
         # Column is nullable on legacy rows; treat NULL as inactive.
         is_active=bool(switch.is_active),
         last_scan=switch.last_scan,

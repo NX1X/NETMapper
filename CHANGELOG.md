@@ -10,6 +10,17 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+
+- **Switch edit form shows the login name and port:** `GET /switches` (and
+  the switch returned by `POST /switches` and `PUT /switches/{id}`) now
+  includes `username` and `port`, and the Edit Switch dialog fills them in.
+  Every user with `switches:read` now sees the login user name of each
+  switch (for SNMPv3, the SNMPv3 user). Passwords, SNMP communities, SSH
+  keys and key passphrases are still never returned, and a blank password
+  or key on edit still keeps the stored one. The change is additive, so
+  `api_version` stays 1.
+
 ## [0.1.3] - 2026-12-19
 
 Hardening release. NETMapper now ships its own database image

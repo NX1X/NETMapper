@@ -109,6 +109,19 @@ holds every permission.
 | `*` | `/admin/api-tokens` | admin | Create, list, rotate and revoke API tokens |
 | `*` | `/me/2fa/*` | user | Set up, verify and disable TOTP 2FA |
 
+## Switch responses
+
+`GET /switches`, `POST /switches` and `PUT /switches/{id}` return the same
+switch object. It includes the login `username` and the `port`, so every
+user with `switches:read` sees the login name of each switch. For an SNMPv3
+switch, `username` is the SNMPv3 user. `port` is `null` on older rows that
+have no stored port.
+
+A switch object never contains a secret: no password, no SNMP community,
+no SSH private key and no key passphrase. `has_ssh_key` (true or false)
+shows if a key is stored. On `PUT /switches/{id}`, leave a secret out (or
+send an empty string) to keep the stored value.
+
 ## Tokens and rate limits
 
 Core API tokens act with their creator's permissions. A `read` token may
