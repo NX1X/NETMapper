@@ -10,6 +10,11 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+- Development moves to GitHub: every Core change is now a pull request on
+  this repository. The workflows README lists `core-boundary.yml` and its
+  optional `CORE_LEAK_PATTERNS` secret.
+
 ## [0.1.3] - 2026-12-19
 
 Hardening release. NETMapper now ships its own database image
