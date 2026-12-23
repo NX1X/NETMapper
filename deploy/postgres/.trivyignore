@@ -67,3 +67,18 @@ CVE-2026-54369 exp:2027-01-18
 # login. No fixed Debian package on 2026-12-19. Accepted by the operator
 # 2026-12-19 for release 0.1.3. Review by 2027-01-18.
 CVE-2026-137717 exp:2027-01-18
+
+# Same krb5 packages, 1.21.3-5+deb13u2, two more HIGH findings (in the Trivy
+# database from about 2026-12-22):
+# - CVE-2026-144713: unauthorized access through wrong auth_to_local principal
+#   matching. It needs a Kerberos (GSSAPI) login. pg_hba.conf allows only
+#   "peer" (socket) and "scram-sha-256" (TCP), never "gss".
+# - CVE-2026-144715: integer and buffer overflow in kadmind through kadmin
+#   set-key requests. The image has no kadmind.
+# Checked on the PostgreSQL 18.7 image built from main on 2026-12-23: no
+# krb5kdc, kadmind, kadmin.local or kdb5_util, no libkdb5 or libkadm5;
+# postgres links only libgssapi_krb5, libkrb5 and libkrb5support. No fixed
+# Debian package on 2026-12-23. Accepted by the operator 2026-12-23. Review by
+# 2027-01-23.
+CVE-2026-144713 exp:2027-01-23
+CVE-2026-144715 exp:2027-01-23
