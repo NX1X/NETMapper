@@ -19,9 +19,10 @@ version number means and how deprecations work.
   `frontend/e2e/95-visual-snapshots.spec.ts` takes full-page screenshots of
   ten screens in both themes. The E2E workflow uploads them as the
   `visual-snapshots` artifact for 14 days. The screenshots are for review
-  by eye; no pixel comparison fails the job. The Statistics chart tooltips
-  now use the theme's text and paper colours: the series colours on a white
-  panel failed the text contrast check, also in dark mode.
+  by eye; no pixel comparison fails the job. The chart tooltips on
+  Statistics and the Dashboard now use the theme's text and paper colours:
+  the series colours on a white panel failed the text contrast check, and
+  in dark mode the label was light text on white.
 
 ### Security
 
