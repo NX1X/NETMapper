@@ -83,12 +83,15 @@ locals {
     NETMAPPER_HTTPS=${local.https}
   EOT
 
-  # Puts the named volume pg_data of docker-compose.yml on the Hetzner volume.
+  # Puts the named volume pg18_data of docker-compose.yml on the Hetzner
+  # volume. From 0.2.0 the database uses pg18_data (PostgreSQL 18, mounted at
+  # /var/lib/postgresql); the 0.1.x volume pg_data is no longer in the compose
+  # file, so an overlay for pg_data would leave the data on the root disk.
   pgdata_compose = <<-EOT
     # Written by the NETMapper Hetzner Terraform module: the PostgreSQL data
     # lives on the Hetzner volume mounted at /mnt/netmapper-pgdata.
     volumes:
-      pg_data:
+      pg18_data:
         driver: local
         driver_opts:
           type: none
