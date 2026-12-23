@@ -162,3 +162,164 @@ describe('typography and shape', () => {
     expect(theme.shadows[24]).toBe('0 4px 16px rgba(28, 38, 51, 0.08)');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Component overrides (theme/components.ts). The style functions are called
+// directly with an ownerState, the way MUI calls them.
+// ---------------------------------------------------------------------------
+
+type StyleFn = (props: { ownerState: Record<string, unknown>; theme: unknown }) => Record<string, unknown>;
+
+function overrides(mode: 'light' | 'dark' = 'light', accent?: string) {
+  const theme = getTheme(mode, accent);
+  const c = theme.components ?? {};
+  const call = (fn: unknown, ownerState: Record<string, unknown>) =>
+    (fn as StyleFn)({ ownerState, theme });
+  return { theme, c, call };
+}
+
+describe('component overrides', () => {
+  it('makes buttons pills without elevation, 40px tall', () => {
+    const { c, call } = overrides();
+    expect(c.MuiButton?.defaultProps?.disableElevation).toBe(true);
+    const root = call(c.MuiButton?.styleOverrides?.root, { variant: 'contained', color: 'primary' });
+    expect(root.borderRadius).toBe(999);
+    expect(root.minHeight).toBe(40);
+    expect(root.textTransform).toBe('none');
+    expect(root['@media (pointer: coarse)']).toEqual({ minHeight: 44 });
+  });
+
+  it('gives the outlined button the raised fill and the strong edge', () => {
+    const { c, call } = overrides();
+    const root = call(c.MuiButton?.styleOverrides?.root, { variant: 'outlined', color: 'primary' });
+    expect(root.backgroundColor).toBe(LIGHT.surfaceRaised);
+    expect(root.borderColor).toBe(LIGHT.borderStrong);
+    expect(root.color).toBe(LIGHT.brand);
+  });
+
+  it('fills the danger button with the rust and its own text colour', () => {
+    for (const [mode, t] of [['light', LIGHT], ['dark', DARK]] as const) {
+      const { c, call } = overrides(mode);
+      const root = call(c.MuiButton?.styleOverrides?.root, { variant: 'contained', color: 'error' });
+      expect(root.backgroundColor).toBe(t.down);
+      expect(root.color).toBe(t.onDown);
+    }
+  });
+
+  it('draws cards flat: outlined, hairline border, no shadow', () => {
+    const { c } = overrides();
+    expect(c.MuiCard?.defaultProps?.variant).toBe('outlined');
+    const root = c.MuiCard?.styleOverrides?.root as Record<string, unknown>;
+    expect(root.boxShadow).toBe('none');
+    expect(root.borderColor).toBe(LIGHT.border);
+    expect(root.borderRadius).toBe(12);
+  });
+
+  it('gives raised Paper a border instead of a shadow, but not elevation 0', () => {
+    const { c, call } = overrides();
+    const raised = call(c.MuiPaper?.styleOverrides?.root, { variant: 'elevation', elevation: 1 });
+    expect(raised.border).toBe(`1px solid ${LIGHT.border}`);
+    expect(raised.backgroundImage).toBe('none');
+    const flat = call(c.MuiPaper?.styleOverrides?.root, { variant: 'elevation', elevation: 0 });
+    expect(flat.border).toBeUndefined();
+  });
+
+  it('puts the app bar on the header surface with a bottom line', () => {
+    const { c } = overrides('dark');
+    expect(c.MuiAppBar?.defaultProps?.elevation).toBe(0);
+    const root = c.MuiAppBar?.styleOverrides?.root as Record<string, unknown>;
+    expect(root.backgroundColor).toBe(DARK.surfaceHeader);
+    expect(root.borderBottom).toBe(`1px solid ${DARK.border}`);
+    expect(root.boxShadow).toBe('none');
+  });
+
+  it('gives floating layers the soft shadow and the border', () => {
+    const { c } = overrides();
+    for (const paper of [c.MuiMenu?.styleOverrides?.paper, c.MuiDialog?.styleOverrides?.paper]) {
+      const p = paper as Record<string, unknown>;
+      expect(p.boxShadow).toBe('0 4px 16px rgba(28, 38, 51, 0.08)');
+      expect(p.border).toBe(`1px solid ${LIGHT.border}`);
+    }
+  });
+
+  it('marks the active nav item with navy 600 and a 2px accent bar', () => {
+    const { c } = overrides('light', '#2f7d6d');
+    const root = c.MuiListItemButton?.styleOverrides?.root as Record<string, Record<string, unknown>>;
+    expect(root.minHeight).toBe(44);
+    const selected = root['&.Mui-selected'];
+    expect(selected.color).toBe(LIGHT.brand);
+    expect(selected.boxShadow).toBe('inset 2px 0 0 #2f7d6d');
+    expect(selected['& .MuiListItemText-primary']).toEqual({ fontWeight: 600 });
+  });
+
+  it('uses the accent for the tab indicator, without uppercase', () => {
+    const { c } = overrides('dark');
+    const indicator = c.MuiTabs?.styleOverrides?.indicator as Record<string, unknown>;
+    expect(indicator.backgroundColor).toBe(DARK.accent);
+    expect(indicator.height).toBe(2);
+    const tab = c.MuiTab?.styleOverrides?.root as Record<string, unknown>;
+    expect(tab.textTransform).toBe('none');
+    expect(tab.minHeight).toBe(44);
+  });
+
+  it('fills status chips with .light and writes the text in .main', () => {
+    for (const [mode, t] of [['light', LIGHT], ['dark', DARK]] as const) {
+      const { c, call } = overrides(mode);
+      const ok = call(c.MuiChip?.styleOverrides?.root, { color: 'success', variant: 'filled' });
+      expect(ok.borderRadius).toBe(999);
+      expect([ok.backgroundColor, ok.color]).toEqual([t.okBg, t.ok]);
+      const down = call(c.MuiChip?.styleOverrides?.root, { color: 'error', variant: 'filled' });
+      expect([down.backgroundColor, down.color]).toEqual([t.downBg, t.down]);
+      // The pair is the checked chip pair from the style language.
+      expect(contrast(ok.color as string, ok.backgroundColor as string)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('gives standard alerts the status fill and a 4px left edge', () => {
+    const { c, call } = overrides();
+    const warn = call(c.MuiAlert?.styleOverrides?.root, { severity: 'warning', variant: 'standard' });
+    expect(warn.backgroundColor).toBe(LIGHT.warnBg);
+    expect(warn.borderLeft).toBe(`4px solid ${LIGHT.warn}`);
+    expect(warn.color).toBe(LIGHT.text);
+  });
+
+  it('outlines inputs in the strong edge and focuses them in 2px navy', () => {
+    const { c } = overrides();
+    const root = c.MuiOutlinedInput?.styleOverrides?.root as Record<string, Record<string, unknown>>;
+    expect(root.borderRadius).toBe(8);
+    expect(root['& .MuiOutlinedInput-notchedOutline']).toEqual({ borderColor: LIGHT.borderStrong });
+    expect(root['&.Mui-focused .MuiOutlinedInput-notchedOutline']).toEqual({
+      borderColor: LIGHT.brand,
+      borderWidth: 2,
+    });
+  });
+
+  it('bands table and grid headers and uses row lines', () => {
+    const { theme, c } = overrides();
+    const head = c.MuiTableHead?.styleOverrides?.root as Record<string, Record<string, unknown>>;
+    expect(head['& .MuiTableCell-head'].backgroundColor).toBe(LIGHT.surfaceBand);
+    const grid = c.MuiDataGrid?.styleOverrides?.root as Record<string, unknown>;
+    expect(grid['--DataGrid-rowBorderColor']).toBe(LIGHT.borderRow);
+    expect(theme.palette.DataGrid?.headerBg).toBe(LIGHT.surfaceBand);
+    const selected = grid['& .MuiDataGrid-row.Mui-selected, & .MuiDataGrid-row.Mui-selected:hover'] as Record<string, unknown>;
+    expect(selected.backgroundColor).toBe(LIGHT.newBg);
+    expect(selected.boxShadow).toBe(`inset 2px 0 0 ${LIGHT.brand}`);
+  });
+
+  it('has one 2px focus ring that never uses the accent', () => {
+    for (const [mode, t] of [['light', LIGHT], ['dark', DARK]] as const) {
+      const { theme, c } = overrides(mode, '#2f7d6d');
+      const base = c.MuiCssBaseline?.styleOverrides as Record<string, Record<string, unknown>>;
+      expect(base['*:focus-visible']).toEqual({ outline: `2px solid ${t.focus}`, outlineOffset: '2px' });
+      expect(base['*:focus-visible'].outline).not.toContain('#2f7d6d');
+      expect(theme.focusVisible?.outlineColor).toBe(t.focus);
+    }
+  });
+
+  it('sets monospace for code and a tabular class in the baseline', () => {
+    const { c } = overrides();
+    const base = c.MuiCssBaseline?.styleOverrides as Record<string, Record<string, unknown>>;
+    expect(base['code, kbd, pre, samp'].fontFamily).toMatch(/^"IBM Plex Mono"/);
+    expect(base['.tabular']).toEqual({ fontVariantNumeric: 'tabular-nums' });
+  });
+});

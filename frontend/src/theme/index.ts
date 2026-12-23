@@ -17,7 +17,8 @@ export { DARK, FONT, LIGHT, RADIUS, SOFT_SHADOW, tokensFor, type NmTokens } from
 import { createTheme, type PaletteMode, type Shadows } from '@mui/material';
 import { resolveAccent } from './accent';
 import { contrast, mix } from './contrast';
-import { cssVariables, FONT, RADIUS, SOFT_SHADOW, tokensFor } from './tokens';
+import { componentOverrides } from './components';
+import { FONT, RADIUS, SOFT_SHADOW, tokensFor } from './tokens';
 
 // Navy. The admin accent no longer replaces it.
 export const DEFAULT_LIGHT_PRIMARY = '#1f3a5f';
@@ -94,6 +95,12 @@ export const getTheme = (mode: PaletteMode, accentColor?: string) => {
       warning: { main: t.warn, light: t.warnBg, contrastText: t.onDown },
       error: { main: t.down, light: t.downBg, contrastText: t.onDown },
       info: { main: t.new, light: t.newBg, contrastText: t.onBrand },
+      // DataGrid surfaces: raised body, header band.
+      DataGrid: {
+        bg: t.surfaceRaised,
+        headerBg: t.surfaceBand,
+        pinnedBg: t.surfaceRaised,
+      },
     },
     typography: {
       fontFamily: FONT.sans,
@@ -147,30 +154,14 @@ export const getTheme = (mode: PaletteMode, accentColor?: string) => {
       borderRadius: RADIUS.card,
     },
     shadows: shadowsFor(mode),
-    components: {
-      MuiCssBaseline: {
-        styleOverrides: {
-          // The tokens of the active mode as --nm-* variables, for plain
-          // CSS (src/index.css) and the few sx values that need them.
-          ':root': {
-            ...cssVariables(nm),
-            colorScheme: mode,
-          },
-        },
-      },
-      MuiTypography: {
-        defaultProps: {
-          variantMapping: { kpi: 'div', mono: 'span' },
-        },
-      },
-      MuiButton: {
-        styleOverrides: {
-          root: {
-            textTransform: 'none',
-            fontWeight: 600,
-          },
-        },
-      },
+    // MUI's keyboard focus ring on the Mui-focusVisible state (controls
+    // whose real input is hidden, such as Checkbox and Switch). Same ring
+    // as the global :focus-visible rule: 2px, offset 2px, never the accent.
+    focusVisible: {
+      outlineColor: t.focus,
+      outlineWidth: 2,
+      outlineOffset: 2,
     },
+    components: componentOverrides(nm, mode),
   });
 };

@@ -12,6 +12,20 @@ version number means and how deprecations work.
 
 ### Changed
 
+- **New look for buttons, cards, tables and forms.** Buttons are pills with
+  no shadow, 40px tall (44px on touch screens); secondary buttons have a
+  raised fill and a strong edge. Cards, panels, the top bar and the side
+  menu are flat with a 1px border. Menus, dialogs and tooltips float on one
+  soft shadow. The active page in the side menu has navy text, bold, and a
+  2px accent bar; the active tab has a 2px accent line. Status chips and
+  alerts use the status fill with the status colour for text or the 4px
+  left edge. Inputs have a strong outline and a 2px navy outline on focus.
+  Tables and data grids have a header band, row lines, a band on hover, and
+  a navy bar on selected rows. Every control shows the same 2px navy focus
+  ring (pale navy in dark mode), never the accent colour. Button ripples are
+  off. KPI numbers on the Dashboard and Admin tiles are now in the body text
+  colour; the tile colour stays on the icon.
+
 - **New palette and fonts, the same as the website.** The web app uses the
   Field Notebook colours: navy (`#1f3a5f`, pale navy `#a9c1e0` in dark
   mode) on a warm paper ground (`#f7f4ee`, ink `#14181e` in dark mode), and
