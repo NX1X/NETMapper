@@ -21,8 +21,8 @@ Set NETMAPPER_SECRETS_PROVIDER to one of:
                     define the same key, the env var wins.
   <plugin>        - plugins can register more providers through
                     netmapper.extensions.register_secrets_provider().
-                    The "vault" provider (HashiCorp Vault) is part of
-                    NETMapper Pro.
+                    The "vault" provider (HashiCorp Vault) comes from
+                    an extension.
 
 Call sites
 ----------
@@ -266,7 +266,7 @@ def _select_provider() -> SecretsProvider:
         "Unknown NETMAPPER_SECRETS_PROVIDER=%r; falling back to 'env'.%s",
         provider_name,
         (
-            " The 'vault' provider is part of NETMapper Pro."
+            " The 'vault' provider comes from an extension."
             if provider_name == "vault"
             else ""
         ),

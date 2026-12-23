@@ -43,13 +43,14 @@ def _no_secure_cookies(monkeypatch):
 @pytest.mark.unit
 @pytest.mark.api_tokens
 class TestGenerateToken:
-    def test_token_length_is_32(self):
+    def test_token_length_is_42(self):
         token, prefix = generate_token()
-        assert len(token) == 32
+        assert len(token) == 42
 
-    def test_prefix_is_first_8_chars(self):
+    def test_prefix_is_marker_plus_8_body_chars(self):
         token, prefix = generate_token()
-        assert prefix == token[:8]
+        assert prefix == token[:12]
+        assert prefix.startswith("nmt_")
 
     def test_tokens_are_unique(self):
         t1, _ = generate_token()
@@ -127,10 +128,11 @@ class TestApiTokenEndpoints:
         assert resp.status_code == 201, resp.text
         body = resp.json()
         assert "plaintext_token" in body
-        assert len(body["plaintext_token"]) == 32
+        assert len(body["plaintext_token"]) == 42
+        assert body["plaintext_token"].startswith("nmt_")
         assert body["name"] == "ci-bot"
         assert body["scope"] == "read"
-        assert body["token_prefix"] == body["plaintext_token"][:8]
+        assert body["token_prefix"] == body["plaintext_token"][:12]
         # The response MUST NOT contain token_hash
         assert "token_hash" not in body
 
@@ -338,7 +340,9 @@ class TestApiTokenEndpoints:
         rotate_body = rotate_resp.json()
         new_plaintext = rotate_body["plaintext_token"]
         assert new_plaintext != old_plaintext
-        assert len(new_plaintext) == 32
+        assert len(new_plaintext) == 42
+        assert new_plaintext.startswith("nmt_")
+        assert rotate_body["token_prefix"] == new_plaintext[:12]
 
         # Drop the admin session cookie before the Bearer-only assertions:
         # the auth dependency prefers cookie over Bearer, and a valid admin

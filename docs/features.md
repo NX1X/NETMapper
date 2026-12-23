@@ -79,6 +79,10 @@ The full feature list of NETMapper Core. The README has a short summary.
 - **Prometheus metrics** - `/metrics` endpoint for scraping.
 - **Helm chart (beta)** - `helm/netmapper/` chart for Kubernetes deployments.
   Single replica; not yet exercised in CI.
+- **Terraform modules (beta)** - starter modules under `terraform/`: AWS,
+  Azure, GCP, OCI, DigitalOcean, Linode, Proxmox VE and vSphere. Beta, from
+  0.2.0: Hetzner Cloud (`terraform/hetzner`) and Nutanix AHV
+  (`terraform/nutanix`). See [install/terraform.md](install/terraform.md).
 - **Bare-metal install** - `scripts/install-baremetal.sh` + systemd unit.
 
 ## Supported gear

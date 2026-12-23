@@ -1,7 +1,8 @@
-// Single import point for edition extensions. `@netmapper/pro` resolves to
-// src/pro/index.tsx when an edition module is present, else to ./pro-stub.ts
-// (see vite.config.ts, vitest.config.ts and tsconfig.app.json).
-import manifest from '@netmapper/pro';
+// Single import point for edition extensions. `@netmapper/extension-ui`
+// resolves to src/extension-ui/index.tsx when an edition module is present,
+// else to ./extension-ui-stub.ts (see vite.config.ts, vitest.config.ts and
+// tsconfig.app.json).
+import manifest from '@netmapper/extension-ui';
 import type { EditionManifest } from './types';
 
 export const extensions: EditionManifest = manifest;

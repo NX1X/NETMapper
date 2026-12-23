@@ -22,5 +22,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["vite.config.ts", "pro-alias.ts"]
+  "include": ["vite.config.ts", "extension-ui-alias.ts"]
 }

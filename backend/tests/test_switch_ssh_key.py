@@ -98,6 +98,13 @@ class TestSwitchCreateAuthMethod:
         for switch_data in list_resp.json():
             assert "ssh_key_private" not in switch_data
             assert "ssh_key_passphrase" not in switch_data
+            assert "password" not in switch_data
+            # The login name and port are returned; key material is not.
+            assert switch_data["username"] == "admin"
+            assert switch_data["port"] == 22
+            assert switch_data["has_ssh_key"] is True
+            assert "PRIVATE KEY" not in repr(switch_data)
+            assert "passphrase123" not in repr(switch_data)
 
     def test_has_ssh_key_false_for_password_auth(self, client, admin_headers):
         """has_ssh_key must be False when no key was provided."""

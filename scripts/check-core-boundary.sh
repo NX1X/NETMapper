@@ -51,14 +51,17 @@ check() { # check <description> <grep -E pattern> [extra grep args...]
 }
 
 # --- generic checks -----------------------------------------------------------
-check "imports of the Pro package"   '^[[:space:]]*(from|import) netmapper[_]pro' --include='*.py'
-check "imports of the Pro UI module"  "from ['\"](\.\./)+pro/" --include='*.ts' --include='*.tsx'
-check "Pro package name"              'netmapper[_]pro'
+check "imports of a private extension package"   '^[[:space:]]*(from|import) netmapper[_]pro' --include='*.py'
+check "imports of a private extension UI module" "from ['\"](\.\./)+(pro|extension-ui)/" --include='*.ts' --include='*.tsx'
+check "private extension package name"          'netmapper[_]pro'
 # The distribution name in any case and with '-', '_' or '.' between the two
 # words. A letter, digit or '_' after it is not a hit, so the
-# NETMAPPER_PROBE_* settings, the netmapper-prometheus container and the
-# NETMAPPER_PRO_UI build variable pass.
-check "Pro distribution name"         'netmapper[-_.]pro([^[:alnum:]_]|$)' -i
+# NETMAPPER_PROBE_* settings and the netmapper-prometheus container pass.
+check "private extension distribution name"     'netmapper[-_.]pro([^[:alnum:]_]|$)' -i
+# The old names of the extension UI hook (renamed to extension-ui in 0.2.0)
+# must never come back. CHANGELOG.md records the rename, so it is skipped.
+check "old extension UI alias"                  '@netmapper[/]pro([^[:alnum:]_]|$)' --exclude='CHANGELOG.md'
+check "old extension UI variable"               'NETMAPPER[_]PRO[_]UI' --exclude='CHANGELOG.md'
 check "personal filesystem paths"     '/home/[a-z0-9_-]+/|/mnt/[a-z]/tech-projects'
 check "Keygen licensing code"         'api\.keygen\.sh|KEYGEN[_]ACCOUNT_ID|NETMAPPER[_]LICENSE_' --exclude-dir=alembic
 # A real PEM block has the header alone on its line (or closing a string
@@ -71,8 +74,11 @@ check "private key material"          'BEGIN ((RSA|EC|OPENSSH|DSA|ENCRYPTED) )?P
 stray="$(find . -path ./.git -prune -o -path ./node_modules -prune -o \( -name '*.db' -o -name '*.db-*' -o -name '*.sqlite' -o -name '*.sqlite3' -o -name '.env' -o -name '*.pem' -o -name '*.key' \) -print | grep -v '/\.mypy_cache/' || true)"
 if [ -n "$stray" ]; then echo "BOUNDARY CHECK FAILED: database, .env or key files present" >&2; echo "$stray" | head >&2; fail=1; fi
 
-# Pro code and private working files must not exist in a Core tree.
-for f in ee frontend/src/pro CLAUDE.md brand .gitlab-ci.yml; do
+# Private extension code, the extension UI drop-in folder (old and new name),
+# the old names of the hook files and private working files must not exist in
+# a Core tree.
+for f in ee frontend/src/pro frontend/src/extension-ui frontend/pro-alias.ts \
+  frontend/src/extensions/pro-stub.ts CLAUDE.md brand .gitlab-ci.yml; do
   if [ -e "$f" ]; then echo "BOUNDARY CHECK FAILED: $f exists in the Core tree" >&2; fail=1; fi
 done
 

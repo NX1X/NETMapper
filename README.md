@@ -61,6 +61,7 @@ Other ways to install:
   `docker-compose.yml` plus a `.env`, or a sparse git clone:
   [docs/install/docker-compose.md](docs/install/docker-compose.md).
 - Helm chart (beta): [docs/install/helm.md](docs/install/helm.md).
+- Terraform modules (beta): [docs/install/terraform.md](docs/install/terraform.md).
 - Bare-metal: [docs/install/baremetal.md](docs/install/baremetal.md).
 
 Each release publishes the same three images, with the same digests, to
@@ -155,6 +156,7 @@ a dedicated scanner module yet.
 |------|------|
 | Install - Docker Compose | [docs/install/docker-compose.md](docs/install/docker-compose.md) |
 | Install - Helm (beta) | [docs/install/helm.md](docs/install/helm.md) |
+| Install - Terraform (beta) | [docs/install/terraform.md](docs/install/terraform.md) |
 | Install - bare-metal | [docs/install/baremetal.md](docs/install/baremetal.md) |
 | Configuration | [docs/configuration.md](docs/configuration.md) |
 | Features | [docs/features.md](docs/features.md) |

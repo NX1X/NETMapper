@@ -8,7 +8,7 @@ import { Admin } from './Admin';
 import { ToastProvider } from '../components/ToastProvider';
 
 // NETMapper Core: the empty edition manifest, so no "custom-roles" feature.
-vi.mock('@netmapper/pro', async () => await import('../extensions/pro-stub'));
+vi.mock('@netmapper/extension-ui', async () => await import('../extensions/extension-ui-stub'));
 
 vi.mock('../services/api', () => ({
   adminApi: {

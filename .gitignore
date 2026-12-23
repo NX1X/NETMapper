@@ -166,6 +166,9 @@ terraform/**/terraform.tfvars
 terraform/**/crash.log
 
 # Optional extension UI module, copied in at build time. Never committed.
+# frontend/src/pro/ is the folder name before 0.2.0. It stays ignored so an
+# old extension checkout is never committed either.
+frontend/src/extension-ui/
 frontend/src/pro/
 
 # scripts/dev-verify.sh session logs

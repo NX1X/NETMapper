@@ -1,7 +1,9 @@
 // Edit Switch dialog tests.
-// The API never returns stored credentials, username or port. An edit must
-// not ask for them again: blank fields are left out of the PUT body, and the
-// server keeps the stored values.
+// GET /switches returns username and port, so the dialog prefills them. It
+// never returns a password or SSH key, so an edit must not ask for them
+// again: blank fields are left out of the PUT body, and the server keeps the
+// stored values. A switch from an older server without username or port
+// still saves with those fields left out.
 //
 // The DataGrid does not render rows in jsdom, so these tests use the xs
 // viewport, where the page renders one card (with an Edit button) per switch.
@@ -53,11 +55,25 @@ import { switchApi } from '../services/api';
 
 const noop = async () => {};
 
-// The list API returns no username, port or secrets.
-const passwordSwitch = {
+// The list API returns username and port, never secrets.
+const passwordSwitch: Switch = {
   id: 7,
   name: 'core-1',
   ip_address: '10.0.0.7',
+  username: 'netops',
+  device_type: 'cisco_ios',
+  port: 2222,
+  is_active: true,
+  last_scan: null,
+  auth_method: 'password',
+  has_ssh_key: false,
+};
+
+// Shape from a server older than this change: no username or port.
+const legacySwitch = {
+  id: 9,
+  name: 'old-1',
+  ip_address: '10.0.0.9',
   device_type: 'cisco_ios',
   is_active: true,
   last_scan: null,
@@ -65,14 +81,14 @@ const passwordSwitch = {
   has_ssh_key: false,
 } as unknown as Switch;
 
-const keySwitch = {
+const keySwitch: Switch = {
   ...passwordSwitch,
   id: 8,
   name: 'edge-1',
   ip_address: '10.0.0.8',
   auth_method: 'ssh_key',
   has_ssh_key: true,
-} as unknown as Switch;
+};
 
 function mockXsViewport() {
   Object.defineProperty(window, 'matchMedia', {
@@ -115,12 +131,15 @@ afterEach(() => {
 });
 
 describe('<Switches /> - edit dialog', () => {
-  it('saves without re-entering password, username or port', { timeout: 15000 }, async () => {
+  it('prefills username and port from the list data', { timeout: 15000 }, async () => {
     renderWith([passwordSwitch]);
     const dialog = await openEdit('core-1');
 
+    expect(within(dialog).getByLabelText(/^username/i)).toHaveValue('netops');
+    expect(within(dialog).getByLabelText(/^port/i)).toHaveValue(2222);
+    // The password field stays blank: the API never returns it.
+    expect(within(dialog).getByLabelText(/^password/i)).toHaveValue('');
     expect(within(dialog).getByText(/leave blank to keep existing password/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/leave blank to keep the stored username/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/leave blank to keep the stored device type/i)).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole('button', { name: /^update$/i }));
@@ -133,6 +152,29 @@ describe('<Switches /> - edit dialog', () => {
     expect(body).toEqual({
       name: 'core-1',
       ip_address: '10.0.0.7',
+      username: 'netops',
+      port: 2222,
+      device_type: 'cisco_ios',
+      auth_method: 'password',
+    });
+  });
+
+  it('saves a switch without username or port in the list data', { timeout: 15000 }, async () => {
+    renderWith([legacySwitch]);
+    const dialog = await openEdit('old-1');
+
+    expect(within(dialog).getByText(/leave blank to keep the stored username/i)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^update$/i }));
+
+    await waitFor(() => {
+      expect(switchApi.update).toHaveBeenCalledTimes(1);
+    });
+    const [id, body] = vi.mocked(switchApi.update).mock.calls[0];
+    expect(id).toBe(9);
+    expect(body).toEqual({
+      name: 'old-1',
+      ip_address: '10.0.0.9',
       device_type: 'cisco_ios',
       auth_method: 'password',
     });
