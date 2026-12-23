@@ -744,6 +744,9 @@
           "is_active": {
             "title": "Is Active"
           },
+          "is_service_account": {
+            "title": "Is Service Account"
+          },
           "job_title": {
             "title": "Job Title"
           },
@@ -1444,6 +1447,15 @@
           "name": {
             "title": "Name"
           },
+          "owner_id": {
+            "title": "Owner Id"
+          },
+          "owner_is_service_account": {
+            "title": "Owner Is Service Account"
+          },
+          "owner_username": {
+            "title": "Owner Username"
+          },
           "plaintext_token": {
             "title": "Plaintext Token"
           },
@@ -1467,6 +1479,8 @@
           "created_at",
           "revoked_at",
           "is_active",
+          "owner_id",
+          "owner_username",
           "plaintext_token"
         ],
         "title": "ApiTokenCreateResponse",
@@ -1493,6 +1507,15 @@
           "name": {
             "title": "Name"
           },
+          "owner_id": {
+            "title": "Owner Id"
+          },
+          "owner_is_service_account": {
+            "title": "Owner Is Service Account"
+          },
+          "owner_username": {
+            "title": "Owner Username"
+          },
           "revoked_at": {
             "title": "Revoked At"
           },
@@ -1512,7 +1535,9 @@
           "last_used_at",
           "created_at",
           "revoked_at",
-          "is_active"
+          "is_active",
+          "owner_id",
+          "owner_username"
         ],
         "title": "ApiTokenResponse",
         "type": "object"
@@ -1528,6 +1553,9 @@
           },
           "actor_username": {
             "title": "Actor Username"
+          },
+          "api_token_id": {
+            "title": "Api Token Id"
           },
           "context": {
             "title": "Context"
@@ -2798,6 +2826,9 @@
           "is_active": {
             "title": "Is Active"
           },
+          "is_service_account": {
+            "title": "Is Service Account"
+          },
           "is_superuser": {
             "title": "Is Superuser"
           },
@@ -2812,6 +2843,9 @@
           },
           "token_expires_at": {
             "title": "Token Expires At"
+          },
+          "token_id": {
+            "title": "Token Id"
           },
           "token_name": {
             "title": "Token Name"
@@ -4029,6 +4063,38 @@
           "detail"
         ],
         "title": "SchemaDriftItem",
+        "type": "object"
+      },
+      "ServiceUserCreate": {
+        "description": "Body for POST /admin/service-users.\n\nA service user has no password and cannot sign in. ``role`` is a\nbuilt-in role other than ``admin`` (``viewer`` or ``operator``); assign\na custom role afterwards with ``POST /admin/users/{id}/role``.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "role": {
+            "default": "viewer",
+            "title": "Role",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "title": "ServiceUserCreate",
         "type": "object"
       },
       "SwitchCreate": {
@@ -5348,9 +5414,27 @@
     },
     "/admin/api-tokens": {
       "get": {
-        "description": "List all API tokens owned by the current admin user.\n\nReturns metadata only: never token_hash or plaintext. ``is_active``\nis derived from revoked_at and expires_at.",
+        "description": "List the API tokens the admin manages, newest first.\n\nWithout ``user_id``: the admin's own tokens and the tokens of every\nservice user. ``owner_*`` fields name the user each token acts as.\nWith ``user_id``: only that user's tokens; 404 unless it is the admin\nor a service user.\n\nReturns metadata only: never token_hash or plaintext. ``is_active``\nis derived from revoked_at and expires_at.",
         "operationId": "list_api_tokens_admin_api_tokens_get",
         "parameters": [
+          {
+            "description": "Only the tokens of this user: yourself or a service user. Omit for your own tokens plus those of every service user.",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the tokens of this user: yourself or a service user. Omit for your own tokens plus those of every service user.",
+              "title": "User Id"
+            }
+          },
           {
             "in": "cookie",
             "name": "access_token",
@@ -5405,7 +5489,7 @@
         ]
       },
       "post": {
-        "description": "Create a new service-account API token for the current admin user.\n\nThe plaintext token is returned in the response body exactly ONCE. It\nis not stored anywhere and cannot be retrieved again. Copy it immediately.\n\n``scope`` is a space-separated list of scopes from\n``api_tokens.valid_scopes()``. Core accepts only ``read`` (GET, HEAD and\nOPTIONS) and ``write`` (the creator's permissions). An edition plugin\nmay register more scopes; any other value returns 422.\n\n``expires_in_days`` is optional. Omit for a never-expiring token.\n\nAudit: writes api_token.create to the AuditLog (context includes name,\nscope, expires_at - never the token itself).",
+        "description": "Create a new service-account API token for the current admin user.\n\nThe plaintext token is returned in the response body exactly ONCE. It\nis not stored anywhere and cannot be retrieved again. Copy it immediately.\n\n``scope`` is a space-separated list of scopes from\n``api_tokens.valid_scopes()``. Core accepts only ``read`` (GET, HEAD and\nOPTIONS) and ``write`` (the creator's permissions). An edition plugin\nmay register more scopes; any other value returns 422.\n\n``expires_in_days`` is optional. Omit for a never-expiring token.\n\nAudit: writes api_token.create to the AuditLog (context includes name,\nscope, expires_at - never the token itself).\n\nThe token acts with the admin's own permissions. For a token with less\npower, create a service user (``POST /admin/service-users``) and use\n``POST /admin/users/{id}/api-tokens``.",
         "operationId": "create_api_token_admin_api_tokens_post",
         "parameters": [
           {
@@ -5502,7 +5586,7 @@
     },
     "/admin/api-tokens/{token_id}": {
       "delete": {
-        "description": "Revoke an API token by setting revoked_at = now.\n\nThe row is NOT deleted (audit history). The token is immediately rejected\nby the auth dependency after this call returns.\n\nReturns 404 if the token does not exist or belongs to a different user.\n\nAudit: writes api_token.revoke to the AuditLog.",
+        "description": "Revoke an API token by setting revoked_at = now.\n\nThe row is NOT deleted (audit history). The token is immediately rejected\nby the auth dependency after this call returns.\n\nReturns 404 if the token does not exist or belongs to another user who\nis not a service user.\n\nAudit: writes api_token.revoke to the AuditLog.",
         "operationId": "revoke_api_token_admin_api_tokens__token_id__delete",
         "parameters": [
           {
@@ -5591,7 +5675,7 @@
     },
     "/admin/api-tokens/{token_id}/rotate": {
       "post": {
-        "description": "Issue a new plaintext token for an existing token record.\n\nThe old token is rejected immediately after this call. The new plaintext\nis returned in the response body exactly ONCE (same semantics as POST\n/admin/api-tokens).\n\nReturns 404 if the token does not exist or belongs to a different user.\nReturns 400 if the token is already revoked (rotate a revoked token is\nsemantically odd; create a new one instead).\n\nAudit: writes api_token.rotate to the AuditLog.",
+        "description": "Issue a new plaintext token for an existing token record.\n\nThe old token is rejected immediately after this call. The new plaintext\nis returned in the response body exactly ONCE (same semantics as POST\n/admin/api-tokens).\n\nReturns 404 if the token does not exist or belongs to another user who\nis not a service user.\nReturns 400 if the token is already revoked (rotate a revoked token is\nsemantically odd; create a new one instead).\n\nAudit: writes api_token.rotate to the AuditLog.",
         "operationId": "rotate_api_token_admin_api_tokens__token_id__rotate_post",
         "parameters": [
           {
@@ -5687,7 +5771,7 @@
     },
     "/admin/audit-log": {
       "get": {
-        "description": "Paged audit log with total count. Admin-only.\n\nMirrors ``GET /audit-log`` with added ``offset`` and\n``from_time``/``to_time`` aliases plus a ``total`` count field.",
+        "description": "Paged audit log with total count. Admin-only.\n\nMirrors ``GET /audit-log`` with added ``offset`` and\n``from_time``/``to_time`` aliases plus a ``total`` count field. Each row\nalso names the API token behind the request (``api_token_id``,\n``api_token_name``, ``api_token_prefix``; null for a web session).",
         "operationId": "list_admin_audit_log_admin_audit_log_get",
         "parameters": [
           {
@@ -5786,6 +5870,24 @@
                 }
               ],
               "title": "To Time"
+            }
+          },
+          {
+            "description": "Only rows of requests made with this API token",
+            "in": "query",
+            "name": "api_token_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only rows of requests made with this API token",
+              "title": "Api Token Id"
             }
           },
           {
@@ -6014,6 +6116,24 @@
               ],
               "description": "Filter by target id",
               "title": "Target Id"
+            }
+          },
+          {
+            "description": "Filter by the API token that made the request",
+            "in": "query",
+            "name": "api_token_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by the API token that made the request",
+              "title": "Api Token Id"
             }
           },
           {
@@ -7674,6 +7794,103 @@
         ]
       }
     },
+    "/admin/service-users": {
+      "post": {
+        "description": "Create a service user. Admin-only, cookie session + CSRF.\n\nA service user has no usable password: the stored hash is of a random\nvalue that is never shown. Every login path refuses it. It exists to own\nAPI tokens (``POST /admin/users/{id}/api-tokens``), so a token acts with\nthis user's role instead of an admin's. ``admin`` is refused.\n\nAudit: ``admin.service_user.create``.",
+        "operationId": "create_service_user_admin_service_users_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceUserCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create a service user (owns API tokens, cannot sign in)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/settings": {
       "get": {
         "description": "Return all settings, each with where its current value came from.\n\n``source`` is \"env\", \"database\" or \"default\". A setting with\n``pinned_by_env`` is read-only here: the environment variable named in\n``env_var`` wins, and the UI greys the field out rather than letting an\nadmin make a change that would have no effect.",
@@ -8459,6 +8676,112 @@
           }
         ],
         "summary": "Partial-update a user",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{user_id}/api-tokens": {
+      "post": {
+        "description": "Create an API token that acts as the service user ``user_id``.\n\nAdmin-only, cookie session + CSRF (an API token gets 403). The token\ngets the role of the service user (viewer, operator or a custom role),\nnot the admin's. Its scope still limits it: ``read`` allows only GET,\nHEAD and OPTIONS. The plaintext is in this response only.\n\nResponses: 201 with the token; 404 when the user does not exist; 400\nwhen the user is not a service user or is disabled; 422 on a bad scope.\n\nAudit: ``api_token.create`` with the owner in the context.",
+        "operationId": "create_service_user_api_token_admin_users__user_id__api_tokens_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiTokenCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiTokenCreateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create an API token owned by a service user",
         "tags": [
           "admin"
         ]

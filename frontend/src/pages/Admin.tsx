@@ -56,6 +56,7 @@ import {
   Delete as DeleteIcon,
   Edit as EditIcon,
   ExpandMore as ExpandMoreIcon,
+  Key as KeyIcon,
   LockReset as LockResetIcon,
   ManageAccounts as ManageAccountsIcon,
   Refresh as RefreshIcon,
@@ -70,6 +71,9 @@ import { useToast } from '../hooks/useToast';
 import type {
   AdminUser,
   AdminUserCreateInput,
+  ApiToken,
+  ApiTokenCreated,
+  ApiTokenCreateInput,
   AuditLogExportFilters,
   AuditLogQuery,
   AuditLogRow,
@@ -115,6 +119,12 @@ function roleChipColor(
   role: string
 ): 'default' | 'primary' | 'secondary' | 'warning' | 'error' | 'info' | 'success' {
   return ROLE_COLORS[role] ?? 'default';
+}
+
+/** "name" or "prefix" or "#id" of the API token behind an audit row; null for a session. */
+function auditTokenLabel(row: AuditLogRow): string | null {
+  if (row.api_token_id === null || row.api_token_id === undefined) return null;
+  return row.api_token_name || row.api_token_prefix || `#${row.api_token_id}`;
 }
 
 function formatDate(iso: string | null): string {
@@ -377,6 +387,10 @@ interface TempPasswordDialogProps {
   username: string;
   tempPassword: string;
   onClose: () => void;
+  /** Overrides for other one-time secrets (an API token). */
+  title?: string;
+  warning?: string;
+  copyAriaLabel?: string;
 }
 
 const TempPasswordDialog: React.FC<TempPasswordDialogProps> = ({
@@ -384,6 +398,9 @@ const TempPasswordDialog: React.FC<TempPasswordDialogProps> = ({
   username,
   tempPassword,
   onClose,
+  title,
+  warning,
+  copyAriaLabel = 'copy temp password',
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -399,11 +416,11 @@ const TempPasswordDialog: React.FC<TempPasswordDialogProps> = ({
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Temporary Password for {username}</DialogTitle>
+      <DialogTitle>{title ?? `Temporary Password for ${username}`}</DialogTitle>
       <DialogContent>
         <Alert severity="warning" sx={{ mb: 2 }}>
-          This password is shown only once. Copy it now before closing.
-          The user must change it on first login.
+          {warning ??
+            'This password is shown only once. Copy it now before closing. The user must change it on first login.'}
         </Alert>
         <Box
           sx={{
@@ -423,7 +440,7 @@ const TempPasswordDialog: React.FC<TempPasswordDialogProps> = ({
             <IconButton
               onClick={handleCopy}
               size="small"
-              aria-label="copy temp password"
+              aria-label={copyAriaLabel}
             >
               {copied ? <CheckCircleIcon color="success" /> : <CopyIcon />}
             </IconButton>
@@ -440,11 +457,332 @@ const TempPasswordDialog: React.FC<TempPasswordDialogProps> = ({
 };
 
 // ============================================================
+// Service users: create, and manage their API tokens
+// ============================================================
+
+/** Error text from an ApiError body ({detail}) or an Error. */
+function apiErrorText(err: unknown, fallback: string): string {
+  if (err && typeof err === 'object' && 'data' in err) {
+    const data = (err as { data: unknown }).data;
+    if (data && typeof data === 'object' && 'detail' in data) {
+      const detail = (data as { detail: unknown }).detail;
+      if (typeof detail === 'string') return detail;
+    }
+  }
+  if (err instanceof Error) return err.message;
+  return fallback;
+}
+
+interface AddServiceUserDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onCreated: () => void;
+}
+
+const AddServiceUserDialog: React.FC<AddServiceUserDialogProps> = ({
+  open,
+  onClose,
+  onCreated,
+}) => {
+  const [username, setUsername] = useState('');
+  const [role, setRole] = useState('viewer');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleClose = () => {
+    setUsername('');
+    setRole('viewer');
+    setError(null);
+    setSubmitting(false);
+    onClose();
+  };
+
+  const handleSubmit = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await adminApi.createServiceUser({ username: username.trim(), role });
+      onCreated();
+      handleClose();
+    } catch (err: unknown) {
+      setError(apiErrorText(err, 'Failed to create service user.'));
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Add Service User</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <Alert severity="info">
+            A service user cannot sign in. It only owns API tokens, and its
+            tokens act with its role. Give it the smallest role it needs.
+          </Alert>
+          {error && <Alert severity="error">{error}</Alert>}
+          <TextField
+            label="Username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            helperText="For example agent-inventory. Letters, digits and . _ @ : -"
+            required
+            autoFocus
+            fullWidth
+            slotProps={{ htmlInput: { maxLength: 64 } }}
+          />
+          <FormControl fullWidth>
+            <InputLabel id="service-user-role-label">Role</InputLabel>
+            <Select
+              labelId="service-user-role-label"
+              value={role}
+              label="Role"
+              onChange={(e) => setRole(e.target.value)}
+            >
+              <MenuItem value="viewer">viewer</MenuItem>
+              <MenuItem value="operator">operator</MenuItem>
+            </Select>
+          </FormControl>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={handleClose} disabled={submitting}>
+          Cancel
+        </Button>
+        <Button
+          onClick={handleSubmit}
+          variant="contained"
+          disabled={submitting || !username.trim()}
+        >
+          {submitting ? <CircularProgress size={20} /> : 'Create Service User'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+interface ServiceUserTokensDialogProps {
+  user: AdminUser | null;
+  onClose: () => void;
+}
+
+const ServiceUserTokensDialog: React.FC<ServiceUserTokensDialogProps> = ({
+  user,
+  onClose,
+}) => {
+  const [tokens, setTokens] = useState<ApiToken[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [scope, setScope] = useState('read');
+  const [expiresDays, setExpiresDays] = useState<string>('30');
+  const [submitting, setSubmitting] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<ApiToken | null>(null);
+  const [created, setCreated] = useState<ApiTokenCreated | null>(null);
+
+  const userId = user?.id ?? null;
+
+  // Bumped after a create or revoke to reload the list.
+  const [reloadKey, setReloadKey] = useState(0);
+  const load = () => setReloadKey((k) => k + 1);
+
+  // The parent mounts one dialog per user (key = user id), so the form
+  // state starts fresh for each user; this only loads the list.
+  React.useEffect(() => {
+    if (userId === null) return;
+    let cancelled = false;
+    adminApi.listUserApiTokens(userId).then(
+      (rows) => {
+        if (!cancelled) setTokens(rows);
+      },
+      (err: unknown) => {
+        if (!cancelled) setError(apiErrorText(err, 'Failed to load tokens.'));
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, reloadKey]);
+
+  const handleCreate = async () => {
+    if (userId === null) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const input: ApiTokenCreateInput = { name: name.trim(), scope };
+      if (expiresDays !== 'never') input.expires_in_days = Number(expiresDays);
+      const result = await adminApi.createUserApiToken(userId, input);
+      setCreated(result);
+      setName('');
+      load();
+    } catch (err: unknown) {
+      setError(apiErrorText(err, 'Failed to create token.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRevoke = async () => {
+    if (!revokeTarget) return;
+    try {
+      await adminApi.revokeApiToken(revokeTarget.id);
+      setRevokeTarget(null);
+      load();
+    } catch (err: unknown) {
+      setRevokeTarget(null);
+      setError(apiErrorText(err, 'Failed to revoke token.'));
+    }
+  };
+
+  return (
+    <Dialog open={user !== null} onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle>API tokens of {user?.username}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <Alert severity="info">
+            These tokens act as {user?.username} with the role{' '}
+            <strong>{user?.role}</strong>. A read token may only read and
+            cannot run network probes.
+          </Alert>
+          {error && (
+            <Alert severity="error" onClose={() => setError(null)}>
+              {error}
+            </Alert>
+          )}
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+            <TextField
+              label="Token name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              size="small"
+              sx={{ flex: 1 }}
+              slotProps={{ htmlInput: { maxLength: 120 } }}
+            />
+            <FormControl size="small" sx={{ minWidth: 120 }}>
+              <InputLabel id="token-scope-label">Scope</InputLabel>
+              <Select
+                labelId="token-scope-label"
+                value={scope}
+                label="Scope"
+                onChange={(e) => setScope(e.target.value)}
+              >
+                <MenuItem value="read">read</MenuItem>
+                <MenuItem value="write">write</MenuItem>
+              </Select>
+            </FormControl>
+            <FormControl size="small" sx={{ minWidth: 140 }}>
+              <InputLabel id="token-expiry-label">Expires</InputLabel>
+              <Select
+                labelId="token-expiry-label"
+                value={expiresDays}
+                label="Expires"
+                onChange={(e) => setExpiresDays(e.target.value)}
+              >
+                <MenuItem value="30">in 30 days</MenuItem>
+                <MenuItem value="90">in 90 days</MenuItem>
+                <MenuItem value="365">in 365 days</MenuItem>
+                <MenuItem value="never">never</MenuItem>
+              </Select>
+            </FormControl>
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={handleCreate}
+              disabled={submitting || !name.trim() || !user?.is_active}
+            >
+              Create token
+            </Button>
+          </Stack>
+          {tokens === null ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+              <CircularProgress size={24} />
+            </Box>
+          ) : tokens.length === 0 ? (
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              No tokens yet.
+            </Typography>
+          ) : (
+            <Table size="small" aria-label="service user tokens">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Name</TableCell>
+                  <TableCell>Prefix</TableCell>
+                  <TableCell>Scope</TableCell>
+                  <TableCell>Expires</TableCell>
+                  <TableCell>Last used</TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell align="right">Actions</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {tokens.map((t) => (
+                  <TableRow key={t.id}>
+                    <TableCell>{t.name}</TableCell>
+                    <TableCell sx={{ fontFamily: 'monospace' }}>{t.token_prefix}</TableCell>
+                    <TableCell>{t.scope}</TableCell>
+                    <TableCell>{t.expires_at ? formatDate(t.expires_at) : 'Never'}</TableCell>
+                    <TableCell>{formatDate(t.last_used_at)}</TableCell>
+                    <TableCell>
+                      {t.is_active ? (
+                        <Chip label="Active" color="success" size="small" />
+                      ) : (
+                        <Chip
+                          label={t.revoked_at ? 'Revoked' : 'Expired'}
+                          size="small"
+                        />
+                      )}
+                    </TableCell>
+                    <TableCell align="right">
+                      {t.revoked_at === null && (
+                        <Tooltip title="Revoke token">
+                          <IconButton
+                            size="small"
+                            color="error"
+                            onClick={() => setRevokeTarget(t)}
+                            aria-label={`revoke token ${t.name}`}
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Close</Button>
+      </DialogActions>
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        title="Revoke Token"
+        message={`Revoke token "${revokeTarget?.name}"? Requests with it fail at once. This cannot be undone.`}
+        confirmLabel="Revoke"
+        onConfirm={handleRevoke}
+        onClose={() => setRevokeTarget(null)}
+      />
+      <TempPasswordDialog
+        open={created !== null}
+        username={user?.username ?? ''}
+        tempPassword={created?.plaintext_token ?? ''}
+        title={`New API token "${created?.name ?? ''}"`}
+        warning="This token is shown only once. Copy it now before closing. Store it like a password."
+        copyAriaLabel="copy api token"
+        onClose={() => setCreated(null)}
+      />
+    </Dialog>
+  );
+};
+
+// ============================================================
 // Tab A: Users
 // ============================================================
 
 const AdminUsers: React.FC = () => {
   const [addOpen, setAddOpen] = useState(false);
+  const [addServiceOpen, setAddServiceOpen] = useState(false);
+  const [tokensTarget, setTokensTarget] = useState<AdminUser | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [rotateTarget, setRotateTarget] = useState<AdminUser | null>(null);
   const [resetTarget, setResetTarget] = useState<AdminUser | null>(null);
@@ -548,9 +886,14 @@ const AdminUsers: React.FC = () => {
     {
       field: 'role',
       headerName: 'Role',
-      width: 110,
+      width: 190,
       renderCell: ({ row }: { row: AdminUser }) => (
-        <Chip label={row.role} color={roleChipColor(row.role)} size="small" />
+        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', height: '100%' }}>
+          <Chip label={row.role} color={roleChipColor(row.role)} size="small" />
+          {row.is_service_account && (
+            <Chip label="Service user" variant="outlined" size="small" />
+          )}
+        </Stack>
       ),
     },
     {
@@ -611,24 +954,38 @@ const AdminUsers: React.FC = () => {
               <ManageAccountsIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Reset password (generates temp)">
-            <IconButton
-              size="small"
-              onClick={() => setResetTarget(row)}
-              aria-label="reset password"
-            >
-              <LockResetIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title="Force password rotation on next login">
-            <IconButton
-              size="small"
-              onClick={() => setRotateTarget(row)}
-              aria-label="force password rotation"
-            >
-              <RotateIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
+          {row.is_service_account ? (
+            <Tooltip title="API tokens">
+              <IconButton
+                size="small"
+                onClick={() => setTokensTarget(row)}
+                aria-label="manage api tokens"
+              >
+                <KeyIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          ) : (
+            <>
+              <Tooltip title="Reset password (generates temp)">
+                <IconButton
+                  size="small"
+                  onClick={() => setResetTarget(row)}
+                  aria-label="reset password"
+                >
+                  <LockResetIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Force password rotation on next login">
+                <IconButton
+                  size="small"
+                  onClick={() => setRotateTarget(row)}
+                  aria-label="force password rotation"
+                >
+                  <RotateIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </>
+          )}
           <Tooltip title="Delete user">
             <IconButton
               size="small"
@@ -695,6 +1052,13 @@ const AdminUsers: React.FC = () => {
             </IconButton>
           </Tooltip>
           <Button
+            variant="outlined"
+            startIcon={<KeyIcon />}
+            onClick={() => setAddServiceOpen(true)}
+          >
+            Add Service User
+          </Button>
+          <Button
             variant="contained"
             startIcon={<AddIcon />}
             onClick={() => setAddOpen(true)}
@@ -736,6 +1100,18 @@ const AdminUsers: React.FC = () => {
         onClose={() => setAddOpen(false)}
         onCreated={refetch}
       />
+      <AddServiceUserDialog
+        open={addServiceOpen}
+        onClose={() => setAddServiceOpen(false)}
+        onCreated={refetch}
+      />
+      {tokensTarget && (
+        <ServiceUserTokensDialog
+          key={tokensTarget.id}
+          user={tokensTarget}
+          onClose={() => setTokensTarget(null)}
+        />
+      )}
       <ConfirmDialog
         open={deleteTarget !== null}
         title="Delete User"
@@ -1767,9 +2143,12 @@ const AdminAuditLog: React.FC = () => {
     {
       field: 'actor_username',
       headerName: 'Actor',
-      width: 130,
-      valueGetter: (_value: unknown, row: AuditLogRow) =>
-        row.actor_username ?? '-',
+      width: 180,
+      valueGetter: (_value: unknown, row: AuditLogRow) => {
+        const actor = row.actor_username ?? '-';
+        const via = auditTokenLabel(row);
+        return via ? `${actor} (via token ${via})` : actor;
+      },
     },
     { field: 'action', headerName: 'Action', flex: 1, minWidth: 160 },
     {

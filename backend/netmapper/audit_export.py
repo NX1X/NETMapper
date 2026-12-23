@@ -28,6 +28,8 @@ _CSV_HEADERS = [
     "target_id",
     "ip",
     "context_json",
+    # Added in 0.2.0, last so existing column positions do not move.
+    "api_token_id",
 ]
 
 
@@ -79,6 +81,11 @@ def audit_csv(rows: list) -> str:
                     row.target_id or "",
                     row.request_ip or "",
                     ctx_json,
+                    (
+                        ""
+                        if getattr(row, "api_token_id", None) is None
+                        else row.api_token_id
+                    ),
                 ]
             )
         )

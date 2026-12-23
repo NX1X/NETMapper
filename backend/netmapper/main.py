@@ -106,6 +106,7 @@ from netmapper.auth import (  # auth + RBAC + CSRF
     require_permission,  # fine-grained permission check
     require_csrf,  # CSRF double-submit protection
     require_cookie_session,  # API token management: no API tokens
+    require_token_write_scope,  # active probes: API tokens need write
     install_login_rate_limiter,
     install_api_rate_limiter,
     limiter as _auth_limiter,  # rate-limit unauthenticated recovery endpoints
@@ -245,12 +246,11 @@ install_security_headers(app)
 # for the exact wiring and reset() semantics used by the test suite.
 install_login_rate_limiter(app)
 
-# General-API rate limiter via SlowAPIMiddleware. Default 120/minute,
-# overridable via NETMAPPER_API_RATELIMIT. Keyed by JWT subject when
-# authenticated, by remote IP otherwise. /health and /ready use a separate
-# per-IP `health:` bucket so docker healthcheck traffic does not consume a
-# real user's budget. Stacks with the login limiter (login also runs
-# the api limiter, but the budgets are tracked separately).
+# API-token rate limit. Default 120/minute, overridable via
+# NETMAPPER_API_RATELIMIT. Applies to requests with an API token: a
+# verified token has its own bucket (token:<id>), other bearer values count
+# per IP. Web sessions are not limited by it. The budgets are tracked
+# separately from the login limiter.
 install_api_rate_limiter(app)
 
 # HTTP metrics middleware. Records
@@ -3652,6 +3652,13 @@ class AlertResponse(BaseModel):
 # Targets are resolved once and checked by ``network_tools.resolve_target``
 # (no loopback, link-local, metadata or compose service names); the tool then
 # runs against the checked IP. shell=True is NEVER used in network_tools.py.
+#
+# The five sync probes stay GET for the web app, but they send traffic from
+# the NETMapper host, so an API token needs a write scope for them
+# (require_token_write_scope); a read token gets 403. A web session needs
+# only tools:run, as before. The async POST /tools/{kind}/runs routes get
+# the same rule from the method check in get_current_user.
+_ACTIVE_PROBE_DEPENDENCIES = [Depends(require_token_write_scope)]
 
 
 async def _run_network_tool(
@@ -3710,6 +3717,7 @@ async def _run_network_tool(
     "/tools/dns",
     tags=["tools"],
     summary="DNS speed test - resolve a hostname against multiple resolvers",
+    dependencies=_ACTIVE_PROBE_DEPENDENCIES,
 )
 async def tools_dns(
     name: str = Query(..., description="Hostname to resolve"),
@@ -3735,6 +3743,7 @@ async def tools_dns(
     "/tools/ping",
     tags=["tools"],
     summary="ICMP ping a target",
+    dependencies=_ACTIVE_PROBE_DEPENDENCIES,
 )
 async def tools_ping(
     target: str = Query(..., description="Hostname or IP to ping"),
@@ -3752,6 +3761,7 @@ async def tools_ping(
     "/tools/traceroute",
     tags=["tools"],
     summary="Traceroute to a target",
+    dependencies=_ACTIVE_PROBE_DEPENDENCIES,
 )
 async def tools_traceroute(
     target: str = Query(..., description="Hostname or IP"),
@@ -3775,6 +3785,7 @@ async def tools_traceroute(
     "/tools/port-scan",
     tags=["tools"],
     summary="TCP connect port scan",
+    dependencies=_ACTIVE_PROBE_DEPENDENCIES,
 )
 async def tools_port_scan(
     target: str = Query(..., description="Hostname or IP"),
@@ -3798,6 +3809,7 @@ async def tools_port_scan(
     "/tools/mtu",
     tags=["tools"],
     summary="Path MTU probe (binary-search ICMP DF)",
+    dependencies=_ACTIVE_PROBE_DEPENDENCIES,
 )
 async def tools_mtu(
     target: str = Query(..., description="Hostname or IP"),
@@ -6636,8 +6648,24 @@ class AuditLogResponse(BaseModel):
     context: Optional[Dict[str, Any]] = None
     occurred_at: datetime
     request_ip: Optional[str] = None
+    # Id of the API token that authenticated the request; null for a web
+    # session, a system job or a row written before 0.2.0.
+    api_token_id: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+def _audit_token_labels(db: Session, rows: List[AuditLog]) -> Dict[int, ApiToken]:
+    """Load the API tokens named by ``rows`` in one query, keyed by id.
+
+    A token row that no longer exists (its user was deleted) is missing
+    from the result; the caller then shows only the id.
+    """
+    ids = {r.api_token_id for r in rows if r.api_token_id is not None}
+    if not ids:
+        return {}
+    tokens = db.query(ApiToken).filter(ApiToken.id.in_(ids)).all()
+    return {t.id: t for t in tokens}
 
 
 @app.get("/audit-log", response_model=List[AuditLogResponse])
@@ -6733,6 +6761,7 @@ def force_password_rotation(
             status_code=404,
             detail=f"User {user_id} not found.",
         )
+    _refuse_service_user_password(target)
 
     # Guard: if the caller is trying to force-rotate themselves and they are
     # the ONLY admin, block the action.  Once must_change_password=True, they
@@ -6960,6 +6989,8 @@ class AdminUserResponse(BaseModel):
     role: str
     is_active: bool
     must_change_password: bool
+    # A service user cannot sign in; it only owns API tokens.
+    is_service_account: bool = False
     last_login_at: Optional[datetime] = None
     created_at: datetime
     # Profile fields (nullable strings, migration 0044).
@@ -6999,6 +7030,36 @@ class AdminUserPatch(BaseModel):
     avatar_url: Optional[str] = None
     job_title: Optional[str] = None
     phone: Optional[str] = None
+
+
+class ServiceUserCreate(BaseModel):
+    """Body for POST /admin/service-users.
+
+    A service user has no password and cannot sign in. ``role`` is a
+    built-in role other than ``admin`` (``viewer`` or ``operator``); assign
+    a custom role afterwards with ``POST /admin/users/{id}/role``.
+    """
+
+    username: str = Field(..., min_length=1, max_length=64)
+    role: str = "viewer"
+    email: Optional[str] = None
+
+
+# Errors for routes that do not apply to a service user.
+_SERVICE_USER_NO_PASSWORD = (
+    "This is a service user. It has no password and cannot sign in; it acts "
+    "only through API tokens. Manage its tokens instead."
+)
+_SERVICE_USER_NOT_ADMIN = (
+    "A service user cannot have the admin role. Give it a role with only the "
+    "permissions its tokens need, such as viewer or operator."
+)
+
+
+def _refuse_service_user_password(target: User) -> None:
+    """400 when *target* is a service user (password routes)."""
+    if target.is_service_account:
+        raise HTTPException(status_code=400, detail=_SERVICE_USER_NO_PASSWORD)
 
 
 class AdminResetPasswordResponse(BaseModel):
@@ -7141,6 +7202,91 @@ def create_admin_user(
     return new_user
 
 
+_SERVICE_USERNAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@:-]{0,63}")
+
+
+@app.post(
+    "/admin/service-users",
+    response_model=AdminUserResponse,
+    status_code=201,
+    tags=["admin"],
+    summary="Create a service user (owns API tokens, cannot sign in)",
+    dependencies=[Depends(require_cookie_session)],
+)
+def create_service_user(
+    payload: ServiceUserCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+    _csrf: None = Depends(require_csrf),
+):
+    """Create a service user. Admin-only, cookie session + CSRF.
+
+    A service user has no usable password: the stored hash is of a random
+    value that is never shown. Every login path refuses it. It exists to own
+    API tokens (``POST /admin/users/{id}/api-tokens``), so a token acts with
+    this user's role instead of an admin's. ``admin`` is refused.
+
+    Audit: ``admin.service_user.create``.
+    """
+    from netmapper.security import hash_password
+
+    if not _SERVICE_USERNAME_RE.fullmatch(payload.username):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Username must be 1 to 64 characters: letters, digits and "
+                ". _ @ : -, starting with a letter or digit."
+            ),
+        )
+    if payload.role == "admin":
+        raise HTTPException(status_code=422, detail=_SERVICE_USER_NOT_ADMIN)
+    if payload.role not in ROLES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown role {payload.role!r}. Valid roles: "
+            f"{sorted(r for r in ROLES if r != 'admin')}",
+        )
+    if db.query(User).filter(User.username == payload.username).first():
+        raise HTTPException(
+            status_code=409,
+            detail=f"Username {payload.username!r} is already taken.",
+        )
+
+    new_user = User(
+        username=payload.username,
+        email=payload.email,
+        # Unusable password: a random value nobody ever sees.
+        hashed_password=hash_password(secrets.token_urlsafe(32)),
+        role=payload.role,
+        role_id=_auth_role_id_for(db, payload.role),
+        is_superuser=False,
+        is_active=True,
+        must_change_password=False,
+        is_service_account=True,
+    )
+    db.add(new_user)
+    db.flush()
+    write_audit(
+        db,
+        actor=current_user,
+        action="admin.service_user.create",
+        target_type="user",
+        target_id=new_user.id,
+        context={"username": new_user.username, "role": new_user.role},
+        request_ip=_request_ip(request),
+    )
+    db.commit()
+    db.refresh(new_user)
+    logger.info(
+        "Admin: user %r created service user %r (role=%s)",
+        current_user.username,
+        log_safe(new_user.username),
+        new_user.role,
+    )
+    return new_user
+
+
 @app.patch(
     "/admin/users/{user_id}",
     response_model=AdminUserResponse,
@@ -7166,6 +7312,8 @@ def patch_admin_user(
             status_code=422,
             detail=f"Unknown role {payload.role!r}. Valid roles: {sorted(ROLES)}",
         )
+    if payload.role == "admin" and target.is_service_account:
+        raise HTTPException(status_code=422, detail=_SERVICE_USER_NOT_ADMIN)
 
     # Guard: cannot demote the last active admin.
     if (
@@ -7321,6 +7469,7 @@ def admin_reset_password(
     target = db.query(User).filter(User.id == user_id).first()
     if target is None:
         raise HTTPException(status_code=404, detail=f"User {user_id} not found.")
+    _refuse_service_user_password(target)
 
     # Generate a temporary password: URL-safe token (24 bytes = 32 chars).
     # Long enough to pass the 12-char policy floor.
@@ -7478,6 +7627,8 @@ def assign_user_role(
         raise HTTPException(
             status_code=404, detail=f"Role {payload.role_id} not found."
         )
+    if role.name == "admin" and user.is_service_account:
+        raise HTTPException(status_code=422, detail=_SERVICE_USER_NOT_ADMIN)
 
     # Guard: cannot remove the last admin.
     if (user.role == "admin" or user.is_superuser) and role.name != "admin":
@@ -7539,6 +7690,9 @@ async def list_admin_audit_log(
     target_id: Optional[str] = None,
     from_time: Optional[datetime] = Query(None, alias="from_time"),
     to_time: Optional[datetime] = Query(None, alias="to_time"),
+    api_token_id: Optional[int] = Query(
+        None, description="Only rows of requests made with this API token"
+    ),
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
@@ -7547,9 +7701,13 @@ async def list_admin_audit_log(
     """Paged audit log with total count. Admin-only.
 
     Mirrors ``GET /audit-log`` with added ``offset`` and
-    ``from_time``/``to_time`` aliases plus a ``total`` count field.
+    ``from_time``/``to_time`` aliases plus a ``total`` count field. Each row
+    also names the API token behind the request (``api_token_id``,
+    ``api_token_name``, ``api_token_prefix``; null for a web session).
     """
     query = db.query(AuditLog)
+    if api_token_id is not None:
+        query = query.filter(AuditLog.api_token_id == api_token_id)
     if actor is not None:
         query = query.filter(AuditLog.actor_username == actor)
     if action is not None:
@@ -7570,6 +7728,12 @@ async def list_admin_audit_log(
         .limit(limit)
         .all()
     )
+    tokens = _audit_token_labels(db, rows)
+
+    def _token_field(row: AuditLog, attr: str) -> Optional[str]:
+        token = tokens.get(row.api_token_id) if row.api_token_id is not None else None
+        return getattr(token, attr) if token is not None else None
+
     return JSONResponse(
         content={
             "total": total,
@@ -7586,6 +7750,11 @@ async def list_admin_audit_log(
                     "context": r.context,
                     "occurred_at": iso_utc(r.occurred_at),
                     "request_ip": r.request_ip,
+                    # The API token behind the request, if any. Name and
+                    # prefix are null when the token row was deleted.
+                    "api_token_id": r.api_token_id,
+                    "api_token_name": _token_field(r, "name"),
+                    "api_token_prefix": _token_field(r, "token_prefix"),
                 }
                 for r in rows
             ],
@@ -10911,6 +11080,10 @@ def get_metrics(request: Request, db: Session = Depends(get_db)):
 # (require_cookie_session): an API token, or a login JWT sent as a bearer
 # header, gets 403, so a leaked token cannot mint, rotate or revoke tokens.
 # POST / DELETE / POST .../rotate are also CSRF-gated.
+#
+# An admin manages two kinds of tokens: their own, and the tokens of every
+# service user (POST /admin/users/{id}/api-tokens creates one). The tokens
+# of other admins and normal users stay private to them.
 _TOKEN_MANAGEMENT_DEPENDENCIES = [Depends(require_cookie_session)]
 
 
@@ -10939,6 +11112,10 @@ class ApiTokenResponse(BaseModel):
     created_at: datetime
     revoked_at: Optional[datetime]
     is_active: bool
+    # The user the token acts as: the token gets this user's role.
+    owner_id: int
+    owner_username: str
+    owner_is_service_account: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -10949,23 +11126,113 @@ class ApiTokenCreateResponse(ApiTokenResponse):
     plaintext_token: str
 
 
-def _api_token_to_response(token: ApiToken) -> ApiTokenResponse:
-    """Build an ApiTokenResponse (no plaintext) from a DB row."""
+def _api_token_fields(token: ApiToken) -> Dict[str, Any]:
+    """Response fields of a token row (never the hash or the plaintext)."""
     now = datetime.now(timezone.utc).replace(tzinfo=None)  # naive parity with DB column
     is_active = token.revoked_at is None and (
         token.expires_at is None or token.expires_at > now
     )
-    return ApiTokenResponse(
-        id=token.id,
-        name=token.name,
-        token_prefix=token.token_prefix,
-        scope=token.scope,
-        expires_at=token.expires_at,
-        last_used_at=token.last_used_at,
-        created_at=token.created_at,
-        revoked_at=token.revoked_at,
-        is_active=is_active,
+    owner = token.user
+    return {
+        "id": token.id,
+        "name": token.name,
+        "token_prefix": token.token_prefix,
+        "scope": token.scope,
+        "expires_at": token.expires_at,
+        "last_used_at": token.last_used_at,
+        "created_at": token.created_at,
+        "revoked_at": token.revoked_at,
+        "is_active": is_active,
+        "owner_id": token.user_id,
+        "owner_username": owner.username if owner is not None else "",
+        "owner_is_service_account": bool(
+            owner is not None and owner.is_service_account
+        ),
+    }
+
+
+def _api_token_to_response(token: ApiToken) -> ApiTokenResponse:
+    """Build an ApiTokenResponse (no plaintext) from a DB row."""
+    return ApiTokenResponse(**_api_token_fields(token))
+
+
+def _issue_api_token(
+    db: Session,
+    *,
+    owner: User,
+    payload: ApiTokenCreateRequest,
+    actor: User,
+    request: Request,
+) -> ApiTokenCreateResponse:
+    """Create a token owned by *owner*, audit it as *actor*, and commit.
+
+    Validates the scope (422 on an unknown one). The plaintext is in the
+    returned response only. Audit: ``api_token.create`` with the name,
+    scope, expiry and owner, never the token itself.
+    """
+    try:
+        _api_tokens_mod.parse_scope(payload.scope)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    plaintext, prefix = _api_tokens_mod.generate_token()
+    token_hash = _api_tokens_mod.hash_token(plaintext)
+
+    expires_at: Optional[datetime] = None
+    if payload.expires_in_days is not None:
+        expires_at = (
+            datetime.now(timezone.utc) + timedelta(days=payload.expires_in_days)
+        ).replace(
+            tzinfo=None
+        )  # naive parity with DB column
+
+    token_row = ApiToken(
+        user_id=owner.id,
+        name=payload.name,
+        token_hash=token_hash,
+        token_prefix=prefix,
+        scope=payload.scope,
+        expires_at=expires_at,
     )
+    db.add(token_row)
+    db.flush()  # Realise the auto-increment id before audit
+
+    write_audit(
+        db,
+        actor=actor,
+        action="api_token.create",
+        target_type="api_token",
+        target_id=token_row.id,
+        context={
+            "name": payload.name,
+            "scope": payload.scope,
+            "expires_at": iso_utc(expires_at),
+            "owner_user_id": owner.id,
+            "owner_username": owner.username,
+        },
+        request_ip=_request_ip(request),
+    )
+    db.commit()
+    db.refresh(token_row)
+    return ApiTokenCreateResponse(
+        **_api_token_fields(token_row), plaintext_token=plaintext
+    )
+
+
+def _managed_token_or_404(db: Session, token_id: int, current_user: User) -> ApiToken:
+    """Return a token the admin may manage: their own or a service user's."""
+    token_row = (
+        db.query(ApiToken)
+        .join(User, ApiToken.user_id == User.id)
+        .filter(
+            ApiToken.id == token_id,
+            (ApiToken.user_id == current_user.id) | (User.is_service_account.is_(True)),
+        )
+        .first()
+    )
+    if token_row is None:
+        raise HTTPException(status_code=404, detail="API token not found")
+    return token_row
 
 
 @app.post(
@@ -10997,64 +11264,62 @@ def create_api_token(
 
     Audit: writes api_token.create to the AuditLog (context includes name,
     scope, expires_at - never the token itself).
+
+    The token acts with the admin's own permissions. For a token with less
+    power, create a service user (``POST /admin/service-users``) and use
+    ``POST /admin/users/{id}/api-tokens``.
     """
-    # Validate scope.
-    try:
-        _api_tokens_mod.parse_scope(payload.scope)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-    plaintext, prefix = _api_tokens_mod.generate_token()
-    token_hash = _api_tokens_mod.hash_token(plaintext)
-
-    expires_at: Optional[datetime] = None
-    if payload.expires_in_days is not None:
-        expires_at = (
-            datetime.now(timezone.utc) + timedelta(days=payload.expires_in_days)
-        ).replace(
-            tzinfo=None
-        )  # naive parity with DB column
-
-    token_row = ApiToken(
-        user_id=current_user.id,
-        name=payload.name,
-        token_hash=token_hash,
-        token_prefix=prefix,
-        scope=payload.scope,
-        expires_at=expires_at,
+    return _issue_api_token(
+        db, owner=current_user, payload=payload, actor=current_user, request=request
     )
-    db.add(token_row)
-    db.flush()  # Realise the auto-increment id before audit
 
-    write_audit(
-        db,
-        actor=current_user,
-        action="api_token.create",
-        target_type="api_token",
-        target_id=token_row.id,
-        context={
-            "name": payload.name,
-            "scope": payload.scope,
-            "expires_at": iso_utc(expires_at),
-        },
-        request_ip=_request_ip(request),
-    )
-    db.commit()
-    db.refresh(token_row)
 
-    now = datetime.now(timezone.utc).replace(tzinfo=None)  # naive parity with DB column
-    return ApiTokenCreateResponse(
-        id=token_row.id,
-        name=token_row.name,
-        token_prefix=token_row.token_prefix,
-        scope=token_row.scope,
-        expires_at=token_row.expires_at,
-        last_used_at=token_row.last_used_at,
-        created_at=token_row.created_at,
-        revoked_at=token_row.revoked_at,
-        is_active=token_row.revoked_at is None
-        and (token_row.expires_at is None or token_row.expires_at > now),
-        plaintext_token=plaintext,
+@app.post(
+    "/admin/users/{user_id}/api-tokens",
+    response_model=ApiTokenCreateResponse,
+    status_code=201,
+    tags=["admin"],
+    summary="Create an API token owned by a service user",
+    dependencies=_TOKEN_MANAGEMENT_DEPENDENCIES,
+)
+def create_service_user_api_token(
+    user_id: int,
+    payload: ApiTokenCreateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+    _csrf: None = Depends(require_csrf),
+):
+    """Create an API token that acts as the service user ``user_id``.
+
+    Admin-only, cookie session + CSRF (an API token gets 403). The token
+    gets the role of the service user (viewer, operator or a custom role),
+    not the admin's. Its scope still limits it: ``read`` allows only GET,
+    HEAD and OPTIONS. The plaintext is in this response only.
+
+    Responses: 201 with the token; 404 when the user does not exist; 400
+    when the user is not a service user or is disabled; 422 on a bad scope.
+
+    Audit: ``api_token.create`` with the owner in the context.
+    """
+    owner = db.query(User).filter(User.id == user_id).first()
+    if owner is None:
+        raise HTTPException(status_code=404, detail=f"User {user_id} not found.")
+    if not owner.is_service_account:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Tokens can be created only for service users. A person "
+                "creates their own tokens with POST /admin/api-tokens."
+            ),
+        )
+    if not owner.is_active:
+        raise HTTPException(
+            status_code=400,
+            detail="This service user is disabled. Enable it first.",
+        )
+    return _issue_api_token(
+        db, owner=owner, payload=payload, actor=current_user, request=request
     )
 
 
@@ -11066,20 +11331,39 @@ def create_api_token(
     dependencies=_TOKEN_MANAGEMENT_DEPENDENCIES,
 )
 def list_api_tokens(
+    user_id: Optional[int] = Query(
+        None,
+        description=(
+            "Only the tokens of this user: yourself or a service user. "
+            "Omit for your own tokens plus those of every service user."
+        ),
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    """List all API tokens owned by the current admin user.
+    """List the API tokens the admin manages, newest first.
+
+    Without ``user_id``: the admin's own tokens and the tokens of every
+    service user. ``owner_*`` fields name the user each token acts as.
+    With ``user_id``: only that user's tokens; 404 unless it is the admin
+    or a service user.
 
     Returns metadata only: never token_hash or plaintext. ``is_active``
     is derived from revoked_at and expires_at.
     """
-    tokens = (
-        db.query(ApiToken)
-        .filter(ApiToken.user_id == current_user.id)
-        .order_by(ApiToken.created_at.desc())
-        .all()
-    )
+    query = db.query(ApiToken).join(User, ApiToken.user_id == User.id)
+    if user_id is not None:
+        owner = db.query(User).filter(User.id == user_id).first()
+        if owner is None or (
+            owner.id != current_user.id and not owner.is_service_account
+        ):
+            raise HTTPException(status_code=404, detail=f"User {user_id} not found.")
+        query = query.filter(ApiToken.user_id == user_id)
+    else:
+        query = query.filter(
+            (ApiToken.user_id == current_user.id) | (User.is_service_account.is_(True))
+        )
+    tokens = query.order_by(ApiToken.created_at.desc(), ApiToken.id.desc()).all()
     return [_api_token_to_response(t) for t in tokens]
 
 
@@ -11103,20 +11387,12 @@ def revoke_api_token(
     The row is NOT deleted (audit history). The token is immediately rejected
     by the auth dependency after this call returns.
 
-    Returns 404 if the token does not exist or belongs to a different user.
+    Returns 404 if the token does not exist or belongs to another user who
+    is not a service user.
 
     Audit: writes api_token.revoke to the AuditLog.
     """
-    token_row = (
-        db.query(ApiToken)
-        .filter(
-            ApiToken.id == token_id,
-            ApiToken.user_id == current_user.id,
-        )
-        .first()
-    )
-    if token_row is None:
-        raise HTTPException(status_code=404, detail="API token not found")
+    token_row = _managed_token_or_404(db, token_id, current_user)
 
     token_row.revoked_at = datetime.now(timezone.utc)
 
@@ -11126,7 +11402,11 @@ def revoke_api_token(
         action="api_token.revoke",
         target_type="api_token",
         target_id=token_id,
-        context={"name": token_row.name, "prefix": token_row.token_prefix},
+        context={
+            "name": token_row.name,
+            "prefix": token_row.token_prefix,
+            "owner_user_id": token_row.user_id,
+        },
         request_ip=_request_ip(request),
     )
     db.commit()
@@ -11152,22 +11432,14 @@ def rotate_api_token(
     is returned in the response body exactly ONCE (same semantics as POST
     /admin/api-tokens).
 
-    Returns 404 if the token does not exist or belongs to a different user.
+    Returns 404 if the token does not exist or belongs to another user who
+    is not a service user.
     Returns 400 if the token is already revoked (rotate a revoked token is
     semantically odd; create a new one instead).
 
     Audit: writes api_token.rotate to the AuditLog.
     """
-    token_row = (
-        db.query(ApiToken)
-        .filter(
-            ApiToken.id == token_id,
-            ApiToken.user_id == current_user.id,
-        )
-        .first()
-    )
-    if token_row is None:
-        raise HTTPException(status_code=404, detail="API token not found")
+    token_row = _managed_token_or_404(db, token_id, current_user)
 
     if token_row.revoked_at is not None:
         raise HTTPException(
@@ -11189,25 +11461,18 @@ def rotate_api_token(
         action="api_token.rotate",
         target_type="api_token",
         target_id=token_id,
-        context={"name": token_row.name, "new_prefix": prefix},
+        context={
+            "name": token_row.name,
+            "new_prefix": prefix,
+            "owner_user_id": token_row.user_id,
+        },
         request_ip=_request_ip(request),
     )
     db.commit()
     db.refresh(token_row)
 
-    now = datetime.now(timezone.utc).replace(tzinfo=None)  # naive parity with DB column
     return ApiTokenCreateResponse(
-        id=token_row.id,
-        name=token_row.name,
-        token_prefix=token_row.token_prefix,
-        scope=token_row.scope,
-        expires_at=token_row.expires_at,
-        last_used_at=token_row.last_used_at,
-        created_at=token_row.created_at,
-        revoked_at=token_row.revoked_at,
-        is_active=token_row.revoked_at is None
-        and (token_row.expires_at is None or token_row.expires_at > now),
-        plaintext_token=plaintext,
+        **_api_token_fields(token_row), plaintext_token=plaintext
     )
 
 
@@ -11250,6 +11515,9 @@ async def export_audit_log(
     actor_username: Optional[str] = Query(None, description="Filter by actor username"),
     target_type: Optional[str] = Query(None, description="Filter by target type"),
     target_id: Optional[str] = Query(None, description="Filter by target id"),
+    api_token_id: Optional[int] = Query(
+        None, description="Filter by the API token that made the request"
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
@@ -11304,6 +11572,8 @@ async def export_audit_log(
         query = query.filter(AuditLog.target_type == target_type)
     if target_id is not None:
         query = query.filter(AuditLog.target_id == target_id)
+    if api_token_id is not None:
+        query = query.filter(AuditLog.api_token_id == api_token_id)
 
     rows = (
         query.order_by(AuditLog.occurred_at.asc(), AuditLog.id.asc())
@@ -11327,6 +11597,8 @@ async def export_audit_log(
             "actor_username_filter": actor_username,
             "target_type_filter": target_type,
             "target_id_filter": target_id,
+            # Not "api_token_id...": keys that contain "token" are redacted.
+            "api_tkn_id_filter": api_token_id,
         },
         request_ip=_request_ip(request),
     )
@@ -13763,7 +14035,9 @@ async def forgot_password(
     verify_password_dummy(payload.username_or_email)
     db.commit()
 
-    if user is not None and user.is_active:
+    # A service user has no password to reset; it gets the same 202 and no
+    # reset token.
+    if user is not None and user.is_active and not user.is_service_account:
         # Token row and email run after the response is sent. The task gets
         # the engine, not this session: the request session is closed by then.
         background_tasks.add_task(
@@ -13799,7 +14073,7 @@ async def _deliver_password_reset(
     session = Session(bind=bind, autoflush=False)
     try:
         user = session.get(User, user_id)
-        if user is None or not user.is_active:
+        if user is None or not user.is_active or user.is_service_account:
             return
         raw_token, token_hash = generate_recovery_token()
         expires_at = datetime.now(timezone.utc) + timedelta(
@@ -13886,7 +14160,7 @@ async def validate_reset_token(
         raise HTTPException(status_code=404, detail="Token not found or expired.")
 
     user = db.query(User).filter(User.id == row.user_id).first()
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.is_service_account:
         raise HTTPException(status_code=404, detail="Token not found or expired.")
 
     return {"username": user.username}
@@ -13947,11 +14221,11 @@ async def reset_password(
         )
 
     user = db.query(User).filter(User.id == row.user_id).first()
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.is_service_account:
         write_audit(
             db,
             action="auth.reset_password.invalid_token",
-            context={"reason": "user not found or inactive"},
+            context={"reason": "user not found, inactive or a service user"},
             request_ip=client_ip,
         )
         db.commit()

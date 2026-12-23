@@ -200,8 +200,13 @@ The backend never builds it from the request's `Host` header.
 
 ## Calling the API from scripts
 
-Use an API token. An admin creates one with `POST /admin/api-tokens`; the
-Core web app has no page for tokens. The `/admin/api-tokens` routes need an
+Use an API token. An admin creates one with `POST /admin/api-tokens` (it
+acts as that admin). For an agent or integration, create a service user
+with the smallest role it needs (`POST /admin/service-users`, or **Admin >
+Users > Add service user** in the web app) and a token for it
+(`POST /admin/users/{id}/api-tokens`). A service user cannot sign in by any
+path; its token acts with its role, not with an admin's. The
+`/admin/api-tokens` routes need an
 admin cookie session: an API token or a bearer header gets 403 there, so a
 token cannot mint another token. The same applies to the routes that create
 or change users, reset passwords, assign roles, change custom roles or
@@ -235,10 +240,11 @@ and revocation.
   `POST /auth/login/json`, per client IP. Default `5/minute`. Failed
   logins are also limited per account. A 429 response includes
   `Retry-After`.
-- `NETMAPPER_API_RATELIMIT` - default limit for other API requests.
-  Default `120/minute`. Requests that carry a session JWT as a bearer
-  header count per user. All others, API-token and cookie requests
-  included, count per client IP. A change takes effect on restart.
+- `NETMAPPER_API_RATELIMIT` - limit for requests with an API token.
+  Default `120/minute`. Each verified token has its own budget; the first
+  request of a token after a start, and any bearer value that is not a
+  valid token, count per client IP. Web sessions are not limited by it. A
+  change takes effect on restart.
 - `NETMAPPER_FORWARDED_ALLOW_IPS` - the proxy addresses whose
   `X-Forwarded-For` header the backend trusts (uvicorn proxy headers). For
   a request from any other peer, the client IP is the TCP peer address,

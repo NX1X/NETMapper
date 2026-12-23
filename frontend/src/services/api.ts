@@ -39,6 +39,10 @@ import type {
   AdminUser,
   AdminUserCreateInput,
   AdminUserUpdateInput,
+  ApiToken,
+  ApiTokenCreated,
+  ApiTokenCreateInput,
+  ServiceUserCreateInput,
   RoleMap,
   PermissionMap,
   AuditLogQuery,
@@ -666,6 +670,29 @@ export const adminApi = {
     await request<unknown>('/admin/users/' + id + '/force-password-rotation', {
       method: 'POST',
     });
+  },
+
+  // POST /admin/service-users -> a user that cannot sign in, owns tokens
+  createServiceUser: (input: ServiceUserCreateInput): Promise<AdminUser> =>
+    request<AdminUser>('/admin/service-users', { method: 'POST', body: input }),
+
+  // GET /admin/api-tokens?user_id= -> token metadata, never the secret
+  listUserApiTokens: (userId: number): Promise<ApiToken[]> =>
+    request<ApiToken[]>('/admin/api-tokens', { params: { user_id: userId } }),
+
+  // POST /admin/users/{id}/api-tokens -> plaintext shown once
+  createUserApiToken: (
+    userId: number,
+    input: ApiTokenCreateInput
+  ): Promise<ApiTokenCreated> =>
+    request<ApiTokenCreated>('/admin/users/' + userId + '/api-tokens', {
+      method: 'POST',
+      body: input,
+    }),
+
+  // DELETE /admin/api-tokens/{id} -> 204
+  revokeApiToken: async (tokenId: number): Promise<void> => {
+    await request<unknown>('/admin/api-tokens/' + tokenId, { method: 'DELETE' });
   },
 
   // GET /admin/roles

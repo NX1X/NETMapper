@@ -52,6 +52,7 @@ from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse
 
 from datetime import (
@@ -62,7 +63,7 @@ from datetime import (
 
 import json
 
-from netmapper.audit import write_audit  # persistent audit log
+from netmapper.audit import REQUEST_API_TOKEN_ATTR, write_audit  # persistent audit log
 from netmapper.database import (
     ApiToken,
     RevokedToken,
@@ -358,16 +359,12 @@ def install_login_rate_limiter(app: FastAPI) -> None:
 # ============================================
 #
 # Separate from the strict login limiter above. Login stays 5/minute keyed by
-# remote IP (cheap brute-force defense); the general API limiter is looser and
-# keyed PER USER when the request carries a valid bearer token, falling back
-# to per-IP for unauthenticated requests. Per-user keying matters because the
-# polling SPA hits the API on a tight cadence and we do not want a single
-# noisy user to consume their colleagues' budget.
-#
-# Wired via SlowAPIMiddleware in install_api_rate_limiter so the limit applies
-# to EVERY route by default. /health and /ready are exempt-decorated where
-# they are defined in main.py (docker healthcheck hits /ready every 10s and
-# would otherwise burn through any reasonable budget).
+# remote IP (cheap brute-force defense). The API limiter (``api_rate_limit``,
+# default 120/minute) applies to requests that carry an API token, on every
+# route: a verified token has its own bucket (``token:<id>``), so one agent
+# cannot use up the budget of other tokens or of the people on the same
+# host; any other bearer value counts per IP. Web sessions are not limited
+# by it. See _ApiTokenRateLimitMiddleware.
 
 ENV_API_RATELIMIT = "NETMAPPER_API_RATELIMIT"
 # The default ("120/minute") lives in the settings registry (api_rate_limit).
@@ -385,13 +382,74 @@ def _api_rate_limit() -> str:
     return _settings.get_str("api_rate_limit")
 
 
-def _api_key_func(request: Request) -> str:
-    """Per-user when authenticated, per-IP otherwise.
+class _VerifiedApiTokenCache:
+    """Maps the SHA-256 of a verified API token to its token id.
 
-    Authentication is recognised by decoding the bearer token directly here
-    - we cannot use ``Depends(get_current_user)`` because the limiter runs
-    BEFORE FastAPI dependency resolution. A bad token just falls through to
-    the IP bucket so brute-force token guessing still gets rate-limited.
+    The rate limiter runs before FastAPI resolves dependencies, so it cannot
+    run the bcrypt check itself. ``_try_api_token_auth`` records each token
+    that it verified; ``_api_key_func`` then keys later requests that carry
+    the same token by its token id. Only a token that passed bcrypt gets
+    an entry, so a made-up token can never open a fresh bucket: it stays
+    in the per-IP bucket. A token that later fails auth (revoked, expired,
+    rotated) is removed.
+
+    Bounded LRU, process-local, like the slowapi counters. Holds digests,
+    never token values. A digest of a 190-bit random token reveals nothing.
+    """
+
+    def __init__(self, max_entries: int = 4096) -> None:
+        self._max = max_entries
+        self._entries: OrderedDict[str, int] = OrderedDict()
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def digest(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def get(self, token: str) -> Optional[int]:
+        key = self.digest(token)
+        with self._lock:
+            token_id = self._entries.get(key)
+            if token_id is not None:
+                self._entries.move_to_end(key)
+            return token_id
+
+    def remember(self, token: str, token_id: int) -> None:
+        key = self.digest(token)
+        with self._lock:
+            self._entries[key] = token_id
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._max:
+                self._entries.popitem(last=False)
+
+    def forget(self, token: str) -> None:
+        with self._lock:
+            self._entries.pop(self.digest(token), None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+
+verified_api_tokens = _VerifiedApiTokenCache()
+
+
+def _api_key_func(request: Request) -> str:
+    """Per API token, per user, or per IP.
+
+    * An API token that this process has verified before gets its own
+      bucket, ``token:<id>``. So an agent with a token cannot use up the
+      budget of the person who works from the same host, and two tokens do
+      not share a budget. The first request of a token in each process is
+      counted in the per-IP bucket, because the token is checked only
+      after the limiter runs.
+    * A login JWT in the Authorization header gets ``user:<username>``.
+    * Everything else (cookie sessions, unknown tokens) gets
+      ``ip:<address>``, unchanged.
+
+    We cannot use ``Depends(get_current_user)`` because the limiter runs
+    BEFORE FastAPI dependency resolution. A bad token falls through to the
+    IP bucket so brute-force token guessing still gets rate-limited.
     """
     # Health-check paths get their own per-IP bucket so a docker healthcheck
     # storm cannot consume a real user's budget. Still rate-limited (would
@@ -402,6 +460,9 @@ def _api_key_func(request: Request) -> str:
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Bearer "):
         token = auth[len("Bearer ") :]
+        token_id = verified_api_tokens.get(token)
+        if token_id is not None:
+            return f"token:{token_id}"
         claims = decode_access_token(token)
         if claims:
             sub = claims.get("sub")
@@ -430,8 +491,10 @@ def reset_api_rate_limiter() -> None:
 
     Used by the pytest suite to keep tests deterministic. slowapi's memory
     storage is process-global so a request that exhausts the budget in one
-    test would otherwise carry into the next.
+    test would otherwise carry into the next. Also forgets the verified API
+    tokens, so token ids from one test do not map to rows of the next.
     """
+    verified_api_tokens.clear()
     try:
         api_limiter.reset()
     except Exception:  # noqa: BLE001 - best-effort
@@ -440,19 +503,69 @@ def reset_api_rate_limiter() -> None:
         )
 
 
+def _is_api_token_attempt(request: Request) -> bool:
+    """True when the request carries a bearer value that is not a login JWT.
+
+    That is an API token, valid or not. Cookie sessions, login JWTs sent as
+    a bearer header and requests with no credentials return False.
+    """
+    if request.url.path in _HEALTH_PATHS:
+        return False
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        return False
+    token = auth[len("Bearer ") :]
+    if not token:
+        return False
+    if verified_api_tokens.get(token) is not None:
+        return True
+    return not decode_access_token(token)
+
+
+class _ApiTokenRateLimitMiddleware(BaseHTTPMiddleware):
+    """Apply ``api_limiter`` (``api_rate_limit``) to API-token requests.
+
+    slowapi's own ``SlowAPIMiddleware`` reads ``app.state.limiter``, which
+    is the login limiter with no default limit, so before this middleware
+    the general API limit was never applied. This middleware applies ``api_limiter`` to
+    requests that carry an API token, keyed by ``_api_key_func``: a
+    verified token gets its own ``token:<id>`` bucket, any other bearer
+    value (a guessed token, the first request of a token) the per-IP
+    bucket. Web sessions and login JWTs are not limited here, as before.
+    """
+
+    async def dispatch(
+        self, request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        from slowapi.middleware import _find_route_handler, sync_check_limits
+
+        if not api_limiter.enabled or not _is_api_token_attempt(request):
+            return await call_next(request)
+        handler = _find_route_handler(request.app.routes, request.scope)
+        if handler is None:
+            return await call_next(request)
+        error_response, inject_headers = sync_check_limits(
+            api_limiter, request, handler, request.app
+        )
+        if error_response is not None:
+            return error_response
+        response = await call_next(request)
+        if inject_headers:
+            response = api_limiter._inject_headers(
+                response, request.state.view_rate_limit
+            )
+        return response
+
+
 def install_api_rate_limiter(app: FastAPI) -> None:
-    """Attach SlowAPIMiddleware + api_limiter to a FastAPI app.
+    """Attach the API-token rate limit (``api_limiter``) to a FastAPI app.
 
     Called from main.py AFTER install_login_rate_limiter. The two limiters
-    are independent in storage; a route that hits both (none today; login
-    keeps its own decorator) would be the intersection of both budgets.
+    are independent in storage. See ``_ApiTokenRateLimitMiddleware`` for
+    which requests count.
     """
-    # Import inside the function to avoid pulling slowapi.middleware at
-    # module-import time if the caller never needs it.
-    from slowapi.middleware import SlowAPIMiddleware
-
     app.state.api_limiter = api_limiter
-    app.add_middleware(SlowAPIMiddleware)
+    app.add_middleware(_ApiTokenRateLimitMiddleware)
     # _rate_limit_exceeded_handler is registered by install_login_rate_limiter
     # already; SlowAPIMiddleware re-uses the same exception path for 429.
     # If install_login_rate_limiter was NOT called first, register here too.
@@ -505,6 +618,8 @@ class UserResponse(BaseModel):
     # change your password" screen on next render instead of trying to
     # load pages that the must_change_password gate will reject.
     must_change_password: bool = False
+    # True for a service user: only API tokens act as this user.
+    is_service_account: bool = False
     # Effective permission keys of the user's role. The SPA uses them only
     # to hide navigation it cannot use; every route still checks on its own.
     permissions: list[str] = Field(default_factory=list)
@@ -523,6 +638,7 @@ class MeResponse(UserResponse):
 
     auth_method: str = "session"
     token_scopes: Optional[list[str]] = None
+    token_id: Optional[int] = None
     token_name: Optional[str] = None
     token_expires_at: Optional[datetime] = None
 
@@ -744,6 +860,9 @@ def _try_api_token_auth(
         # or its hash.
         request.state.api_token_name = candidate.name
         request.state.api_token_expires_at = candidate.expires_at
+        request.state.api_token_id = candidate.id
+        # Later requests with this token get their own rate-limit bucket.
+        verified_api_tokens.remember(bearer_token, candidate.id)
 
         logger.info(
             "Auth: API token id=%d prefix=%r authenticated user=%r",
@@ -798,6 +917,7 @@ def get_current_user(
     request.state.token_scope = None
     request.state.api_token_name = None
     request.state.api_token_expires_at = None
+    request.state.api_token_id = None
     # How this request authenticated: "cookie", "bearer" (a login JWT in the
     # Authorization header) or "api_token". Set just before a successful
     # return; read by require_cookie_session().
@@ -833,9 +953,12 @@ def get_current_user(
             if api_user is not None:
                 # API token auth succeeded. Skip must_change_password check
                 # for service accounts (they have no interactive password).
+                # Audit rows written with actor=api_user name the token.
+                setattr(api_user, REQUEST_API_TOKEN_ATTR, request.state.api_token_id)
                 _enforce_token_scope_method(request)
                 request.state.auth_source = "api_token"
                 return api_user
+            verified_api_tokens.forget(bearer_token)
         raise credentials_exc
 
     # Purpose-bound tokens (the TOTP challenge token) are not sessions. Their
@@ -873,6 +996,17 @@ def get_current_user(
             username,
         )
         raise credentials_exc
+    # A service user never holds a session. The login paths refuse it, so a
+    # session token for one can only be forged or left from before the user
+    # became a service user; refuse it either way.
+    if getattr(user, "is_service_account", False):
+        logger.warning(
+            "Auth: session token for service user %r rejected", log_safe(username)
+        )
+        raise credentials_exc
+    # The same User object can be reused across requests in one session
+    # (the tests share one); clear a token id left by an earlier request.
+    setattr(user, REQUEST_API_TOKEN_ATTR, None)
 
     # Session cut-off: reject tokens issued before the user's last password
     # change, password reset, role change or 2FA change.
@@ -974,6 +1108,42 @@ def require_cookie_session(
             if source == "api_token"
             else COOKIE_SESSION_REQUIRED
         ),
+    )
+
+
+TOKEN_WRITE_SCOPE_REQUIRED = (
+    "This route starts an active network probe from the NETMapper host. An "
+    "API token needs the 'write' scope (or a 'write:*' scope) for it, even "
+    "for GET. A web session needs only the tools:run permission."
+)
+
+
+def require_token_write_scope(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Dependency: an API token caller needs a write scope; sessions pass.
+
+    For GET routes that have side effects outside NETMapper, such as the
+    ``/tools/*`` probes (ping, traceroute, port scan, MTU, DNS). The method
+    check in ``get_current_user`` lets a ``read`` token call any GET route,
+    so these routes add this dependency. A cookie session or a login JWT is
+    not changed: the route's own permission check (``tools:run``) decides.
+    """
+    if getattr(request.state, "auth_source", None) != "api_token":
+        return current_user
+    scope = getattr(request.state, "token_scope", None) or frozenset()
+    if token_scope_allows_write(scope):
+        return current_user
+    logger.warning(
+        "Auth: read-only API token denied active probe %s %s (scope=%r)",
+        request.method,
+        log_safe(request.url.path),
+        sorted(scope),
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=TOKEN_WRITE_SCOPE_REQUIRED,
     )
 
 
@@ -1245,7 +1415,14 @@ def _authenticate(
     else:
         password_ok = verify_password(password, user.hashed_password)
 
-    if not password_ok or user is None or not user.is_active:
+    # A service user cannot sign in (it only owns API tokens). Its password
+    # is unknown anyway; this check does not depend on that.
+    if (
+        not password_ok
+        or user is None
+        or not user.is_active
+        or getattr(user, "is_service_account", False)
+    ):
         account_login_guard.record_failure(username)
         audit_username = (
             user.username[:AUDIT_USERNAME_MAX_LENGTH]
@@ -1373,7 +1550,22 @@ def _complete_login(
 
     Extracted into a helper so both the direct-login path (no 2FA) and the
     TOTP-challenge completion path share identical session-finalisation logic.
+
+    Refuses a service user with the generic 401, as a last guard for every
+    login path (form, JSON, TOTP, bootstrap).
     """
+    if getattr(user, "is_service_account", False):
+        logger.warning(
+            "Auth: login refused for service user %r (%s)",
+            log_safe(user.username),
+            variant,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    setattr(user, REQUEST_API_TOKEN_ATTR, None)
     token = issue_session_cookies(response, user)
 
     user.last_login_at = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -1776,6 +1968,7 @@ def read_me(
     if token_scope is not None:
         response.auth_method = "api_token"
         response.token_scopes = sorted(token_scope)
+        response.token_id = getattr(request.state, "api_token_id", None)
         response.token_name = getattr(request.state, "api_token_name", None)
         response.token_expires_at = getattr(request.state, "api_token_expires_at", None)
     return response
@@ -1906,6 +2099,13 @@ def change_password(
               ``/auth/me`` to confirm the flag is cleared.
     """
     ip = _client_ip(request)
+
+    # A service user (reached only through its API tokens) has no password.
+    if getattr(current_user, "is_service_account", False):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A service user has no password and cannot set one.",
+        )
 
     if not verify_password(payload.old_password, current_user.hashed_password):
         logger.warning(

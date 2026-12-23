@@ -104,9 +104,11 @@ holds every permission.
 | GET | `/scan-history` | `devices:read` | Scan run history |
 | POST | `/ai/query` | `ai:query` | AI chat-completion query |
 | GET | `/ai/tools` | user | List AI tool whitelist |
-| `*` | `/tools/*` | `tools:run` | Network tools: DNS, ping, traceroute, port scan, MTU |
+| `*` | `/tools/*` | `tools:run` | Network tools: DNS, ping, traceroute, port scan, MTU. An API token needs the `write` scope for the five probes, also on GET |
 | GET | `/metrics` | see [Prometheus guide](../integrations/prometheus-grafana.md) | Prometheus metrics |
-| `*` | `/admin/api-tokens` | admin | Create, list, rotate and revoke API tokens |
+| `*` | `/admin/api-tokens` | admin | Create, list, rotate and revoke API tokens (your own and those of service users) |
+| POST | `/admin/service-users` | admin | Create a service user: no password, cannot sign in, owns API tokens |
+| POST | `/admin/users/{id}/api-tokens` | admin | Create an API token that acts as a service user |
 | `*` | `/me/2fa/*` | user | Set up, verify and disable TOTP 2FA |
 
 ## Switch responses
@@ -124,16 +126,20 @@ send an empty string) to keep the stored value.
 
 ## Tokens and rate limits
 
-Core API tokens act with their creator's permissions. A `read` token may
-call only GET, HEAD and OPTIONS; a `write` token may call every method.
+Core API tokens act with the permissions of their owner: the admin who
+created the token, or the service user it was created for. A `read` token
+may call only GET, HEAD and OPTIONS, and not the `/tools/*` probes; a
+`write` token may call every method.
 
 `GET /auth/me` tells a client how its request authenticated, so a script can
 check what it may do before it tries. `auth_method` is `"session"` for a
 login session (the cookie or the JWT bearer from `/auth/login`). It is
 `"api_token"` for an API token. Only with an API token are `token_scopes`
-(sorted), `token_name` and `token_expires_at` set. `token_expires_at` is
-null for a token that never expires. For a session, all three are null. The
-response never contains the token value or its hash. Example with a token:
+(sorted), `token_id`, `token_name` and `token_expires_at` set.
+`token_expires_at` is null for a token that never expires. For a session,
+all four are null. `is_service_account` is true when the token belongs to a
+service user. The response never contains the token value or its hash.
+Example with a token:
 
 ```json
 {
@@ -143,14 +149,18 @@ response never contains the token value or its hash. Example with a token:
   "is_active": true,
   "is_superuser": true,
   "must_change_password": false,
+  "is_service_account": false,
   "permissions": ["devices:read", "..."],
   "auth_method": "api_token",
   "token_scopes": ["read"],
+  "token_id": 7,
   "token_name": "ci-agent",
   "token_expires_at": "2027-01-18T12:00:00Z"
 }
 ```
 
-API routes share a default limit per user or per client IP
-(`NETMAPPER_API_RATELIMIT`, default `120/minute`). Rate-limit counters live
-in memory per process, with no Redis-backed storage yet.
+Requests with an API token have a limit for each token
+(`NETMAPPER_API_RATELIMIT`, default `120/minute`); web sessions are not
+limited by it. See
+[getting-started.md](getting-started.md#rate-limits). Rate-limit counters
+live in memory per process, with no Redis-backed storage yet.
