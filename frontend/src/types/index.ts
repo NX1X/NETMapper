@@ -185,11 +185,15 @@ export interface Switch {
   id: number;
   name: string;
   ip_address: string;
+  /**
+   * Login name (SSH user, or the SNMPv3 user). Returned by GET /switches.
+   * The API never returns a password, SNMP community, SSH key or passphrase.
+   */
   username: string;
-  password?: string;
   /** Null when device_type was not supplied and auto-detection is pending. */
   device_type: string | null;
-  port: number;
+  /** Null on legacy rows with no stored port. */
+  port: number | null;
   is_active: boolean;
   last_scan: string | null;
   // SSH key auth

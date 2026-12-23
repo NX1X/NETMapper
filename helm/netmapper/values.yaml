@@ -62,7 +62,7 @@ tmpVolumeSizeLimit: 64Mi
 cacheVolumeSizeLimit: 64Mi
 
 # --- Database --------------------------------------------------------------
-# This chart does not bundle Postgres. Run PostgreSQL 16 yourself (a managed
+# This chart does not bundle Postgres. Run PostgreSQL 18 yourself (a managed
 # service or an operator such as CloudNativePG) and give the chart a Secret.
 #
 # NETMapper uses two database roles:

@@ -113,7 +113,8 @@ gets the same treatment as the other two: Docker Hub and GHCR, cosign
 keyless signatures on both copies, an SPDX SBOM, build provenance
 (`mode=max`), and its digest in `release.env` (`NETMAPPER_POSTGRES_DIGEST`).
 
-The image is the official `postgres:16.16` image, pinned by digest, with:
+The image is the official `postgres:18.7` image (`postgres:16.16` in
+0.1.x), pinned by digest, with:
 
 - `apt-get upgrade` at build time, so Debian fixes published after the base
   image land in the next build.
@@ -136,7 +137,7 @@ From 0.1.3 the `db` service of `docker-compose.yml` runs this image, pinned
 by version and digest like the backend and frontend
 (`nx1x/netmapper-postgres:${NETMAPPER_VERSION}@${NETMAPPER_POSTGRES_DIGEST}`),
 with a read-only root file system. The dev stack (`docker-compose.dev.yml`)
-keeps the official `postgres:16.16` image, pinned to the same digest as the
+keeps the official `postgres:18.7` image, pinned to the same digest as the
 base of `deploy/postgres/Dockerfile`.
 
 The image is scanned like the other two:

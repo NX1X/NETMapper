@@ -5,7 +5,7 @@ is the map.
 
 | Workflow | Triggers | What it gates |
 |---|---|---|
-| `ci.yml` | push, pull request, manual | ruff, black, mypy, pytest with the coverage gate, `tsc`, eslint, vitest, the production Docker build and an import smoke test of `netmapper.main`. The compose smoke run builds the db (`deploy/postgres/Dockerfile`), backend and frontend images from the checkout and starts `docker-compose.yml` on them, so it works before a release publishes `nx1x/netmapper-postgres`. |
+| `ci.yml` | push, pull request, manual | ruff, black, mypy, pytest with the coverage gate on SQLite (`test`) and on a PostgreSQL service (`test-postgres`), `tsc`, eslint, vitest, the production Docker build and an import smoke test of `netmapper.main`. The compose smoke run builds the db (`deploy/postgres/Dockerfile`), backend and frontend images from the checkout and starts `docker-compose.yml` on them, so it works before a release publishes `nx1x/netmapper-postgres`. |
 | `e2e.yml` | push, pull request | Playwright end-to-end suite against a built stack. |
 | `code-quality.yml` | push, pull request, manual | Formatting and lint rules that are advisory rather than blocking. |
 | `lockfile-hygiene.yml` | push, pull request | `requirements*.txt` stay in sync with `requirements*.in` and keep their hashes. |
@@ -144,7 +144,7 @@ runner image.
 act -W .github/workflows/ci.yml          # the whole workflow
 act -W .github/workflows/ci.yml -j test  # one job
 
-# ci.yml job ids: test, alembic-postgres, compose-smoke, build, security-scan
+# ci.yml job ids: test, alembic-postgres, test-postgres, compose-smoke, build, security-scan
 ```
 
 act does not reproduce OIDC, so cosign signing and anything else that needs a

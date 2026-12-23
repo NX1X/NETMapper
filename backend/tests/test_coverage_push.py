@@ -944,7 +944,7 @@ class TestBenchmarkScalingHelpers:
             n_history_rows=70000,
             db_url_kind="postgresql",
         )
-        assert "PostgreSQL 16" in report
+        assert "PostgreSQL 18" in report
         assert "40,000" in report
         assert "70,000" in report
 

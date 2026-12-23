@@ -8,8 +8,9 @@ The chart deploys the NETMapper **backend only**: one Deployment, a
 Service, a migration Job, and an optional Ingress and NetworkPolicy. It does
 not include:
 
-- a database: bring your own PostgreSQL 16 (a managed service, or an
-  operator such as CloudNativePG);
+- a database: bring your own PostgreSQL 18 (a managed service, or an
+  operator such as CloudNativePG). The release images and CI use 18.
+  PostgreSQL 16 still works with 0.2.0;
 - the web frontend: serve it separately, or use the Docker Compose stack
   ([docker-compose.md](docker-compose.md)) if you want everything in one
   place;
@@ -22,7 +23,7 @@ The chart's own reference, with every value, is
 
 ## Before you install
 
-1. Run PostgreSQL 16 and create an empty database named `netmapper`.
+1. Run PostgreSQL 18 and create an empty database named `netmapper`.
 
 2. Generate two URL-safe database passwords, one for each role:
 

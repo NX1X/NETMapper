@@ -5,8 +5,10 @@ NETMapper's backend test suite supports two modes, controlled by the
 inner loop). The Postgres testcontainer mode is the pre-push gate.
 
 In CI, the `test` job in `.github/workflows/ci.yml` runs pytest in the
-default SQLite mode with the coverage gate. The separate `alembic-postgres`
-job runs the migrations against a real PostgreSQL 16 service.
+default SQLite mode with the coverage gate. The `test-postgres` job runs
+the same suite with the same coverage gate against a PostgreSQL 18 service
+container. The separate `alembic-postgres` job runs the migrations and a
+downgrade round-trip against PostgreSQL 18.
 
 ---
 
@@ -47,7 +49,7 @@ NETMAPPER_TEST_DB=postgres bash scripts/dev-verify.sh test-pg
 bash scripts/dev-verify.sh test-pg
 ```
 
-A PostgreSQL 16 container is started once for the session via
+A PostgreSQL 18 container is started once for the session via
 `testcontainers[postgres]`.  `alembic upgrade heads` runs once against the
 container; per-test isolation is achieved via `TRUNCATE ... CASCADE` on
 teardown.
@@ -57,6 +59,37 @@ migration change. This is the authoritative dialect-correct run.
 
 Docker must be running.  If Docker is not available, every test that depends
 on the testcontainer is automatically skipped with a clear message.
+
+### Use a PostgreSQL server that is already running
+
+Set `NETMAPPER_TEST_DATABASE_URL` to use a running server instead of a
+testcontainer. CI does this with a service container. Use an empty
+database: the suite runs the migrations on it and truncates the
+application tables after each test. Never point it at a database with
+data you want to keep.
+
+1. Start PostgreSQL 18 (use the image pin from `ci.yml`):
+
+   ```bash
+   docker run -d --rm --name netmapper-test-db \
+     -e POSTGRES_USER=netmapper -e POSTGRES_PASSWORD=netmapper_ci \
+     -e POSTGRES_DB=netmapper_test -p 127.0.0.1:55432:5432 \
+     postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+   ```
+
+2. Run the suite from `backend/`:
+
+   ```bash
+   NETMAPPER_TEST_DB=postgres \
+   NETMAPPER_TEST_DATABASE_URL=postgresql+psycopg://netmapper:netmapper_ci@127.0.0.1:55432/netmapper_test \
+   pytest
+   ```
+
+3. Stop the container: `docker stop netmapper-test-db`.
+
+`conftest.py` sets `DATABASE_URL` to this URL before it imports the backend,
+so code that opens its own session (`SessionLocal`) uses the test database
+too. It ignores `DATABASE_MIGRATION_URL` in this mode.
 
 ---
 

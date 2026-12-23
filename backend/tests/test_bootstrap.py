@@ -57,8 +57,13 @@ class TestBootstrapCreate:
     _STRONG = "Sxb98Q!MzT7v-pP0"
 
     @pytest.fixture(autouse=True)
-    def _setup_code(self, test_db: Session):
-        """Issue the one-time setup code the backend prints at startup."""
+    def _setup_code(self, client, test_db: Session):
+        """Issue the one-time setup code the backend prints at startup.
+
+        Depends on ``client`` so the code is issued after app startup. Startup
+        rotates the code through ``SessionLocal``; on Postgres that is the
+        same database as ``test_db``, so a code issued before it is replaced.
+        """
         self.code = rotate_setup_code(test_db)
 
     def _payload(self, username: str = "root", password: str | None = None) -> dict:

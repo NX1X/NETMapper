@@ -139,15 +139,16 @@ export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavi
       setSshKeyPrivate('');
       setSshKeyPassphrase('');
       setShowReplaceKey(false);
-      // The API does not return username or port, so they may be missing.
-      // Blank means "keep the stored value" on update.
+      // GET /switches returns username and port, so prefill them. They can
+      // still be missing (older server, legacy row with no port). Blank means
+      // "keep the stored value" on update. Secrets are never returned.
       setFormData({
         name: switchToEdit.name,
         ip_address: switchToEdit.ip_address,
         username: switchToEdit.username ?? '',
         password: '',
         device_type: switchToEdit.device_type ?? null,
-        port: switchToEdit.port,
+        port: switchToEdit.port ?? undefined,
         auth_method: method,
       });
     } else {

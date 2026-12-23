@@ -132,11 +132,16 @@ main() {
   project="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
   # A leftover database volume from an earlier attempt still holds the OLD
   # postgres password, so a freshly generated .env would fail to connect.
-  if [ ! -f .env ] && docker volume inspect "${project}_pg_data" >/dev/null 2>&1; then
-    fail "A NETMapper database volume (${project}_pg_data) exists here but .env is gone.
+  # pg18_data is the volume from 0.2.0 (PostgreSQL 18), pg_data the one of
+  # 0.1.x (PostgreSQL 16).
+  local vol
+  for vol in pg18_data pg_data; do
+    if [ ! -f .env ] && docker volume inspect "${project}_${vol}" >/dev/null 2>&1; then
+      fail "A NETMapper database volume (${project}_${vol}) exists here but .env is gone.
 Restore the old .env next to docker-compose.yml, or delete the data and start fresh:
-  cd $DIR && docker compose down -v"
-  fi
+  cd $DIR && docker compose down && docker volume rm ${project}_${vol}"
+    fi
+  done
 
   # --- 3. download and verify ----------------------------------------------
   # release.env and SHA256SUMS are release assets, served from github.com. The
@@ -212,6 +217,17 @@ Restore the old .env next to docker-compose.yml, or delete the data and start fr
   if grep -q 'NETMAPPER_POSTGRES_DIGEST' docker-compose.yml \
      && [ -z "$(sed -n 's/^NETMAPPER_POSTGRES_DIGEST=//p' .env | head -1)" ]; then
     fail "NETMAPPER_POSTGRES_DIGEST is empty in $DIR/.env, and docker-compose.yml of $TAG needs it. To move this install to $TAG, run: scripts/upgrade.sh $VERSION $backend_digest $frontend_digest ${postgres_digest:-<postgres-digest>} (docs/operations/upgrade.md)."
+  fi
+  # From 0.2.0 the database is PostgreSQL 18 in the volume pg18_data. An
+  # install of 0.1.x has its PostgreSQL 16 data in pg_data. "docker compose
+  # up" would start a new, empty database next to it, so stop here: only
+  # scripts/upgrade.sh copies the data across. The stack of the old release
+  # keeps running; docker-compose.yml and scripts/ are now the new ones,
+  # which is what upgrade.sh needs.
+  if ! grep -q '^  pg_data:' docker-compose.yml \
+     && docker volume inspect "${project}_pg_data" >/dev/null 2>&1 \
+     && ! docker volume inspect "${project}_pg18_data" >/dev/null 2>&1; then
+    fail "This install has a PostgreSQL 16 database (volume ${project}_pg_data), and $TAG runs PostgreSQL 18. Nothing was started. Move the data with: cd $DIR && scripts/upgrade.sh $VERSION $backend_digest $frontend_digest ${postgres_digest:-<postgres-digest>} (docs/operations/upgrade.md). It keeps ${project}_pg_data as it is."
   fi
   if [ "$legacy_db" -eq 1 ]; then
     # The old default superuser name. The volume was created with it.

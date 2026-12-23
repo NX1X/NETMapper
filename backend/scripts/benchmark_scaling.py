@@ -376,7 +376,7 @@ def print_report(
     disclaimer = (
         "SQLite - latencies are NOT representative of production Postgres"
         if db_url_kind == "sqlite"
-        else "PostgreSQL 16 (prod-equivalent)"
+        else "PostgreSQL 18 (prod-equivalent)"
     )
 
     lines = [

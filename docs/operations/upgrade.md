@@ -136,17 +136,155 @@ The script:
    empty). It holds no secrets.
 2. Writes the new version and digests into `.env`.
 3. Pulls the new images (`docker compose pull db backend frontend`).
-4. Runs `docker compose up -d --wait db`. This recreates the `db` container
+4. Only when the PostgreSQL major version changes (0.1.x to 0.2.0 or
+   later): copies the database from the PostgreSQL 16 volume into the new
+   PostgreSQL 18 volume. See [0.2.0: PostgreSQL 18](#020-postgresql-18).
+5. Runs `docker compose up -d --wait db`. This recreates the `db` container
    only if its settings or its image changed, for example after you put a
    newer `docker-compose.yml` in place, and waits until it is healthy. Then
    it runs `alembic upgrade heads` in a one-off container of the new backend
    image. Alembic connects as the owner role (`DATABASE_MIGRATION_URL`).
-5. Recreates the backend and frontend containers. With the HTTPS overlay it
+6. Recreates the backend and frontend containers. With the HTTPS overlay it
    also restarts nginx.
-6. Waits for `GET /ready` in the backend and through the frontend, for up
+7. Waits for `GET /ready` in the backend and through the frontend, for up
    to 180 seconds (`NETMAPPER_READY_TIMEOUT`).
 
 If any step fails, it prints the step number and the rollback command.
+
+### 0.2.0: PostgreSQL 18
+
+**Breaking in 0.2.0:** the database is PostgreSQL 18. 0.1.x ran
+PostgreSQL 16. PostgreSQL 18 cannot open the data files of PostgreSQL 16,
+so an existing install needs a one-time copy of its database. Use
+`scripts/upgrade.sh` of 0.2.0 for it. Do not run `docker compose up` with
+the new `docker-compose.yml` first: it starts a new, empty database next to
+your data.
+
+What changes:
+
+| | 0.1.x | 0.2.0 |
+|---|---|---|
+| `db` image | `nx1x/netmapper-postgres`, PostgreSQL 16 | `nx1x/netmapper-postgres`, PostgreSQL 18.7 |
+| Data volume | `pg_data` at `/var/lib/postgresql/data` | `pg18_data` at `/var/lib/postgresql` |
+| Data directory (`PGDATA`) | `/var/lib/postgresql/data` | `/var/lib/postgresql/18/docker` |
+
+The new layout is the one of the official `postgres:18` image. Docker
+Compose puts the project name in front of the volume names, for example
+`netmapper_pg_data` and `netmapper_pg18_data`.
+
+Before you start:
+
+- Use the scripts of 0.2.0 (see [Get the scripts](#get-the-scripts), with
+  `TAG=v0.2.0`). An older `upgrade.sh` does not copy the database.
+- The stack must run on 0.1.x, because step 1 takes the backup in the
+  running `db` container.
+- Disk space: about the size of the old database volume, plus 256 MB, for
+  the new volume. In the backup directory (`backups/`, or
+  `NETMAPPER_BACKUP_DIR`), up to the size of the old volume again for a
+  temporary dump. `upgrade.sh` stops before any change if the free space is
+  clearly too small. These are estimates. If both are on one disk, you need
+  both amounts.
+- From 0.1.2 or earlier: upgrade to 0.1.3 first (see
+  [0.1.3: the db image changes](#013-the-db-image-changes)).
+
+Steps:
+
+1. Go to the directory with `docker-compose.yml` and `.env`.
+2. Put the `docker-compose.yml` of 0.2.0 in place. Either re-run
+   `install.sh` in this directory, or download the file from the release
+   and check it against `SHA256SUMS`. `install.sh` keeps `.env` and the
+   data. It stops before it starts anything, and prints the `upgrade.sh`
+   command for the next step.
+3. Run `upgrade.sh` with the four values from the release notes:
+
+   ```bash
+   scripts/upgrade.sh <version> <backend-digest> <frontend-digest> <postgres-digest>
+   ```
+
+4. Check the app. Log in and look at your switches and history.
+
+If the `docker-compose.yml` of 0.1.x is still in place, `upgrade.sh` stops
+before any change and asks for the new file.
+
+What step 4 of `upgrade.sh` does:
+
+1. Stops `backend`, `frontend` and `db`, so the data does not change during
+   the copy.
+2. Creates the new volume `pg18_data` with the `db` container of the new
+   `docker-compose.yml` (not started).
+3. Starts two temporary containers with no network: PostgreSQL 16 on the
+   old volume (the `nx1x/netmapper-postgres` image of 0.1.3, pinned by
+   digest; `NETMAPPER_PG16_IMAGE` overrides it), and a new, empty
+   PostgreSQL 18 cluster in the new volume.
+4. Dumps the old server with `pg_dumpall` of PostgreSQL 18 (roles with their
+   password hashes, and every database), and restores the dump with `psql`.
+   The restore stops at the first error.
+5. Compares the row count of every table in both databases. Any difference
+   stops the upgrade.
+6. Collects planner statistics (`vacuumdb --analyze-only`), stops both
+   servers and removes the temporary containers and the temporary dump.
+
+The passwords in `.env` stay the same: the roles keep their password hashes.
+
+Why a dump and restore and not `pg_upgrade`: `pg_upgrade` needs the
+programs of PostgreSQL 16 and 18 in one container, and no image has both.
+It also rewrites or hard-links the old data directory. A NETMapper database
+is small, so a dump and restore takes seconds to minutes. It writes a clean
+PostgreSQL 18 cluster and leaves the old volume as it is.
+
+The old volume `pg_data` is not removed, and its data is not changed.
+PostgreSQL 16 only starts and stops on it to read it. `docker-compose.yml` of
+0.2.0 does not list it, so `docker compose down -v` does not remove it
+either. It is your way back to 0.1.x. When 0.2.0 works for you, remove it:
+
+```bash
+docker volume ls | grep pg_data       # find the name, for example netmapper_pg_data
+docker volume rm netmapper_pg_data
+```
+
+Run `upgrade.sh` again and it does not copy again. It keeps two markers in
+the root of the new volume (not in the data directory):
+`.netmapper-pg-upgrade-running` while the copy runs, and
+`.netmapper-pg-upgrade-done` after the check.
+
+- A copy that stopped half way (for example the host restarted) has only
+  the first marker. The next run removes that volume and copies again.
+- If `pg18_data` exists with no marker and `pg_data` holds PostgreSQL 16
+  data, `upgrade.sh` stops and changes nothing. This happens when
+  `docker compose up` ran with the new `docker-compose.yml` before
+  `upgrade.sh`. The message says how to remove the empty new volume.
+- After a rollback to 0.1.x the copy in `pg18_data` is out of date, and
+  `upgrade.sh` stops. Remove `pg18_data` (`docker volume rm`), then upgrade
+  again.
+
+**Roll back to 0.1.x after the upgrade:**
+
+1. Put the `docker-compose.yml` of your 0.1.x release back (from its
+   release, checked against its `SHA256SUMS`). `rollback.sh` refuses to
+   start while the `docker-compose.yml` of 0.2.0 is in place.
+2. Run the command that `upgrade.sh` printed:
+
+   ```bash
+   scripts/rollback.sh backups/netmapper-<time>.dump.gz
+   ```
+
+The `db` container then runs PostgreSQL 16 on the old volume `pg_data`
+again, and `rollback.sh` restores the pre-upgrade backup into it. Data
+written on 0.2.0 is lost. The `pg18_data` volume stays; remove it before
+you upgrade again.
+
+Without `rollback.sh`, the old volume alone is enough. Put the
+`docker-compose.yml` of 0.1.x back, put the 0.1.x values for
+`NETMAPPER_VERSION` and the three digests into `.env` (they are in
+`backups/netmapper-<time>.env`), and run `docker compose up -d`. The
+database is then as it was when step 4 stopped the stack.
+
+Tested on 2026-12-20 with a stack of 0.1.3 (PostgreSQL 16, the published
+images) and a 0.2.0 database and backend image built locally from this
+change: the copy and its check, a second run (no copy), the refusal with
+the old `docker-compose.yml`, the rollback to 0.1.3, the refusal after the
+rollback, and a new copy after a simulated interrupted one. The HTTPS
+overlay and the disk-space refusal were not part of the test.
 
 ### 0.1.3: the db image changes
 
@@ -203,6 +341,10 @@ the official image, on the same volume.
 ---
 
 ## Manual procedure (Docker Compose)
+
+Not for the upgrade from 0.1.x to 0.2.0 or later: that one changes the
+PostgreSQL major version, and only `scripts/upgrade.sh` copies the database
+across (see [0.2.0: PostgreSQL 18](#020-postgresql-18)).
 
 ```bash
 # 1. Pre-flight backup (see above)

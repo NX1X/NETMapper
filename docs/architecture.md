@@ -21,8 +21,8 @@ the API every few seconds.
                  |  (single proc)  |   Pydantic v2
                  +--+---+---+---+--+
                     |   |   |   |
-        SSH         |   |   |   |   PostgreSQL 16
-   +----------------+   |   |   +-------> [pg_data volume]
+        SSH         |   |   |   |   PostgreSQL 18
+   +----------------+   |   |   +-------> [pg18_data volume]
    |                    |   |
    v                    |   |   DHCP sources, firewalls, webhooks
 +----------+            |   +---> external HTTP / SSH
@@ -145,7 +145,7 @@ sets `Device.os_family`, `Device.os_label`, `Device.vendor_label` and
 ## Deployment
 
 - **Docker stack for users** (`docker-compose.yml`): the published
-  backend and frontend images pinned by digest, plus PostgreSQL 16. The
+  backend and frontend images pinned by digest, plus PostgreSQL 18. The
   frontend's nginx listens on 8080 in the container, is published on
   `NETMAPPER_HTTP_PORT` (default 80) and proxies the API.
   `docker-compose.https.yml` adds a TLS-terminating nginx with Let's
