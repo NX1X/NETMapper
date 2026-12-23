@@ -58,6 +58,7 @@ import {
 } from '@mui/icons-material';
 import { useThemeContext } from '../hooks/useThemeContext';
 import { useOrganization } from '../hooks/useOrganization';
+import { OrgLogo } from './OrgLogo';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { InstallPwaButton } from './InstallPwaButton';
 import type { UpdateCheckResult } from '../types';
@@ -239,14 +240,10 @@ export const Layout: React.FC<LayoutProps> = ({
   const drawer = (
     <div>
       <Toolbar sx={{ gap: 1 }}>
-        <img
-          src={orgProfile?.logo_url || '/logo.svg'}
+        <OrgLogo
+          logoUrl={orgProfile?.logo_url}
           alt={orgProfile?.name || 'NETMapper'}
-          width="32"
-          height="32"
-          onError={(e) => {
-            (e.currentTarget as HTMLImageElement).src = '/logo.svg';
-          }}
+          size={32}
           data-testid="drawer-logo"
         />
         <Typography variant="h6" noWrap component="div" data-testid="drawer-title">

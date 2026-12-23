@@ -48,6 +48,15 @@ version number means and how deprecations work.
   device type answers 409 with the code and the key fingerprints when the
   key is refused. New permission `ssh_host_keys:manage`, given to the
   admin role only (migration 0059).
+- **The app uses the same NETMapper mark and icons as the website.** The
+  favicon (`logo.svg`), the PWA icons and the link preview image now show
+  the navy radar mark with the amber sweep. New icons: `favicon.ico` (16, 32
+  and 48 px), `apple-touch-icon.png` (180 px) and a maskable 512 px manifest
+  icon. The sidebar, the login, password reset and About screens draw the
+  mark inline (`BrandMark`), so it follows the theme. An organization logo
+  still has priority, and the mark shows if that image fails to load. The
+  manifest and `theme-color` use `#1f3a5f`. The service worker cache is now
+  `netmapper-v2`, so installed apps drop the old logo.
 
 ### Fixed
 - `scripts/check-core-boundary.sh` no longer fails inside a git worktree or

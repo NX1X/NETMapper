@@ -41,6 +41,8 @@ describe('<Settings /> AboutTab brand mark', () => {
     render(<Settings initialTab="about" userRole="admin" />);
 
     expect(screen.getByTestId('about-netmapper-logo')).toBeInTheDocument();
+    // The inline NETMapper mark (BrandMark), not an <img> of the icon tile.
+    expect(screen.getByTestId('about-netmapper-logo').tagName.toLowerCase()).toBe('svg');
     expect(screen.getByTestId('about-netmapper-title').textContent).toBe('NETMapper');
   });
 

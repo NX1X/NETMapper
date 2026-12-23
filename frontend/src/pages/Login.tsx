@@ -40,6 +40,8 @@ import {
 } from '@mui/icons-material';
 import { ApiError, authApi, totpLoginApi } from '../services/api';
 import { useOrganization } from '../hooks/useOrganization';
+import { BrandMark } from '../components/BrandMark';
+import { OrgLogo } from '../components/OrgLogo';
 import { WEBSITE_URL, supportHref, supportLabel } from '../branding';
 import type { TotpRequiredResponse } from '../types';
 
@@ -547,14 +549,15 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
                 gap: 1.5,
                 mb: 2
               }}>
-              <Box
-                component="img"
-                src={orgProfile?.logo_url || '/logo.svg'}
+              {/* The hero panel is primary.main, so the mark takes the
+                  panel's contrast text colour. */}
+              <OrgLogo
+                logoUrl={orgProfile?.logo_url}
                 alt={orgProfile?.name || 'NETMapper'}
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = '/logo.svg';
-                }}
-                sx={{ width: 56, height: 56, borderRadius: 1 }}
+                size={56}
+                imgSx={{ borderRadius: 1 }}
+                markSx={{ color: 'inherit' }}
+                data-testid="login-hero-logo"
               />
               <Box>
                 <Typography
@@ -794,7 +797,7 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
                 justifyContent: "center",
                 gap: 0.75
               }}>
-              <img src="/logo.svg" alt="NETMapper" height={20} width={20} />
+              <BrandMark size={20} data-testid="powered-by-netmapper-mark" />
               <Typography variant="caption" sx={{
                 color: "text.secondary"
               }}>

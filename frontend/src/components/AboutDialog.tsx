@@ -16,6 +16,7 @@ import {
 } from '@mui/material';
 import { extensions } from '../extensions';
 import { RelatedProjects } from './RelatedProjects';
+import { BrandMark } from './BrandMark';
 
 // ---------------------------------------------------------------------------
 // Component
@@ -47,7 +48,7 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
             alignItems: "center",
             gap: 1.5
           }}>
-          <img src="/logo.svg" alt="NETMapper" width={32} height={32} />
+          <BrandMark size={32} data-testid="about-dialog-logo" />
           <Typography variant="h6" component="span">
             About NETMapper
           </Typography>
