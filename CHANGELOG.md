@@ -44,6 +44,19 @@ version number means and how deprecations work.
   key is refused. New permission `ssh_host_keys:manage`, given to the
   admin role only (migration 0059).
 
+### Fixed
+- `scripts/check-core-boundary.sh` no longer fails inside a git worktree or
+  submodule, where `.git` is a file that holds an absolute path.
+
+### Security
+- Database image: two new HIGH findings in the Kerberos client libraries
+  (krb5 1.21.3-5+deb13u2), CVE-2026-144713 and CVE-2026-144715, are
+  accepted until 2027-01-23 in `deploy/postgres/.trivyignore`. Neither can be
+  reached: logins never use Kerberos (only `peer` and `scram-sha-256`), and
+  the image has no Kerberos server (`kadmind`, `krb5kdc`). Debian has no fix
+  yet; a later image rebuild takes the fixed packages. No action needed.
+
+### Changed
 - **Breaking: network probes need a `write` token.** `GET /tools/dns`,
   `/tools/ping`, `/tools/traceroute`, `/tools/port-scan` and `/tools/mtu`
   now return 403 to an API token with only the `read` scope. These probes
@@ -173,6 +186,13 @@ version number means and how deprecations work.
 
 - CI runs the full backend test suite on PostgreSQL 16 too (new job
   `Run Tests (Postgres)`), with the same 70% coverage gate.
+
+### Security
+
+- CI workflows: every job permission above `contents: read` now has a
+  comment that says why the job needs it, and pinned actions carry a plain
+  version comment. No permission changed. No user impact, no credential
+  rotation or re-deploy needed.
 
 ## [0.1.3] - 2026-12-19
 
