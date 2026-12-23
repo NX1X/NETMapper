@@ -26,6 +26,7 @@ import { CredentialsRotationChip } from '../components/CredentialsRotationChip';
 import type { Switch } from '../types';
 import { DEVICE_TYPES } from '../types';
 import { StatusChip } from '../components/StatusChip';
+import { SshHostKeyStatusChip } from '../components/SshHostKeyStatusChip';
 
 // ---------------------------------------------------------------------------
 // Column factory
@@ -34,10 +35,12 @@ import { StatusChip } from '../components/StatusChip';
 export interface SwitchColumnCallbacks {
   onEdit: (sw: Switch) => void;
   onDelete: (id: number) => void;
+  /** Opens the switch detail page (used by the SSH host key chip). */
+  onOpenDetail?: (sw: Switch) => void;
 }
 
 export function makeSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
-  const { onEdit, onDelete } = cb;
+  const { onEdit, onDelete, onOpenDetail } = cb;
 
   // Fixed widths plus the two flex columns (Name, Device Type) fit a
   // 1600 px wide window with the sidebar open, so the last column is not
@@ -107,12 +110,23 @@ export function makeSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>
       // SSH key indicator
       field: 'has_ssh_key',
       headerName: 'Auth',
-      width: 120,
+      width: 135,
       sortable: false,
       filterable: false,
       renderCell: (params) => {
         const hasSshKey: boolean = params.value === true;
         const method: string = params.row.auth_method || 'password';
+        // A host key that needs an admin wins over the auth hint: scans of
+        // this switch are refused until someone reviews the key.
+        const keyStatus = params.row.ssh_host_key_status;
+        if (keyStatus === 'changed' || keyStatus === 'unknown') {
+          return (
+            <SshHostKeyStatusChip
+              status={keyStatus}
+              onOpen={onOpenDetail ? () => onOpenDetail(params.row) : undefined}
+            />
+          );
+        }
         if (hasSshKey || method === 'ssh_key') {
           return (
             <Tooltip title="Authenticates via SSH key">

@@ -25,6 +25,7 @@ import {
   Divider,
   FormControlLabel,
   InputAdornment,
+  MenuItem,
   Paper,
   Snackbar,
   Switch,
@@ -310,6 +311,42 @@ const SettingRow: React.FC<RowProps> = ({ setting, draft, onChange, onReset }) =
             }
             label={current === true || current === 'true' ? 'On' : 'Off'}
           />
+        ) : setting.choices && setting.choices.length > 0 ? (
+          // A setting with a fixed list of values (for example the SSH host
+          // key policy) gets a select, so the operator cannot type a value
+          // the API would refuse.
+          <>
+            <TextField
+              select
+              size="small"
+              fullWidth
+              value={String(current)}
+              disabled={disabled}
+              onChange={(e) => onChange(setting.key, e.target.value)}
+              slotProps={{
+                select: { SelectDisplayProps: { 'aria-label': setting.label } },
+              }}
+              data-testid={`setting-select-${setting.key}`}
+            >
+              {setting.choices.map((choice) => (
+                <MenuItem key={choice} value={choice}>
+                  {choice}
+                  {sameValue(choice, setting.default) ? ' (default)' : ''}
+                </MenuItem>
+              ))}
+            </TextField>
+            {setting.source === 'database' && !dirty && !disabled && (
+              <Tooltip title="Reset to the default">
+                <Button
+                  size="small"
+                  onClick={() => onReset(setting.key)}
+                  aria-label={`Reset ${setting.label} to the default`}
+                >
+                  <UndoIcon fontSize="small" />
+                </Button>
+              </Tooltip>
+            )}
+          </>
         ) : (
           <TextField
             size="small"
