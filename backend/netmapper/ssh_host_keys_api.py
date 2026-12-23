@@ -615,13 +615,13 @@ def trust_host_key(
     )
     db.commit()
     db.refresh(row)
+    # The old and new fingerprints are in the audit row written above; the
+    # log line only says that it happened.
     logger.warning(
-        "ssh host key of %s:%s trusted by %r: %s (was %s)",
+        "ssh host key of %s:%s trusted by %r (fingerprints in the audit log)",
         log_safe(host),
         port,
-        current_user.username,
-        row.trusted_fingerprint,
-        old_fingerprint,
+        log_safe(current_user.username),
     )
     return serialize(row, host, port)
 
