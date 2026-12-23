@@ -116,6 +116,12 @@ describe('admin accent', () => {
       | undefined;
     expect(baseline?.[':root']?.['--nm-accent']).toBe('#2f7d6d');
     expect(baseline?.[':root']?.['--nm-focus']).toBe('#1f3a5f');
+    // Only colour tokens become variables, as plain strings.
+    expect(baseline?.[':root']?.['--nm-mode']).toBeUndefined();
+    expect(baseline?.[':root']?.['--nm-radius']).toBeUndefined();
+    for (const [name, value] of Object.entries(baseline?.[':root'] ?? {})) {
+      if (name.startsWith('--nm-')) expect(value, name).toMatch(/^#[0-9a-f]{6}$/);
+    }
   });
 });
 

@@ -162,10 +162,14 @@ export function cssVarName(key: keyof NmTokens): string {
   return `--nm-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
 }
 
-/** Every token as a `--nm-*` CSS variable, for a `:root` rule. */
+/**
+ * Every token as a `--nm-*` CSS variable, for a `:root` rule. Only the
+ * colour token keys are written, so an object that carries more (theme.nm
+ * adds mode, radius and fonts) gives no stray variables.
+ */
 export function cssVariables(tokens: NmTokens): Record<string, string> {
   const vars: Record<string, string> = {};
-  for (const key of Object.keys(tokens) as (keyof NmTokens)[]) {
+  for (const key of Object.keys(LIGHT) as (keyof NmTokens)[]) {
     vars[cssVarName(key)] = tokens[key];
   }
   return vars;
