@@ -70,8 +70,8 @@ jobs:
     continue-on-error: true
 
     permissions:
-      contents: read
-      security-events: write
+      contents: read          # check out the code
+      security-events: write  # upload the zizmor SARIF to code scanning
 
     steps:
       - name: Harden runner
@@ -157,9 +157,9 @@ jobs:
       (github.event_name != 'pull_request' && github.event.repository.visibility == 'public')
 
     permissions:
-      contents: read
-      security-events: write
-      id-token: write
+      contents: read          # check out the code
+      security-events: write  # upload the Scorecard SARIF to code scanning
+      id-token: write         # Scorecard publishes signed results with OIDC
 
     steps:
       - name: Harden runner

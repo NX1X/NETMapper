@@ -45,9 +45,9 @@ jobs:
       github.repository == 'NX1X/NETMapper' &&
       (github.event.repository.visibility == 'public')
     permissions:
-      actions: read
-      contents: read
-      security-events: write
+      actions: read           # CodeQL reads the workflow run details
+      contents: read          # check out the code
+      security-events: write  # upload the CodeQL results to code scanning
     strategy:
       fail-fast: false
       matrix:
