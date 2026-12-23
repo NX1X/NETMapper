@@ -25,6 +25,10 @@ version number means and how deprecations work.
   `ssh_host_key_store_unavailable` when the store cannot be read). Changed
   and refused keys are written to the audit log once per new fingerprint.
   The first scan after the upgrade trusts the key it sees. No credential
+  rotation or re-deploy is needed. To accept a changed key, an admin checks
+  it and then trusts or forgets it on the switch page or in the host key
+  dialog of the DHCP source.
+
   rotation or re-deploy is needed. Until the next release adds the screens
   to trust a changed key, an admin can clear a refused key only in the
   database (`ssh_host_keys` row of that host and port).
@@ -98,6 +102,39 @@ version number means and how deprecations work.
 
 ### Added
 
+- **SSH host key API.** New routes to see, trust, forget and fetch the SSH
+  host key of a switch or an SSH DHCP source: `GET
+  /switches/{id}/ssh-host-key` (`switches:read`), `GET
+  /dhcp/sources/{id}/ssh-host-key` (admin), `GET /ssh-host-keys`, `POST
+  /ssh-host-keys/{id}/trust`, `DELETE /ssh-host-keys/{id}`, and `POST
+  .../ssh-host-key/probe` for a switch or a DHCP source (all four need
+  `ssh_host_keys:manage`). Trust needs the pending fingerprint in the body
+  and answers 409 when the pending key changed again. A probe runs only
+  the SSH key exchange (no login) and only for an existing switch or
+  source. It never trusts a key by itself, also under `accept-new`: an
+  admin confirms it with trust. Trust, forget and probe are written to the
+  audit log. A read-only API token cannot call them. `GET /switches` now
+  has `ssh_host_key_status`, and DHCP sources have `uses_ssh`. Both fields
+  are additive, so `api_version` stays 1.
+
+- **SSH host keys in the web app.** The switch page has an **SSH host key**
+  panel: status, key type, SHA256 fingerprint (with a copy button), who
+  trusted the key and when, and first and last seen. When the device
+  presents a key that is not trusted, the panel shows the stored and the
+  presented fingerprint side by side. Users with `ssh_host_keys:manage`
+  (admins by default) get **Trust this key**, **Forget key** and **Fetch key
+  now**, each with a confirmation dialog. The trust dialog repeats the
+  fingerprint and asks the admin to compare it with the device console
+  first (for example `show ip ssh`). A scan refused by the key check shows
+  an alert on the switch page with a link to the panel. The switches table
+  shows a **Key changed** or **Key untrusted** chip that opens the switch
+  page. When adding a switch is refused by the key check, the dialog shows
+  the fingerprint and, for users who may manage keys, **Trust and retry**.
+  SSH DHCP sources get a **Host key** button and dialog, and a host key
+  error links to it. **Admin > SSH host keys** lists every stored key, with
+  status and host filters and Forget. **Settings > Advanced** shows a
+  select for settings with a fixed list of values, such as
+  `ssh_host_key_policy`.
 - **Service users:** a user that cannot sign in (no password; password,
   two-factor and password-reset logins all refuse it) and only owns API
   tokens. A token of a service user acts with that user's role (viewer,

@@ -107,6 +107,10 @@ export interface DhcpSource {
   is_active: boolean;
   last_seen: string | null;
   last_error: string | null;
+  /** Machine-readable reason of the last failure, e.g. "ssh_host_key_changed". */
+  last_error_code?: string | null;
+  /** True when the source connects over SSH (its host key is checked). */
+  uses_ssh?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -137,7 +141,88 @@ export interface DhcpSourceUpdateInput {
 export interface DhcpSourceTestResult {
   ok: boolean;
   detail: string;
+  /** Set when the test failed with a known reason, e.g. "ssh_host_key_changed". */
+  code?: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// SSH host keys (one stored record per endpoint, host and port)
+// ---------------------------------------------------------------------------
+
+export type SshHostKeyStatus = 'none' | 'trusted' | 'changed' | 'unknown' | 'not_applicable';
+
+/** A key the device presented that is not trusted yet. */
+export interface SshHostKeyPending {
+  key_type: string;
+  fingerprint_sha256: string;
+  reason: 'changed' | 'unknown';
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  seen_count: number;
+  public_key_openssh: string;
+}
+
+/** GET /switches/{id}/ssh-host-key, GET /ssh-host-keys and friends. */
+export interface SshHostKey {
+  /** Null when nothing is stored for the endpoint. */
+  id: number | null;
+  host: string;
+  port: number;
+  status: SshHostKeyStatus;
+  key_type: string | null;
+  fingerprint_sha256: string | null;
+  public_key_openssh: string | null;
+  trust_source: 'first_use' | 'admin' | 'import' | null;
+  trusted_at: string | null;
+  trusted_by: string | null;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  pending: SshHostKeyPending | null;
+}
+
+/** POST /switches/{id}/ssh-host-key/probe and the DHCP source variant. */
+export interface SshHostKeyProbeResult {
+  result: 'matched' | 'pending';
+  key_type: string;
+  fingerprint_sha256: string;
+  host_key: SshHostKey;
+}
+
+/**
+ * 409 detail of POST /switches when the host key check refused the device
+ * during auto-detect. Carries no secret.
+ */
+export interface SshHostKeyRefusal {
+  code: string;
+  message: string;
+  host: string;
+  port: number;
+  key_type: string | null;
+  fingerprint: string | null;
+  trusted_fingerprint: string | null;
+}
+
+/** Error codes of the host key check (scan, DHCP source, import, add switch). */
+export const isSshHostKeyErrorCode = (code: string | null | undefined): boolean =>
+  typeof code === 'string' && code.startsWith('ssh_host_key_');
+
+/** Reads the structured refusal out of an ApiError body, if there is one. */
+export const sshHostKeyRefusalFrom = (data: unknown): SshHostKeyRefusal | null => {
+  if (!data || typeof data !== 'object' || !('detail' in data)) return null;
+  const detail = (data as { detail?: unknown }).detail;
+  if (!detail || typeof detail !== 'object') return null;
+  const d = detail as Partial<SshHostKeyRefusal>;
+  if (!isSshHostKeyErrorCode(d.code)) return null;
+  return {
+    code: String(d.code),
+    message: typeof d.message === 'string' ? d.message : '',
+    host: typeof d.host === 'string' ? d.host : '',
+    port: typeof d.port === 'number' ? d.port : 22,
+    key_type: typeof d.key_type === 'string' ? d.key_type : null,
+    fingerprint: typeof d.fingerprint === 'string' ? d.fingerprint : null,
+    trusted_fingerprint: typeof d.trusted_fingerprint === 'string' ? d.trusted_fingerprint : null,
+  };
+};
 
 
 export interface Device {
@@ -207,6 +292,10 @@ export interface Switch {
   status?: EntityStatus;
   last_scan_status?: 'success' | 'failure' | 'partial' | null;
   last_scan_error?: string | null;
+  /** Machine-readable reason of the last failed scan, e.g. "ssh_host_key_changed". */
+  last_scan_error_code?: string | null;
+  /** Host key status of the switch's SSH endpoint. Set by GET /switches only. */
+  ssh_host_key_status?: SshHostKeyStatus | null;
 }
 
 export interface SwitchInput {
@@ -381,6 +470,20 @@ export const canRunTools = (user: Pick<AuthUser, 'role' | 'permissions'> | null)
   return user.role === 'admin' || user.role === 'operator';
 };
 
+/**
+ * True when the user may trust, forget and fetch SSH host keys
+ * (`ssh_host_keys:manage`). An older backend that sends no permission list
+ * falls back to the admin role. Only hides buttons; the API checks itself.
+ */
+export const canManageSshHostKeys = (
+  user: Pick<AuthUser, 'role' | 'permissions'> | null,
+): boolean => {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  if (Array.isArray(user.permissions)) return user.permissions.includes('ssh_host_keys:manage');
+  return false;
+};
+
 export interface ChangePasswordInput {
   old_password: string;
   new_password: string;
@@ -419,6 +522,8 @@ export interface ImportRow {
   port: number | null;
   action: ImportAction;
   error: string | null;
+  /** Machine-readable reason of an error row, e.g. "ssh_host_key_changed". */
+  error_code?: string | null;
 }
 
 export interface ImportSummary {
