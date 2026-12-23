@@ -723,8 +723,8 @@ export const Switches: React.FC<SwitchesProps> = ({
                 <>
                   <Typography variant="body2" sx={{ mt: 1 }}>
                     Compare the presented fingerprint with the one the device shows
-                    on its own console (for example <code>show ip ssh</code>). Trust
-                    it only if they match.
+                    on its own console (the vendor's command that shows the SSH host
+                    key fingerprint). Trust it only if they match.
                   </Typography>
                   <Button
                     sx={{ mt: 1 }}

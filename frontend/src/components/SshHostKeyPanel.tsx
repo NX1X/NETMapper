@@ -412,9 +412,9 @@ export const SshHostKeyPanel: React.FC<SshHostKeyPanelProps> = ({
             </Typography>
             <Typography variant="body2" sx={{ mb: 1 }}>
               Compare this fingerprint with the one the device shows on its own
-              console. For example, run <code>show ip ssh</code> on many switches,
-              or <code>ssh-keygen -lf</code> with the public host key file on a
-              Linux host.
+              console: use the vendor's command that shows the SSH host key
+              fingerprint, or <code>ssh-keygen -lf</code> with the public host key
+              file on a Linux host.
             </Typography>
             <Typography variant="body2">
               Trust the key only if the two match. NETMapper then connects with it

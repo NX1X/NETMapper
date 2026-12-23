@@ -189,7 +189,7 @@ describe('SshHostKeyPanel actions', () => {
     await user.click(screen.getByRole('button', { name: /trust this key/i }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByTestId('trust-dialog-fingerprint')).toHaveTextContent(PRESENTED);
-    expect(within(dialog).getByText(/show ip ssh/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/vendor's command/)).toBeInTheDocument();
     expect(within(dialog).getByText(/ssh-keygen -lf/)).toBeInTheDocument();
     expect(sshHostKeyApi.trust).not.toHaveBeenCalled();
 
