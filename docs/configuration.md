@@ -111,13 +111,16 @@ Settings:
     it, NETMapper logs a warning at startup and uses `accept-new`. Any other
     unknown value means `strict`.
 - `NETMAPPER_SSH_KNOWN_HOSTS_FILE` - deprecated in 0.2.0, removed in 0.3.0.
-  When it is set, the keys in this OpenSSH known-hosts file are imported
-  once at startup. An imported key never replaces a trusted key that
+  While it is set, the keys in this OpenSSH known-hosts file are imported
+  at each startup (keys already stored are skipped). An imported key never replaces a trusted key that
   differs. Hashed host names cannot be imported.
 
 After an upgrade to 0.2.0, the first scan of each switch trusts the key it
 sees (with `accept-new`). For sensitive sites, use `strict` and compare
 each fingerprint with the device before you trust it.
+
+To check, trust or forget a key, see
+[admin/ssh-host-keys.md](admin/ssh-host-keys.md).
 
 ## Anonymous usage statistics
 

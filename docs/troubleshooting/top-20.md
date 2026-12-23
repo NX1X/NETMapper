@@ -1,6 +1,6 @@
-# Troubleshooting - top 20 issues
+# Troubleshooting - common issues
 
-This page covers 20 common problems for NETMapper operators. Each entry has
+This page covers 21 common problems for NETMapper operators. Each entry has
 the symptom, the cause, and the fix. If your issue is not here, open a
 GitHub issue and attach the output of `scripts/collect-diagnostics.sh` (see
 [docs/operations/diagnostics.md](../operations/diagnostics.md)). Review the
@@ -373,3 +373,38 @@ unresponsive with a large device count.
   (`Device.tags_json`) with `POST /devices/bulk-tag`. A 422 response
   means a tag was invalid. Each tag must match `^[a-zA-Z0-9_-]{1,40}$`:
   letters, digits, `_` and `-`, at most 40 characters.
+
+---
+
+### 21. Scan fails: SSH host key changed or not trusted
+
+**Symptom:** A switch scan or a DHCP source poll fails. The switch page
+shows the alert "SSH host key check refused the connection". The switches
+table shows a **Key changed** or **Key untrusted** chip, or the DHCP source
+row shows a **Host key** chip. The error code is one of
+`ssh_host_key_changed`, `ssh_host_key_unknown` or
+`ssh_host_key_store_unavailable`.
+
+NETMapper checks the SSH host key before it logs in. When it refuses a key,
+it sends no credentials to the device.
+
+**Causes and fixes:**
+
+- `ssh_host_key_changed`: the device presented a key that differs from the
+  trusted key. Legitimate reasons are a replaced device (RMA), a factory
+  reset, a firmware upgrade that adds a key type, or an address that moves
+  between devices. It can also be someone between NETMapper and the
+  device. Fix:
+  1. Click **Review SSH host key** in the alert on the switch page.
+  2. Compare **Presented now** with the fingerprint on the device.
+  3. If the two match, click **Trust this key**. If not, do not trust it.
+- `ssh_host_key_unknown`: the policy is `strict` and no key is trusted for
+  the device yet. Click **Fetch key now** in the **SSH host key** panel,
+  check the fingerprint on the device, then click **Trust this key**.
+- `ssh_host_key_store_unavailable`: NETMapper could not read or write its
+  key store in the database, so it did not connect. Check that the
+  database is up, and read the backend log.
+
+Trust, forget and fetch need the permission `ssh_host_keys:manage` (admin
+role by default). For the full procedure and how to check a fingerprint,
+see [docs/admin/ssh-host-keys.md](../admin/ssh-host-keys.md).

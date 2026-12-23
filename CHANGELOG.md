@@ -34,10 +34,6 @@ version number means and how deprecations work.
   it and then trusts or forgets it on the switch page or in the host key
   dialog of the DHCP source.
 
-  rotation or re-deploy is needed. Until the next release adds the screens
-  to trust a changed key, an admin can clear a refused key only in the
-  database (`ssh_host_keys` row of that host and port).
-
 ### Changed
 
 - **SSH DHCP sources: default host key policy `auto-add` is now

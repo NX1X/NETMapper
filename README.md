@@ -163,6 +163,7 @@ a dedicated scanner module yet.
 | Admin - first-time setup | [docs/admin/first-time-setup.md](docs/admin/first-time-setup.md) |
 | Admin - credentials rotation | [docs/admin/credentials-rotation.md](docs/admin/credentials-rotation.md) |
 | Admin - restore from backup | [docs/admin/restore-from-backup.md](docs/admin/restore-from-backup.md) |
+| Admin - SSH host keys | [docs/admin/ssh-host-keys.md](docs/admin/ssh-host-keys.md) |
 | API - getting started | [docs/api/getting-started.md](docs/api/getting-started.md) |
 | API - reference | [docs/api/reference.md](docs/api/reference.md) |
 | Operations - HTTPS | [docs/operations/https.md](docs/operations/https.md) |
