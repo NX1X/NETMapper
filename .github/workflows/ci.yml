@@ -252,6 +252,84 @@ jobs:
             fi
           done
 
+  test-postgres:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    # The full backend suite on PostgreSQL, the production database. The
+    # 'test' job runs the same suite on in-memory SQLite; some bugs show
+    # only on Postgres (partitions, sequences, FK and type strictness).
+    # conftest.py reads NETMAPPER_TEST_DATABASE_URL and uses this service
+    # instead of a testcontainer: it runs the migrations once and truncates
+    # the tables after each test. Same image pin as 'alembic-postgres'.
+    name: Run Tests (Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          # Literal ephemeral credentials for the CI service container only.
+          # Each workflow run gets a fresh container and tears it down; these
+          # are NOT real secrets and must not be reused for anything else.
+          POSTGRES_USER: netmapper
+          POSTGRES_PASSWORD: netmapper_ci
+          POSTGRES_DB: netmapper_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U netmapper -d netmapper_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      NETMAPPER_TEST_DB: postgres
+      NETMAPPER_TEST_DATABASE_URL: postgresql+psycopg://netmapper:netmapper_ci@localhost:5432/netmapper_test
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+
+      - name: Install dependencies (hash-verified)
+        run: |
+          cd backend
+          pip install --require-hashes --only-binary :all: -r requirements.txt
+          pip install --require-hashes --only-binary :all: -r requirements-dev.txt
+
+      - name: Wait for Postgres to become healthy
+        run: |
+          for i in $(seq 1 30); do
+            if pg_isready -h localhost -p 5432 -U netmapper -d netmapper_test >/dev/null 2>&1; then
+              echo "Postgres is ready (attempt $i)."
+              exit 0
+            fi
+            echo "Waiting for Postgres... ($i/30)"
+            sleep 2
+          done
+          echo "::error::Postgres service container never became ready."
+          exit 1
+
+      - name: Run tests on Postgres
+        # The 70% coverage gate in backend/pytest.ini applies here too.
+        run: |
+          cd backend
+          pytest --cov=netmapper --cov-report=term -ra
+
   compose-smoke:
     # Never runs in the private Enterprise repository (no Actions minutes).
     if: github.repository == 'NX1X/NETMapper'
