@@ -30,15 +30,17 @@ def _proxied_segments() -> set[str]:
 
 
 def _api_segments() -> set[str]:
-    spec = json.loads((REPO / "docs" / "api" / "openapi.json").read_text(encoding="utf-8"))
+    spec = json.loads(
+        (REPO / "docs" / "api" / "openapi.json").read_text(encoding="utf-8")
+    )
     return {path.strip("/").split("/")[0] for path in spec["paths"]}
 
 
 def test_every_api_route_family_is_proxied() -> None:
     missing = sorted(_api_segments() - _proxied_segments() - NOT_PROXIED)
-    assert not missing, (
-        "add these to the location regex in frontend/nginx.conf: " + ", ".join(missing)
-    )
+    assert (
+        not missing
+    ), "add these to the location regex in frontend/nginx.conf: " + ", ".join(missing)
 
 
 def test_metrics_is_not_proxied() -> None:
