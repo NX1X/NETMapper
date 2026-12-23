@@ -22,6 +22,7 @@ import {
   TableRow,
   Tooltip,
   Typography,
+  useTheme,
 } from '@mui/material';
 import { EmptyState } from '../components/EmptyState';
 import {
@@ -60,6 +61,24 @@ const SEVERITY_COLOR: Record<string, string> = {
   error: '#d32f2f',
 };
 
+// Recharts colours each tooltip row in its series colour. On the tooltip's
+// white panel those colours fail the 4.5:1 text contrast (axe), and the
+// white panel ignores dark mode. Rows use the theme's text colour on the
+// paper colour instead; the legend still shows each series colour.
+function useChartTooltipStyle() {
+  const theme = useTheme();
+  const text = { color: theme.palette.text.primary };
+  return {
+    contentStyle: {
+      ...text,
+      backgroundColor: theme.palette.background.paper,
+      borderColor: theme.palette.divider,
+    },
+    itemStyle: text,
+    labelStyle: text,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Inventory section
 // ---------------------------------------------------------------------------
@@ -69,6 +88,7 @@ const InventorySection: React.FC = () => {
     () => statsApi.inventory(14),
     { interval: 30000, enabled: true },
   );
+  const tooltipStyle = useChartTooltipStyle();
 
   if (loading && !data) {
     return (
@@ -131,7 +151,7 @@ const InventorySection: React.FC = () => {
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis dataKey="date" angle={-30} textAnchor="end" height={60} />
             <YAxis />
-            <ChartTooltip />
+            <ChartTooltip {...tooltipStyle} />
             <Legend />
             <Line type="monotone" dataKey="new" stroke="#4caf50" name="New" />
             <Line type="monotone" dataKey="moved" stroke="#ff9800" name="Moved" />
@@ -161,7 +181,7 @@ const InventorySection: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="vendor" angle={-45} textAnchor="end" height={110} />
                 <YAxis />
-                <ChartTooltip />
+                <ChartTooltip {...tooltipStyle} />
                 <Bar dataKey="count" fill="#1976d2" name="Device count" />
               </BarChart>
             </ResponsiveContainer>
@@ -196,7 +216,7 @@ const InventorySection: React.FC = () => {
                     <Cell key={`os-${i}`} fill={COLORS[i % COLORS.length]} />
                   ))}
                 </Pie>
-                <ChartTooltip />
+                <ChartTooltip {...tooltipStyle} />
                 <Legend
                   verticalAlign="bottom"
                   layout="horizontal"
@@ -312,6 +332,7 @@ const AlertsSection: React.FC = () => {
     () => statsApi.alerts(14),
     { interval: 30000, enabled: true },
   );
+  const tooltipStyle = useChartTooltipStyle();
 
   if (loading && !data) {
     return (
@@ -364,7 +385,7 @@ const AlertsSection: React.FC = () => {
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis dataKey="date" angle={-30} textAnchor="end" height={60} />
             <YAxis />
-            <ChartTooltip />
+            <ChartTooltip {...tooltipStyle} />
             <Bar dataKey="count" fill="#ed6c02" name="Alerts" />
           </BarChart>
         </ResponsiveContainer>
@@ -384,7 +405,7 @@ const AlertsSection: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="severity" />
                 <YAxis />
-                <ChartTooltip />
+                <ChartTooltip {...tooltipStyle} />
                 <Bar dataKey="count" name="Count">
                   {data.by_severity.map((d, i) => (
                     <Cell
@@ -415,7 +436,7 @@ const AlertsSection: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis type="number" />
                 <YAxis dataKey="alert_type" type="category" width={120} />
-                <ChartTooltip />
+                <ChartTooltip {...tooltipStyle} />
                 <Bar dataKey="count" fill="#1976d2" name="Count" />
               </BarChart>
             </ResponsiveContainer>

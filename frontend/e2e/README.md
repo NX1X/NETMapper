@@ -148,7 +148,35 @@ locally.
 | `70-send-test-notification.spec.ts` | Channel types in the dialog; webhook channel + Send test round trip |
 | `80-admin-console.spec.ts` | All 7 tabs render; create, disable, delete a user |
 | `90-tools.spec.ts` | DNS / Ping / Traceroute / Port Scan / MTU kick off a run and settle |
-| `axe-a11y.spec.ts` | axe-core on 8 routes; fails on critical/serious violations |
+| `95-visual-snapshots.spec.ts` | Full-page screenshots of 10 screens in light and dark; no pixel assertions |
+| `axe-a11y.spec.ts` | axe-core on the login screen and 11 routes, in light and dark; fails on critical/serious violations |
+
+## Light and dark mode
+
+`helpers/theme.ts` has `forceThemeMode(page, mode)`. It sets
+`localStorage['theme-mode']` in an init script, before any page script
+runs, so the app starts in that mode on every load in the test. The axe
+spec and the visual snapshot spec run each screen once per mode.
+
+## Visual snapshots
+
+`95-visual-snapshots.spec.ts` writes one PNG per screen and mode to
+`test-results/visual/<mode>-<page>.png` at a 1600x1000 viewport. The pages
+are login, dashboard, devices, switches, switch-detail, topology,
+statistics, alerts, settings and admin. Clocks, dates and relative times
+("5 minutes ago") are masked.
+
+The spec does not compare pixels. It fails only when a screen does not
+render. CI uploads the folder as the `visual-snapshots` artifact (kept 14
+days), so a theme change can be checked by eye. To make them locally:
+
+```sh
+npx playwright test e2e/95-visual-snapshots.spec.ts --workers=1
+ls test-results/visual/
+```
+
+Switch detail has no hash URL. The spec opens it from the Switches grid
+and uses an existing mock switch, or creates one and deletes it afterwards.
 
 Removed specs: `01-login`, `02-add-switch` and `03-trigger-scan` were older
 duplicates of `10-login`, `20-add-switch` and `30-scan` and were merged into
