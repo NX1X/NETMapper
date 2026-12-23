@@ -113,10 +113,11 @@ one against `SHA256SUMS` of the release. Every release also attaches
 
 If your install has no `scripts/` folder, download them by hand:
 
-1. Go to the directory with `docker-compose.yml`. Set the release you run:
+1. Go to the directory with `docker-compose.yml`. Set the release you are
+   upgrading to:
 
    ```bash
-   TAG=v0.1.0
+   TAG=v0.2.0
    BASE="https://github.com/NX1X/NETMapper/releases/download/$TAG"
    ```
 

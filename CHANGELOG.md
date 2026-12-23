@@ -198,7 +198,7 @@ changes are **Breaking**:
 - Development moves to GitHub: every Core change is now a pull request on
   this repository. The workflows README lists `core-boundary.yml` and its
   optional `CORE_LEAK_PATTERNS` secret.
-- CI runs the full backend test suite on PostgreSQL 16 too (new job
+- CI runs the full backend test suite on PostgreSQL 18 too (new job
   `Run Tests (Postgres)`), with the same 70% coverage gate.
 
 ### Deprecated
@@ -211,6 +211,8 @@ changes are **Breaking**:
 
 ### Fixed
 
+- `GET /admin/system` and the AI chat export showed the version as `0.1.0`
+  in every release. Both now show the running version.
 - The E2E workflow runs on every pull request. It is a required check, and
   its path filter left docs-only PRs waiting for a check that never ran. It
   also runs on Renovate PRs again.
