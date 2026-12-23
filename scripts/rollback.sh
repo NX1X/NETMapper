@@ -133,6 +133,36 @@ if [ "$DB_ONLY" -eq 0 ] \
   exit 1
 fi
 
+# Back across a PostgreSQL major version (0.2.0 runs PostgreSQL 18 in the
+# volume pg18_data, 0.1.x ran PostgreSQL 16 in pg_data). The previous db
+# image cannot run on this docker-compose.yml, so its docker-compose.yml
+# must come back first. upgrade.sh kept the old volume unchanged. Checked
+# before anything stops.
+if [ "$DB_ONLY" -eq 0 ] && [ -n "$(nm_env_get "$ENV_BACKUP" NETMAPPER_POSTGRES_DIGEST)" ]; then
+  _prev_version="$(nm_env_get "$ENV_BACKUP" NETMAPPER_VERSION)"
+  _prev_img="nx1x/netmapper-postgres:${_prev_version}@$(nm_env_get "$ENV_BACKUP" NETMAPPER_POSTGRES_DIGEST)"
+  # The major version this docker-compose.yml is for: its volume
+  # pg<major>_data, or none (the layout of 0.1.x, PostgreSQL 16).
+  _compose_pg="$(docker compose config --volumes 2>/dev/null | sed -n 's/^pg\([0-9][0-9]*\)_data$/\1/p' | head -1)"
+  _compose_pg="${_compose_pg:-16}"
+  if ! docker image inspect "$_prev_img" >/dev/null 2>&1; then
+    docker pull -q "$_prev_img" >/dev/null 2>&1 || true
+  fi
+  _prev_pg="$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$_prev_img" 2>/dev/null | sed -n 's/^PG_MAJOR=//p' | head -1)"
+  if [ -z "$_prev_pg" ]; then
+    nm_err rollback.sh "Cannot read the PostgreSQL version of $_prev_img (not on this host, and the pull failed)."
+    exit 1
+  fi
+  if [ "$_prev_pg" != "$_compose_pg" ]; then
+    nm_err rollback.sh "Release $_prev_version runs PostgreSQL $_prev_pg, but this docker-compose.yml is for PostgreSQL $_compose_pg."
+    echo "  Put the docker-compose.yml of $_prev_version back in $NM_DIR (from its" >&2
+    echo "  GitHub release, checked against its SHA256SUMS), then run this again." >&2
+    echo "  Its data volume is still there: upgrade.sh kept it unchanged." >&2
+    echo "  Nothing was changed. See docs/operations/upgrade.md." >&2
+    exit 1
+  fi
+fi
+
 nm_log rollback.sh "Starting rollback in $NM_DIR from $BACKUP_FILE ..."
 
 # Step 1: Stop the app. The db stays up for the restore.

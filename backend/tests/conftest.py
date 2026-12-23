@@ -11,7 +11,7 @@ pytest):
   ``Base.metadata.drop_all`` on teardown.  No Docker required.  Typical
   runtime: ~3 minutes.
 
-* ``NETMAPPER_TEST_DB=postgres`` -> PostgreSQL 16 testcontainer path.
+* ``NETMAPPER_TEST_DB=postgres`` -> PostgreSQL 18 testcontainer path.
   A single Docker container is started for the entire session; alembic
   upgrade head runs once; per-test isolation via TRUNCATE-on-teardown.
   Typical runtime: 25-40 minutes.  Requires Docker.
@@ -291,7 +291,7 @@ _pg_container = None
 
 @pytest.fixture(scope="session")
 def postgres_url():
-    """Start a Postgres 16 testcontainer for the entire test session.
+    """Start a Postgres 18 testcontainer for the entire test session.
 
     Yields the SQLAlchemy connection URL (psycopg driver) and tears down
     the container when the session ends.
@@ -319,7 +319,7 @@ def postgres_url():
         )
 
     _pg_container = PostgresContainer(
-        image="postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+        image="postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579",
         username="test",
         password="testpass",
         dbname="test_netmapper",

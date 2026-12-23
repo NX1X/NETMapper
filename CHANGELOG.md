@@ -66,6 +66,26 @@ version number means and how deprecations work.
 - Development moves to GitHub: every Core change is now a pull request on
   this repository. The workflows README lists `core-boundary.yml` and its
   optional `CORE_LEAK_PATTERNS` secret.
+- **Breaking: PostgreSQL 18.** The database image `nx1x/netmapper-postgres`
+  moves from PostgreSQL 16 to 18.7 (official `postgres:18.7` base, same
+  hardening; PostgreSQL 18 is supported until 2030-11-14). PostgreSQL 18
+  cannot open the data of PostgreSQL 16, so the database moves to a new
+  volume, `pg18_data`, mounted at `/var/lib/postgresql` (data directory
+  `/var/lib/postgresql/18/docker`, the layout of the official image).
+  Existing installs: put the `docker-compose.yml` of this release in place,
+  then run `scripts/upgrade.sh <version> <backend-digest> <frontend-digest>
+  <postgres-digest>` of this release. It copies the database from the old
+  volume `pg_data` with a dump and restore, and checks the row count of
+  every table. The old volume `pg_data` is kept, unchanged, as the way back
+  to 0.1.x: put the old `docker-compose.yml` back and run
+  `scripts/rollback.sh`. Remove `pg_data` yourself when you no longer need
+  it. Do not run `docker compose up` with the new file before `upgrade.sh`:
+  it would start an empty database; `install.sh` now stops in that case.
+  No credential rotation is needed. Steps, rollback and checks:
+  docs/operations/upgrade.md, section "0.2.0: PostgreSQL 18". The dev
+  stack, the CI database services and the Postgres test container use
+  `postgres:18.7` too.
+
 - CI runs the full backend test suite on PostgreSQL 16 too (new job
   `Run Tests (Postgres)`), with the same 70% coverage gate.
 

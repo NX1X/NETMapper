@@ -109,7 +109,7 @@ jobs:
             # PostgreSQL itself is under the PostgreSQL License; the
             # NETMapper files in the image (config, role scripts) are AGPL.
             licenses: PostgreSQL AND AGPL-3.0-only
-            description: NETMapper database, a hardened PostgreSQL 16 with the NETMapper roles built in.
+            description: NETMapper database, a hardened PostgreSQL 18 with the NETMapper roles built in.
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0

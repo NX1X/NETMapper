@@ -1,7 +1,7 @@
 # Install - Docker Compose
 
 This guide walks through a production-grade Docker Compose deployment of
-NETMapper on a single Linux host. It covers PostgreSQL 16, the FastAPI
+NETMapper on a single Linux host. It covers PostgreSQL 18, the FastAPI
 backend, and the React frontend served by nginx.
 
 The recommended setup is HTTPS: the release `docker-compose.yml` plus the
@@ -230,7 +230,8 @@ cannot. Upgrading means replacing these four lines (see
 `NETMAPPER_POSTGRES_DIGEST` is the digest of `nx1x/netmapper-postgres`, the
 hardened database image that the `db` service runs from 0.1.3. Releases
 before 0.1.3 have no such line: their `docker-compose.yml` runs the
-official `postgres:16.16` image.
+official `postgres:16.16` image. From 0.2.0 the image is PostgreSQL 18;
+0.1.x ran PostgreSQL 16 (see "Where data lives" below).
 
 ### NETMAPPER_ENCRYPTION_KEY
 
@@ -285,7 +286,7 @@ The passwords go into connection URLs, so use URL-safe characters only
 (letters, digits, `-` and `_`), as this command prints. The compose file
 builds both URLs from these values; you do not construct them by hand.
 
-The roles are created once, when the `pg_data` volume is created. To change a
+The roles are created once, when the `pg18_data` volume is created. To change a
 password or a role name later, change `.env`, then run:
 
 ```bash
@@ -306,22 +307,22 @@ the role split: set `POSTGRES_USER=netmapper` (the old superuser name) in
 The `db` service in `docker-compose.yml` (from 0.1.3):
 
 - Runs the `nx1x/netmapper-postgres` image (`deploy/postgres/Dockerfile`):
-  the official `postgres:16.16` image with the Debian security fixes, no
+  the official `postgres:18.7` image with the Debian security fixes, no
   `gosu` and none of the packages the server never runs. See
   [docs/SUPPLY_CHAIN_SECURITY.md](../SUPPLY_CHAIN_SECURITY.md). The image
   has the files and settings below built in, so the service mounts no
   configs and sets no `command`.
 - Runs as the `postgres` user (`user: "999:999"`), never as root. This is
-  the user that owns the data in `pg_data` already, also on a volume made by
-  an older release. The image has no `gosu`, so it cannot start as root.
+  the user that owns the data in `pg18_data`. The image has no `gosu`, so it
+  cannot start as root.
 - Has no Linux capabilities (`cap_drop: [ALL]`) and no way to gain any
   (`no-new-privileges`). A server that starts as uid 999 needs none.
 - Has a read-only root file system (`read_only: true`). Postgres writes only
-  to `pg_data`, and to its socket directory and `/tmp`, which are tmpfs.
+  to `pg18_data`, and to its socket directory and `/tmp`, which are tmpfs.
 - Uses its own `pg_hba.conf` and `pg_ident.conf`, built into the image at
   `/etc/netmapper/` (the source is `deploy/postgres/`). They replace the
-  `pg_hba.conf` in `pg_data`, which has `trust` for the socket and for
-  127.0.0.1 on a volume made by the official image:
+  `pg_hba.conf` in the data directory, which has `trust` for the socket and
+  for 127.0.0.1, as the image entrypoint writes it:
   - Over TCP, only a password (`scram-sha-256`) from 127.0.0.1 and from
     the stack's network (`samenet`). Every other address, and replication,
     is refused.
@@ -496,13 +497,23 @@ database port 5432 are never published.
 
 | What | Container | Volume / path |
 |------|-----------|---------------|
-| Postgres data | `db` | named volume `pg_data` |
+| Postgres data | `db` | named volume `pg18_data` at `/var/lib/postgresql`; the data directory is `/var/lib/postgresql/18/docker` |
 | IEEE vendor (OUI) database cache | `backend` | named volume `oui_cache` at `/var/lib/netmapper` |
 | Application logs | `backend` | stdout (captured by Docker log driver) |
 | Frontend static files | `frontend` | built at image-build time; no persistent volume |
 
-The named volume `pg_data` holds all application state. `oui_cache` only
+The named volume `pg18_data` holds all application state. `oui_cache` only
 saves a re-download of the vendor database after a restart.
+
+The volume has this layout from 0.2.0 (PostgreSQL 18), the same as the
+official `postgres:18` image. Releases 0.1.x ran PostgreSQL 16 in the volume
+`pg_data`, mounted at `/var/lib/postgresql/data`. PostgreSQL 18 cannot open
+that data. `scripts/upgrade.sh` copies it into `pg18_data` and keeps
+`pg_data` unchanged (see
+[docs/operations/upgrade.md](../operations/upgrade.md#020-postgresql-18)).
+`docker-compose.yml` of 0.2.0 does not list `pg_data`, so
+`docker compose down -v` does not remove it. Remove it yourself when you no
+longer need the way back.
 
 `scripts/backup.sh` takes a compressed `pg_dump` inside the `db` container,
 as the owner role, and writes it to `./backups`. `scripts/restore.sh` empties

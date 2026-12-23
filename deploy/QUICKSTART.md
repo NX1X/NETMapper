@@ -109,6 +109,11 @@ The `scripts/` folder holds `backup.sh`, `restore.sh`, `upgrade.sh` and
   It takes a backup first. If a step fails, it prints the
   `scripts/rollback.sh` command that puts back the previous release and
   database.
+- From 0.1.x to 0.2.0 (PostgreSQL 16 to 18): put the `docker-compose.yml`
+  and the `scripts/` of 0.2.0 into this folder first, then run
+  `upgrade.sh` as above. It copies the database into the new volume
+  `pg18_data` and keeps the old volume `pg_data` unchanged. Do not run
+  `docker compose up` before it.
 
 See `docs/operations/upgrade.md` in the repository for the details and the
 manual steps.
