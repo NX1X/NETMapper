@@ -61,7 +61,29 @@ import yaml
 
 from netmapper.database import Switch
 from netmapper.scanners.scanner_factory import ScannerFactory
-from netmapper.ssh_host_keys import HostKeyError
+from netmapper.ssh_host_keys import (
+    CODE_CHANGED,
+    CODE_STORE_UNAVAILABLE,
+    CODE_UNKNOWN,
+    HostKeyError,
+)
+
+# Row messages for a refused SSH host key during auto-detect. Fixed text per
+# code: the device received no credentials in every case.
+_HOST_KEY_IMPORT_MESSAGES = {
+    CODE_CHANGED: (
+        "SSH host key has changed since it was trusted; the device received "
+        "no credentials. Review the key on the switch page, then import again."
+    ),
+    CODE_UNKNOWN: (
+        "SSH host key is not trusted yet (strict policy); the device received "
+        "no credentials. Trust the key, then import again."
+    ),
+    CODE_STORE_UNAVAILABLE: (
+        "SSH host key store could not be read; the device received no "
+        "credentials. Try again later."
+    ),
+}
 
 # ---------------------------------------------------------------- enums + dto
 
@@ -326,8 +348,13 @@ def apply_import(
                     )
                 except HostKeyError as exc:
                     # Refused before login; the row fails, the batch goes on.
+                    # A fixed message per code, not the exception text, so no
+                    # exception detail reaches the API response.
                     row.action = ImportAction.ERROR
-                    row.error = str(exc)
+                    row.error = _HOST_KEY_IMPORT_MESSAGES.get(
+                        exc.code,
+                        "SSH host key refused; nothing was sent to the device.",
+                    )
                     row.error_code = exc.code
                     summary.rows.append(row)
                     summary.failed += 1
