@@ -52,6 +52,8 @@ import {
   CloudSync as RefreshLeasesIcon,
   CheckCircle as OkIcon,
   Error as ErrorIcon,
+  Key as HostKeyIcon,
+  GppMaybe as HostKeyErrorIcon,
 } from '@mui/icons-material';
 import { formatDistanceToNow } from 'date-fns';
 import { dhcpSourceApi } from '../services/api';
@@ -60,11 +62,16 @@ import type {
   DhcpSourceCreateInput,
   DhcpProviderKind,
 } from '../types';
+import { isSshHostKeyErrorCode } from '../types';
+import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
+import { hostKeyErrorText } from '../utils/sshHostKey';
 
 type SnackbarState = {
   open: boolean;
   message: string;
   severity: 'success' | 'error' | 'info' | 'warning';
+  /** A failed test with a host key code offers to open the key dialog. */
+  reviewSource?: DhcpSource;
 };
 const SNACK_CLOSED: SnackbarState = { open: false, message: '', severity: 'info' };
 
@@ -88,8 +95,19 @@ const emptyForm: DhcpSourceCreateInput = {
   is_active: true,
 };
 
-export const DhcpSources: React.FC = () => {
+interface DhcpSourcesProps {
+  /**
+   * Shows trust / forget / fetch in the host key dialog. The page is
+   * admin-only and admins hold ssh_host_keys:manage by default.
+   */
+  canManageSshHostKeys?: boolean;
+}
+
+export const DhcpSources: React.FC<DhcpSourcesProps> = ({ canManageSshHostKeys = true }) => {
   const [rows, setRows] = useState<DhcpSource[] | null>(null);
+  // Source whose SSH host key dialog is open.
+  const [hostKeySource, setHostKeySource] = useState<DhcpSource | null>(null);
+  const [hostKeyChanged, setHostKeyChanged] = useState(false);
   const [kinds, setKinds] = useState<DhcpProviderKind[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -214,10 +232,14 @@ export const DhcpSources: React.FC = () => {
     setSnackbar({ open: true, message: `Testing ${row.name}...`, severity: 'info' });
     try {
       const result = await dhcpSourceApi.test(row.id);
+      const hostKeyRefused = !result.ok && isSshHostKeyErrorCode(result.code);
       setSnackbar({
         open: true,
-        message: result.detail || (result.ok ? 'OK' : 'Failed'),
+        message: hostKeyRefused
+          ? hostKeyErrorText(result.code as string, result.detail)
+          : result.detail || (result.ok ? 'OK' : 'Failed'),
         severity: result.ok ? 'success' : 'error',
+        reviewSource: hostKeyRefused && row.uses_ssh ? row : undefined,
       });
       await refresh();
     } catch (err) {
@@ -226,6 +248,16 @@ export const DhcpSources: React.FC = () => {
         message: err instanceof Error ? err.message : 'Test failed',
         severity: 'error',
       });
+    }
+  };
+
+  const closeHostKeyDialog = () => {
+    setHostKeySource(null);
+    // A trusted or forgotten key changes nothing in the row until the next
+    // poll; reload so last_error reflects the latest state anyway.
+    if (hostKeyChanged) {
+      setHostKeyChanged(false);
+      void refresh();
     }
   };
 
@@ -356,7 +388,39 @@ export const DhcpSources: React.FC = () => {
                   }}>never</Typography>}
                 </TableCell>
                 <TableCell>
-                  {r.last_error ? (
+                  {r.last_error && isSshHostKeyErrorCode(r.last_error_code) ? (
+                    // Refused by the host key check: the tooltip explains it
+                    // and links to the key dialog (a click on the chip, too).
+                    <Tooltip
+                      title={
+                        <Box>
+                          <Typography variant="body2" sx={{ mb: 1 }}>
+                            {hostKeyErrorText(r.last_error_code as string, r.last_error)}
+                          </Typography>
+                          {r.uses_ssh && (
+                            <Button
+                              size="small"
+                              variant="contained"
+                              color="inherit"
+                              sx={{ color: 'text.primary' }}
+                              onClick={() => setHostKeySource(r)}
+                            >
+                              Review SSH host key
+                            </Button>
+                          )}
+                        </Box>
+                      }
+                    >
+                      <Chip
+                        size="small"
+                        icon={<HostKeyErrorIcon fontSize="small" />}
+                        label="Host key"
+                        color="error"
+                        data-testid={`dhcp-host-key-error-${r.id}`}
+                        onClick={r.uses_ssh ? () => setHostKeySource(r) : undefined}
+                      />
+                    </Tooltip>
+                  ) : r.last_error ? (
                     <Tooltip title={r.last_error}>
                       <Chip
                         size="small"
@@ -391,6 +455,17 @@ export const DhcpSources: React.FC = () => {
                         <RefreshLeasesIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
+                    {r.uses_ssh && (
+                      <Tooltip title="SSH host key">
+                        <IconButton
+                          size="small"
+                          onClick={() => setHostKeySource(r)}
+                          aria-label={`SSH host key of ${r.name}`}
+                        >
+                          <HostKeyIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                     <Tooltip title="Edit">
                       <IconButton size="small" color="primary" onClick={() => openEdit(r)}>
                         <EditIcon fontSize="small" />
@@ -509,9 +584,32 @@ export const DhcpSources: React.FC = () => {
           </Button>
         </DialogActions>
       </Dialog>
+      {/* SSH host key of one source (rows with uses_ssh only). */}
+      <Dialog
+        open={hostKeySource !== null}
+        onClose={closeHostKeyDialog}
+        maxWidth="md"
+        fullWidth
+      >
+        <DialogTitle>SSH host key: {hostKeySource?.name}</DialogTitle>
+        <DialogContent>
+          {hostKeySource && (
+            <SshHostKeyPanel
+              key={hostKeySource.id}
+              target={{ kind: 'dhcp-source', id: hostKeySource.id }}
+              canManage={canManageSshHostKeys}
+              onChanged={() => setHostKeyChanged(true)}
+              embedded
+            />
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeHostKeyDialog}>Close</Button>
+        </DialogActions>
+      </Dialog>
       <Snackbar
         open={snackbar.open}
-        autoHideDuration={5000}
+        autoHideDuration={snackbar.reviewSource ? 10000 : 5000}
         onClose={() => setSnackbar(SNACK_CLOSED)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       >
@@ -519,6 +617,21 @@ export const DhcpSources: React.FC = () => {
           onClose={() => setSnackbar(SNACK_CLOSED)}
           severity={snackbar.severity}
           sx={{ width: '100%' }}
+          action={
+            snackbar.reviewSource ? (
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => {
+                  const source = snackbar.reviewSource ?? null;
+                  setSnackbar(SNACK_CLOSED);
+                  setHostKeySource(source);
+                }}
+              >
+                Review SSH host key
+              </Button>
+            ) : undefined
+          }
         >
           {snackbar.message}
         </Alert>

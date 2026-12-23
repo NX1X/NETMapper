@@ -121,6 +121,10 @@ import type {
   // VLAN ARP source priority
   VlanArpPriority,
   VlanArpPriorityCreate,
+  // SSH host keys
+  SshHostKey,
+  SshHostKeyProbeResult,
+  SshHostKeyStatus,
 } from '../types';
 import { API_BASE_URL, ApiError, buildUrl, request } from './client';
 import { getCsrfToken, notifyAuthChanged } from './authStore';
@@ -827,6 +831,54 @@ export const dhcpSourceApi = {
       `/dhcp/sources/${id}/refresh`,
       { method: 'POST' },
     ),
+};
+
+// SSH host keys. Reading a switch's key needs switches:read; a DHCP source's
+// key is admin-only. List, trust, forget and probe need ssh_host_keys:manage
+// and send the CSRF header through request().
+export const sshHostKeyApi = {
+  /** GET /switches/{id}/ssh-host-key */
+  getForSwitch: (switchId: number): Promise<SshHostKey> =>
+    request<SshHostKey>(`/switches/${switchId}/ssh-host-key`),
+
+  /** GET /dhcp/sources/{id}/ssh-host-key (422 when the source does not use SSH). */
+  getForDhcpSource: (sourceId: number): Promise<SshHostKey> =>
+    request<SshHostKey>(`/dhcp/sources/${sourceId}/ssh-host-key`),
+
+  /** GET /ssh-host-keys?status=&host= */
+  list: (
+    filters: { status?: Exclude<SshHostKeyStatus, 'none' | 'not_applicable'>; host?: string } = {},
+  ): Promise<SshHostKey[]> =>
+    request<SshHostKey[]>('/ssh-host-keys', {
+      params: { status: filters.status || undefined, host: filters.host || undefined },
+    }),
+
+  /**
+   * POST /ssh-host-keys/{id}/trust. The fingerprint is the one the admin saw;
+   * 409 code ssh_host_key_pending_changed when the pending key changed since.
+   */
+  trust: (keyId: number, fingerprint: string): Promise<SshHostKey> =>
+    request<SshHostKey>(`/ssh-host-keys/${keyId}/trust`, {
+      method: 'POST',
+      body: { fingerprint_sha256: fingerprint },
+    }),
+
+  /** DELETE /ssh-host-keys/{id} (204). */
+  forget: async (keyId: number): Promise<void> => {
+    await request<unknown>(`/ssh-host-keys/${keyId}`, { method: 'DELETE' });
+  },
+
+  /** POST /switches/{id}/ssh-host-key/probe (504 timeout, 502 refused). */
+  probeSwitch: (switchId: number): Promise<SshHostKeyProbeResult> =>
+    request<SshHostKeyProbeResult>(`/switches/${switchId}/ssh-host-key/probe`, {
+      method: 'POST',
+    }),
+
+  /** POST /dhcp/sources/{id}/ssh-host-key/probe */
+  probeDhcpSource: (sourceId: number): Promise<SshHostKeyProbeResult> =>
+    request<SshHostKeyProbeResult>(`/dhcp/sources/${sourceId}/ssh-host-key/probe`, {
+      method: 'POST',
+    }),
 };
 
 // Editable Dashboard layout API.
