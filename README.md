@@ -210,7 +210,8 @@ contributions right now.
 
 Thanks to the friends who shared ideas and feedback in conversations
 during NETMapper's early days: Pini Albilia and
-[Alex Yegudayev](https://www.linkedin.com/in/alex-yegudayev/).
+[Alex Yegudayev](https://www.linkedin.com/in/alex-yegudayev/) from Ben
+Gurion University.
 
 They helped with ideas only. They did not write code, documentation or
 other material for this project, so they are not contributors and hold

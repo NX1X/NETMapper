@@ -10,6 +10,18 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Fixed
+- `scripts/check-core-boundary.sh` no longer fails inside a git worktree or
+  submodule, where `.git` is a file that holds an absolute path.
+
+### Security
+- Database image: two new HIGH findings in the Kerberos client libraries
+  (krb5 1.21.3-5+deb13u2), CVE-2026-144713 and CVE-2026-144715, are
+  accepted until 2027-01-23 in `deploy/postgres/.trivyignore`. Neither can be
+  reached: logins never use Kerberos (only `peer` and `scram-sha-256`), and
+  the image has no Kerberos server (`kadmind`, `krb5kdc`). Debian has no fix
+  yet; a later image rebuild takes the fixed packages. No action needed.
+
 ### Changed
 
 - **Switch edit form shows the login name and port:** `GET /switches` (and
