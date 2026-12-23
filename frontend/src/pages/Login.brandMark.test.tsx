@@ -51,6 +51,28 @@ describe('<Login /> brand mark', () => {
     const mark = await screen.findByTestId('powered-by-netmapper');
     expect(mark).toBeInTheDocument();
     expect(mark.textContent).toContain('Powered by NETMapper');
+    // Both logos are the inline NETMapper mark, not an <img> of the icon.
+    expect(screen.getByTestId('powered-by-netmapper-mark').tagName.toLowerCase()).toBe('svg');
+    expect(screen.getByTestId('login-hero-logo').tagName.toLowerCase()).toBe('svg');
+  });
+
+  it('shows the org logo in the hero when logo_url is set, the mark in the footer', async () => {
+    mockUseOrganization.mockReturnValue({
+      profile: { name: 'Acme Corp', logo_url: '/organization/logo', accent_color: null,
+        support_email: null, support_url: null, timezone: null, locale: null,
+        address: null, updated_at: null },
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<Login onAuthenticated={() => {}} />);
+    await screen.findByTestId('powered-by-netmapper');
+    const hero = screen.getByTestId('login-hero-logo');
+    expect(hero.tagName.toLowerCase()).toBe('img');
+    expect(hero).toHaveAttribute('src', '/organization/logo');
+    // The "Powered by" mark stays the NETMapper mark.
+    expect(screen.getByTestId('powered-by-netmapper-mark').tagName.toLowerCase()).toBe('svg');
   });
 
   it('shows "Powered by NETMapper" when org profile IS set (override active)', async () => {
