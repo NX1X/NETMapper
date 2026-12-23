@@ -5,8 +5,12 @@
 // lives in ../hooks/useThemeContext, so this file stays component-only
 // (react-refresh/only-export-components).
 //
-// Accent color override. The ThemeProvider calls useOrganization()
-// to pick up profile.accent_color and injects it as the MUI primary color.
+// Accent colour. The ThemeProvider calls useOrganization() to pick up
+// profile.accent_color and passes it to getTheme(), which puts it in
+// palette.accent (and --nm-accent). It marks the active page and items that
+// need attention; it no longer replaces the navy primary colour. An unset or
+// legacy blue value gives the brand amber, and a colour below 3:1 on the page
+// ground is adjusted (theme/accent.ts).
 // useOrganization() handles 401 gracefully (returns null) so the Login screen
 // renders before auth with the default theme. The theme rebuilds without a
 // page reload when the profile updates.
