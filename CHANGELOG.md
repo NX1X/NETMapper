@@ -10,6 +10,17 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+
+- **API token format:** new and rotated API tokens start with `nmt_` and
+  end with a checksum (42 characters). Secret scanners such as gitleaks
+  and GitHub secret scanning can now find leaked tokens with few false
+  positives; the repository's `.gitleaks.toml` has the rule. A token with
+  the `nmt_` marker and a wrong checksum is rejected before any database
+  lookup. Existing tokens keep working; you do not need to rotate them.
+  Migration 0057 widens the stored token prefix to 12 characters. See
+  docs/api/getting-started.md for the format and the regular expression.
+
 ### Added
 
 - **Terraform modules for Hetzner Cloud and Nutanix AHV (beta):**

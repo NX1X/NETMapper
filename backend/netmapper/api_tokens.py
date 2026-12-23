@@ -5,10 +5,24 @@ creation, never again.
 
 Design notes:
 
-* Tokens are 32 URL-safe random characters (192 bits of entropy; well beyond
-  the 128-bit minimum for bearer secrets). The first 8 characters are stored
-  separately as ``token_prefix`` so the UI can display a recognisable "nm_ab12cd34..."
-  identifier without ever having to reveal the full token.
+* New tokens (since 0.2.0) have the form ``nmt_<body><checksum>``, 42
+  characters in all:
+
+  - ``nmt_``: fixed marker, so secret scanners can find leaked tokens.
+  - ``<body>``: 32 random base62 characters (``0-9A-Za-z``), about 190 bits
+    of entropy; well beyond the 128-bit minimum for bearer secrets.
+  - ``<checksum>``: 6 base62 characters, the CRC32 of the body. It is not a
+    secret. It lets scanners and ``auth._try_api_token_auth`` reject a
+    mistyped or made-up token offline, before any database lookup.
+
+  Regex: ``nmt_[0-9A-Za-z]{38}`` (see ``TOKEN_REGEX``). Base62 has no ``-``
+  or ``_``, so a double-click selects the whole token and the format parses
+  unambiguously. ``token_prefix`` stores ``nmt_`` plus the first 8 body
+  characters: the same 8 secret characters that legacy tokens expose there,
+  never more. The auth lookup uses these 12 characters.
+* Legacy tokens (before 0.2.0) are 32 URL-safe base64 characters with no
+  marker. Their first 8 characters are the ``token_prefix``. They keep
+  working unchanged.
 * Hashing is bcrypt via ``netmapper.password_hash``, the same code that hashes
   user passwords.
   bcrypt is appropriate here: API tokens are long-lived and must be re-verified on
@@ -30,7 +44,10 @@ Design notes:
 
 from __future__ import annotations
 
+import re
 import secrets
+import string
+import zlib
 
 from netmapper.password_hash import hash_secret, verify_secret
 
@@ -70,8 +87,32 @@ def parse_scope(scope: str) -> frozenset[str]:
 # Token generation and hashing
 # ---------------------------------------------------------------------------
 
-_TOKEN_LENGTH = 32  # URL-safe base64 chars (192 bits entropy)
-_PREFIX_LENGTH = 8  # First N chars stored in token_prefix for UI display
+TOKEN_MARKER = "nmt_"
+_BASE62 = string.digits + string.ascii_uppercase + string.ascii_lowercase
+_BODY_LENGTH = 32  # base62 chars, about 190 bits of entropy
+_CHECKSUM_LENGTH = 6  # base62 CRC32 of the body; 62**6 > 2**32
+TOKEN_LENGTH = len(TOKEN_MARKER) + _BODY_LENGTH + _CHECKSUM_LENGTH  # 42
+# Shape of a new token, for secret scanners (gitleaks, GitHub custom
+# patterns) and for the offline check below. Keep in sync with
+# .gitleaks.toml and docs/api/getting-started.md.
+TOKEN_REGEX = re.compile(r"nmt_[0-9A-Za-z]{38}")
+# token_prefix for new tokens: the marker plus 8 body characters.
+PREFIX_LENGTH = len(TOKEN_MARKER) + 8  # 12
+
+# Legacy tokens (before 0.2.0): 32 URL-safe base64 chars, no marker; the
+# first 8 chars are their token_prefix.
+_LEGACY_TOKEN_LENGTH = 32
+_LEGACY_PREFIX_LENGTH = 8
+
+
+def _checksum(body: str) -> str:
+    """CRC32 of ``body`` as 6 base62 characters, zero-padded on the left."""
+    value = zlib.crc32(body.encode("ascii"))
+    chars = []
+    for _ in range(_CHECKSUM_LENGTH):
+        value, rem = divmod(value, 62)
+        chars.append(_BASE62[rem])
+    return "".join(reversed(chars))
 
 
 def generate_token() -> tuple[str, str]:
@@ -79,24 +120,51 @@ def generate_token() -> tuple[str, str]:
 
     Returns a tuple of (plaintext_token, token_prefix).
 
-    * ``plaintext_token``: 32 URL-safe characters (secrets.token_urlsafe gives
-      URL-safe base64 encoded random bytes). Shown to the user exactly once;
-      never persisted.
-    * ``token_prefix``: first 8 characters of the plaintext token, stored in
-      ``ApiToken.token_prefix`` so the UI can display a recognisable short
-      identifier without revealing the full secret.
-
-    The token is guaranteed to be at least _TOKEN_LENGTH characters. In
-    practice secrets.token_urlsafe(24) returns 32 base64 chars (24 * 4/3).
+    * ``plaintext_token``: ``nmt_`` + 32 random base62 characters + a
+      6-character base62 CRC32 checksum of those 32 characters (42 in all).
+      Shown to the user exactly once; never persisted.
+    * ``token_prefix``: the first 12 characters (``nmt_`` + 8 body
+      characters), stored in ``ApiToken.token_prefix`` so the UI can display
+      a recognisable short identifier without revealing the full secret.
     """
-    # secrets.token_urlsafe(n) returns a string of roughly 4n/3 chars.
-    # We want exactly _TOKEN_LENGTH chars in the result.
-    token = secrets.token_urlsafe(24)  # -> 32 chars
-    # Truncate/pad to ensure exactly TOKEN_LENGTH chars regardless of
-    # implementation variance across Python versions.
-    token = token[:_TOKEN_LENGTH]
-    prefix = token[:_PREFIX_LENGTH]
-    return token, prefix
+    body = "".join(secrets.choice(_BASE62) for _ in range(_BODY_LENGTH))
+    token = TOKEN_MARKER + body + _checksum(body)
+    return token, token[:PREFIX_LENGTH]
+
+
+def has_valid_checksum(token: str) -> bool:
+    """True when ``token`` has the new ``nmt_`` shape and a correct checksum.
+
+    Pure string work, no I/O. The checksum is not a secret, so a plain
+    comparison is fine; the real check is still the bcrypt verify.
+    """
+    if TOKEN_REGEX.fullmatch(token) is None:
+        return False
+    body = token[len(TOKEN_MARKER) : len(TOKEN_MARKER) + _BODY_LENGTH]
+    return token[-_CHECKSUM_LENGTH:] == _checksum(body)
+
+
+def lookup_prefix(token: str) -> str | None:
+    """Return the ``token_prefix`` to look up for a presented bearer token.
+
+    Returns None when the token must be rejected without a database lookup:
+
+    * A token that starts with ``nmt_`` and is not legacy-length (32) must
+      have the new shape and a valid checksum. Its lookup key is its first
+      12 characters.
+    * Any other token is treated as legacy and looked up by its first 8
+      characters, exactly as before 0.2.0. A legacy token can start with
+      ``nmt_`` by chance (URL-safe base64), so 32-character tokens always
+      take this path.
+    * Tokens shorter than 8 characters are rejected.
+    """
+    if token.startswith(TOKEN_MARKER) and len(token) != _LEGACY_TOKEN_LENGTH:
+        if not has_valid_checksum(token):
+            return None
+        return token[:PREFIX_LENGTH]
+    if len(token) < _LEGACY_PREFIX_LENGTH:
+        return None
+    return token[:_LEGACY_PREFIX_LENGTH]
 
 
 def hash_token(plaintext: str) -> str:
