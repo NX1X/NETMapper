@@ -169,10 +169,12 @@ services:
       # Bearer token for /metrics. Empty: /metrics needs no token. The
       # frontend does not serve /metrics on the published port either way.
       NETMAPPER_METRICS_TOKEN: ${NETMAPPER_METRICS_TOKEN:-}
-      # SSH host key checking for the SSH DHCP sources: auto-add (empty,
-      # the default), accept-new or strict. The last two need the
-      # known-hosts file, for example /var/lib/netmapper/ssh_known_hosts.
+      # SSH host key check for switch scans and SSH DHCP sources:
+      # accept-new or strict. Empty: the Settings > Advanced value (default
+      # accept-new). auto-add was removed in 0.2.0 and now means accept-new.
       NETMAPPER_SSH_HOST_KEY_POLICY: ${NETMAPPER_SSH_HOST_KEY_POLICY:-}
+      # Deprecated (removed in 0.3.0): a known-hosts file imported once at
+      # startup. Keys are kept in the database now.
       NETMAPPER_SSH_KNOWN_HOSTS_FILE: ${NETMAPPER_SSH_KNOWN_HOSTS_FILE:-}
       # DEBUG, INFO, WARNING, ERROR or CRITICAL. Must not be empty.
       LOG_LEVEL: ${LOG_LEVEL:-INFO}

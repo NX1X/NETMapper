@@ -271,6 +271,23 @@ SETTINGS: Tuple[Setting, ...] = (
         restart_required=True,
     ),
     Setting(
+        # Read by ssh_host_keys.current_policy(), which also maps the removed
+        # value "auto-add" in the environment to accept-new.
+        key="ssh_host_key_policy",
+        env="NETMAPPER_SSH_HOST_KEY_POLICY",
+        type="str",
+        default="accept-new",
+        choices=("accept-new", "strict"),
+        group="Security",
+        label="SSH host key policy",
+        help=(
+            "How switch scans and SSH DHCP sources check the device's SSH host "
+            "key. accept-new trusts the first key of a device and refuses a "
+            "changed key. strict connects only to devices whose key an admin "
+            "has trusted. A refused device gets no credentials."
+        ),
+    ),
+    Setting(
         key="jwt_expire_minutes",
         env="NETMAPPER_JWT_EXPIRE_MINUTES",
         type="int",
@@ -524,6 +541,9 @@ def _coerce(setting: Setting, raw: Any, *, source: str) -> Any:
         value = str(raw).strip()
         if not value:
             raise SettingError(f"{setting.key}: must not be empty")
+        # Choices are lower-case words; "STRICT" in .env means strict.
+        if setting.choices is not None and value.lower() in setting.choices:
+            value = value.lower()
 
     # Out of range: an operator typing into the UI gets told, while a value
     # that is already in the environment or the database gets clamped. The

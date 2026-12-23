@@ -141,6 +141,8 @@ from netmapper.device_classifier import (  # smart device categorisation
 )
 from netmapper import network_tools
 from netmapper.scanners import ScannerFactory  # plugin-based scanner factory
+from netmapper import ssh_host_keys as _ssh_host_keys  # SSH host key store
+from netmapper.ssh_host_keys import HostKeyError
 from netmapper.scanners.snmp_scanner import SNMPScanner
 from netmapper.scanners.mock_snmp_scanner import (
     MockSNMPScanner,
@@ -397,6 +399,10 @@ async def startup_event():
             "db_self_check: unexpected error during startup check; continuing",
             exc_info=True,
         )
+
+    # SSH host keys: warn about a removed auto-add policy and import the
+    # deprecated known_hosts file once. Never raises.
+    _ssh_host_keys.run_startup_checks()
 
     # First-admin setup code: while no user exists, write a fresh one-time
     # code and print "NETMAPPER SETUP CODE: <code>" to the log. POST
@@ -835,6 +841,9 @@ class SwitchResponse(BaseModel):
     status: str = "unknown"
     last_scan_status: Optional[str] = None
     last_scan_error: Optional[str] = None
+    # Machine-readable reason of the last failure, for example
+    # "ssh_host_key_changed" (see ssh_host_keys.ERROR_CODES). NULL otherwise.
+    last_scan_error_code: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -1413,6 +1422,7 @@ def _switch_response(
         status=getattr(switch, "status", None) or "unknown",
         last_scan_status=getattr(switch, "last_scan_status", None),
         last_scan_error=getattr(switch, "last_scan_error", None),
+        last_scan_error_code=getattr(switch, "last_scan_error_code", None),
     )
 
 
@@ -1529,13 +1539,18 @@ async def add_switch(
             "attempting SSH auto-detect"
         )
         # Blocking SSH probe: run it off the event loop.
-        resolved_device_type = await asyncio.to_thread(
-            ScannerFactory.auto_detect_device_type,
-            host=switch.ip_address,
-            username=switch.username,
-            password=switch.password or "",
-            port=switch.port,
-        )
+        try:
+            resolved_device_type = await asyncio.to_thread(
+                ScannerFactory.auto_detect_device_type,
+                host=switch.ip_address,
+                username=switch.username,
+                password=switch.password or "",
+                port=switch.port,
+            )
+        except HostKeyError as exc:
+            # The host key check refused the device before login. 409 with
+            # the code and fingerprints so the UI can offer to trust it.
+            raise HTTPException(status_code=409, detail=exc.as_detail()) from exc
         if resolved_device_type is None:
             supported = sorted(ScannerFactory.get_supported_types())
             raise HTTPException(
@@ -1751,6 +1766,7 @@ async def import_switches(
                 "port": r.port,
                 "action": r.action.value,
                 "error": r.error,
+                "error_code": r.error_code,
             }
             for r in summary.rows
         ],
@@ -2070,6 +2086,7 @@ def _run_scan_inner(
             switch.status = "offline"
             switch.last_scan_status = "failure"
             switch.last_scan_error = str(e)[:4096]
+            switch.last_scan_error_code = None
             switch.last_scan = datetime.now(timezone.utc)
             any_switch_failed = True
             # Still count as "done" for progress tracking.
@@ -2116,6 +2133,10 @@ def _run_scan_inner(
             switch.status = "offline"
             switch.last_scan_status = "failure"
             switch.last_scan_error = str(scan_exc)[:4096]
+            # A refused SSH host key carries a code the UI acts on.
+            switch.last_scan_error_code = (
+                scan_exc.code if isinstance(scan_exc, HostKeyError) else None
+            )
             switch.last_scan = datetime.now(timezone.utc)
             any_switch_failed = True
             history.switches_done += 1
@@ -2127,6 +2148,7 @@ def _run_scan_inner(
         switch.status = "online"
         switch.last_scan_status = "success"
         switch.last_scan_error = None
+        switch.last_scan_error_code = None
         # Update switch last scan time
         switch.last_scan = datetime.now(timezone.utc)
 
@@ -8545,6 +8567,9 @@ class DhcpSourceResponse(BaseModel):
     is_active: bool
     last_seen: Optional[datetime]
     last_error: Optional[str]
+    # Machine-readable reason of last_error, for example
+    # "ssh_host_key_changed". NULL when there is none.
+    last_error_code: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -8570,6 +8595,7 @@ def _serialise_source(row: DhcpSource) -> DhcpSourceResponse:
         is_active=row.is_active,
         last_seen=row.last_seen,
         last_error=row.last_error,
+        last_error_code=row.last_error_code,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -8783,8 +8809,10 @@ async def test_dhcp_source(
     if result.get("ok"):
         row.last_seen = datetime.now(timezone.utc)
         row.last_error = None
+        row.last_error_code = None
     else:
         row.last_error = (result.get("detail") or "")[:1000]
+        row.last_error_code = result.get("code")
     row.updated_at = datetime.now(timezone.utc)
     db.commit()
     return result
@@ -8823,6 +8851,7 @@ async def refresh_dhcp_source(
         leases = await provider.fetch_leases(row)
     except ProviderError as exc:
         row.last_error = str(exc)[:1000]
+        row.last_error_code = exc.code
         row.updated_at = datetime.now(timezone.utc)
         db.commit()
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -8850,6 +8879,7 @@ async def refresh_dhcp_source(
 
     row.last_seen = now
     row.last_error = None
+    row.last_error_code = None
     row.updated_at = now
     write_audit(
         db,

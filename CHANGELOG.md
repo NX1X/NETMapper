@@ -10,7 +10,39 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Security
+
+- **Switch scans now check the SSH host key.** Before, netmiko accepted any
+  key from a switch, so a device that took over a switch's address got the
+  stored switch password. Switch scans, switch auto-detect (add switch and
+  the batch import) and the SSH DHCP sources now check the key against a
+  store in the database (new table `ssh_host_keys`, migration 0059; one key
+  per host and port). With the default policy `accept-new`, the first key
+  of each device is trusted and a changed key is refused. A refused device
+  receives no password or SSH key: the check runs after the key exchange
+  and before login. The scan fails with `last_scan_error_code`
+  `ssh_host_key_changed` (`ssh_host_key_unknown` under `strict`,
+  `ssh_host_key_store_unavailable` when the store cannot be read). Changed
+  and refused keys are written to the audit log once per new fingerprint.
+  The first scan after the upgrade trusts the key it sees. No credential
+  rotation or re-deploy is needed. Until the next release adds the screens
+  to trust a changed key, an admin can clear a refused key only in the
+  database (`ssh_host_keys` row of that host and port).
+
 ### Changed
+
+- **SSH DHCP sources: default host key policy `auto-add` is now
+  `accept-new`, and `auto-add` is removed.** `NETMAPPER_SSH_HOST_KEY_POLICY`
+  now applies to switch scans too, accepts `accept-new` (default) or
+  `strict`, and is also in **Settings > Advanced** (`ssh_host_key_policy`).
+  If `.env` still sets `auto-add`, NETMapper logs a warning at startup and
+  uses `accept-new`; any other unknown value means `strict`. New fields:
+  `last_scan_error_code` on switches (`GET /switches`), `last_error_code`
+  on DHCP sources (`GET /dhcp/sources`), `code` in a failed DHCP source
+  test, and `error_code` on batch import rows. Adding a switch without a
+  device type answers 409 with the code and the key fingerprints when the
+  key is refused. New permission `ssh_host_keys:manage`, given to the
+  admin role only (migration 0059).
 
 - **Breaking: network probes need a `write` token.** `GET /tools/dns`,
   `/tools/ping`, `/tools/traceroute`, `/tools/port-scan` and `/tools/mtu`
@@ -99,6 +131,14 @@ version number means and how deprecations work.
 - Backend log messages and comments now say "extension" for features that
   an extension adds, for example the active-active scheduler warning and
   the unknown `vault` secrets provider warning.
+
+### Deprecated
+
+- `NETMAPPER_SSH_KNOWN_HOSTS_FILE` (deprecated in 0.2.0, removed in 0.3.0).
+  SSH host keys are kept in the database now. While the variable is set,
+  the keys in that known-hosts file are imported once at each startup; an
+  imported key never replaces a trusted key that differs, and hashed host
+  names are skipped.
 
 ### Fixed
 

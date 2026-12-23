@@ -11,6 +11,8 @@ from typing import List, Dict
 from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoTimeoutException, NetmikoAuthenticationException
 
+from netmapper.ssh_host_keys import HostKeyError, open_netmiko
+
 from .base_scanner import BaseScanner
 
 logger = logging.getLogger(__name__)
@@ -43,7 +45,7 @@ class CiscoNXOSScanner(BaseScanner):
 
         try:
             logger.info(f"🔌 Connecting to Cisco Nexus (NX-OS) at {self.host}...")
-            self.connection = ConnectHandler(**device_config)
+            self.connection = open_netmiko(ConnectHandler, device_config)
 
             # Disable paging
             self.connection.send_command("terminal length 0")
@@ -51,6 +53,9 @@ class CiscoNXOSScanner(BaseScanner):
             logger.info(f"✅ Connected to Cisco Nexus at {self.host}")
             return True
 
+        except HostKeyError:
+            # Refused before login; the scan loop stores the code.
+            raise
         except NetmikoTimeoutException:
             logger.error(f"❌ Connection timeout to {self.host}")
             return False

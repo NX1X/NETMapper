@@ -37,6 +37,13 @@ PERMISSIONS: list[Permission] = [
     # --- switches ---
     Permission("switches:read", "View switches and credentials (redacted)", "switches"),
     Permission("switches:write", "Create, update, and delete switches", "switches"),
+    # Not given to operator or viewer: trusting a key decides which device
+    # receives the stored switch credentials (seeded for admin by 0059).
+    Permission(
+        "ssh_host_keys:manage",
+        "Trust, forget, and fetch SSH host keys of switches and DHCP sources",
+        "switches",
+    ),
     # --- scanning ---
     Permission("scan:trigger", "Start a network scan", "scanning"),
     Permission(

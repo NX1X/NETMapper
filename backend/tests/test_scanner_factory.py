@@ -32,7 +32,7 @@ class TestAutoDetectDeviceType:
         mock_detector = mocker.MagicMock()
         mock_detector.autodetect.return_value = autodetect_return
         mocker.patch(
-            "netmapper.scanners.scanner_factory.SSHDetect",
+            "netmapper.scanners.scanner_factory.GuardedSSHDetect",
             return_value=mock_detector,
         )
         return mock_detector
@@ -90,7 +90,7 @@ class TestAutoDetectDeviceType:
         from netmiko.exceptions import NetmikoTimeoutException
 
         mocker.patch(
-            "netmapper.scanners.scanner_factory.SSHDetect",
+            "netmapper.scanners.scanner_factory.GuardedSSHDetect",
             side_effect=NetmikoTimeoutException("timed out"),
         )
         result = ScannerFactory.auto_detect_device_type(
@@ -103,7 +103,7 @@ class TestAutoDetectDeviceType:
         from netmiko.exceptions import NetmikoAuthenticationException
 
         mocker.patch(
-            "netmapper.scanners.scanner_factory.SSHDetect",
+            "netmapper.scanners.scanner_factory.GuardedSSHDetect",
             side_effect=NetmikoAuthenticationException("bad credentials"),
         )
         result = ScannerFactory.auto_detect_device_type(
@@ -111,10 +111,26 @@ class TestAutoDetectDeviceType:
         )
         assert result is None
 
+    def test_auto_detect_reraises_host_key_error(self, mocker):
+        """A refused host key is not 'no match': the caller needs the code."""
+        from netmapper.ssh_host_keys import HostKeyChangedError
+
+        mocker.patch(
+            "netmapper.scanners.scanner_factory.GuardedSSHDetect",
+            side_effect=HostKeyChangedError(
+                "changed", host="192.0.2.1", port=22, fingerprint="SHA256:x"
+            ),
+        )
+        with pytest.raises(HostKeyChangedError) as info:
+            ScannerFactory.auto_detect_device_type(
+                host="192.0.2.1", username="admin", password="pw"
+            )
+        assert info.value.code == "ssh_host_key_changed"
+
     def test_auto_detect_generic_exception_returns_none(self, mocker):
         """Any unexpected exception is swallowed and None is returned."""
         mocker.patch(
-            "netmapper.scanners.scanner_factory.SSHDetect",
+            "netmapper.scanners.scanner_factory.GuardedSSHDetect",
             side_effect=RuntimeError("network unreachable"),
         )
         result = ScannerFactory.auto_detect_device_type(

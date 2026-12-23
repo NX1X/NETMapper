@@ -86,6 +86,39 @@ value and where that value came from.
   `oui.txt` from <https://standards-oui.ieee.org/oui/oui.txt> into that
   directory by hand instead.
 
+## SSH host keys
+
+Switch scans, switch auto-detect and the SSH DHCP sources check the SSH
+host key of each device before they log in. NETMapper keeps one key per
+host and port in its database. When it refuses a key, it sends no password
+or SSH key to that device, and the scan or poll fails with a code:
+
+- `ssh_host_key_changed` - the device offered a key that differs from the
+  trusted one.
+- `ssh_host_key_unknown` - the policy is `strict` and no key is trusted for
+  the device yet.
+- `ssh_host_key_store_unavailable` - the key store could not be read or
+  written, so NETMapper did not connect.
+
+Settings:
+
+- `NETMAPPER_SSH_HOST_KEY_POLICY` - `accept-new` (default) or `strict`. Also
+  in **Settings > Advanced**.
+  - `accept-new` trusts the first key of a device (trust on first use) and
+    refuses a changed key later.
+  - `strict` connects only to devices whose key an admin has trusted.
+  - `auto-add` (accept any key) was removed in 0.2.0. If `.env` still sets
+    it, NETMapper logs a warning at startup and uses `accept-new`. Any other
+    unknown value means `strict`.
+- `NETMAPPER_SSH_KNOWN_HOSTS_FILE` - deprecated in 0.2.0, removed in 0.3.0.
+  When it is set, the keys in this OpenSSH known-hosts file are imported
+  once at startup. An imported key never replaces a trusted key that
+  differs. Hashed host names cannot be imported.
+
+After an upgrade to 0.2.0, the first scan of each switch trusts the key it
+sees (with `accept-new`). For sensitive sites, use `strict` and compare
+each fingerprint with the device before you trust it.
+
 ## Anonymous usage statistics
 
 NETMapper Core has an anonymous daily ping (random install id, version,
