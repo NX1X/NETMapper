@@ -159,6 +159,10 @@ token from GitHub will not run locally.
   lock drift checks recompile with that same cutoff.
 - Every job starts with `step-security/harden-runner`.
 - `permissions` is declared per job, least privilege, never at workflow level
-  beyond `contents: read`.
+  beyond `contents: read`. Each job permission above `contents: read` has a
+  trailing comment that says why the job needs it (zizmor
+  `undocumented-permissions`).
+- The version comment after a SHA pin holds only the version (`# v7.0.2`),
+  so zizmor and Renovate can read it.
 - Every container image is pinned by digest. See
   `docs/security/DEPENDENCY-POLICY.md`.
