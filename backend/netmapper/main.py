@@ -143,6 +143,7 @@ from netmapper import network_tools
 from netmapper.scanners import ScannerFactory  # plugin-based scanner factory
 from netmapper import ssh_host_keys as _ssh_host_keys  # SSH host key store
 from netmapper.ssh_host_keys import HostKeyError
+from netmapper import ssh_host_keys_api as _ssh_host_keys_api  # host key routes
 from netmapper.scanners.snmp_scanner import SNMPScanner
 from netmapper.scanners.mock_snmp_scanner import (
     MockSNMPScanner,
@@ -717,6 +718,8 @@ async def shutdown_event():
 # Each protected mutation audit-logs the acting username (who-did-what); the
 # auth router still logs login success/failure.
 app.include_router(auth_router)
+# SSH host keys: view, trust, forget and probe (ssh_host_keys_api.py).
+app.include_router(_ssh_host_keys_api.router)
 
 
 # ============================================
@@ -844,6 +847,10 @@ class SwitchResponse(BaseModel):
     # Machine-readable reason of the last failure, for example
     # "ssh_host_key_changed" (see ssh_host_keys.ERROR_CODES). NULL otherwise.
     last_scan_error_code: Optional[str] = None
+    # SSH host key status of the switch's endpoint: none, trusted, changed,
+    # unknown or not_applicable (SNMP and mock). Set by GET /switches only;
+    # null in the other switch responses.
+    ssh_host_key_status: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -1380,6 +1387,7 @@ async def readiness_check():
 def _switch_response(
     switch: "Switch",
     vlan_device_counts: Optional[Dict[str, int]] = None,
+    ssh_host_key_status: Optional[str] = None,
 ) -> "SwitchResponse":
     """Build a SwitchResponse with has_ssh_key computed from the ORM row.
 
@@ -1423,6 +1431,7 @@ def _switch_response(
         last_scan_status=getattr(switch, "last_scan_status", None),
         last_scan_error=getattr(switch, "last_scan_error", None),
         last_scan_error_code=getattr(switch, "last_scan_error_code", None),
+        ssh_host_key_status=ssh_host_key_status,
     )
 
 
@@ -1824,8 +1833,15 @@ async def list_switches(
         bucket = _vlan_counts.setdefault(row_switch_id, {})
         bucket[str(row_vlan)] = bucket.get(str(row_vlan), 0) + 1
 
+    # Host key status of every switch from one query (no query per switch).
+    _key_status = _ssh_host_keys_api.statuses_for_switches(db, switches)
+
     return [
-        _switch_response(s, vlan_device_counts=_vlan_counts.get(s.id, {}))
+        _switch_response(
+            s,
+            vlan_device_counts=_vlan_counts.get(s.id, {}),
+            ssh_host_key_status=_key_status.get(s.id),
+        )
         for s in switches
     ]
 
@@ -6910,6 +6926,7 @@ ROLES: Dict[str, List[str]] = {
     "admin": [
         "switches:read",
         "switches:write",
+        "ssh_host_keys:manage",
         "devices:read",
         "devices:write",
         "scan:trigger",
@@ -6955,6 +6972,12 @@ ROUTE_PERMISSIONS: Dict[str, str] = {
     "POST /switches": "switches:write",
     "PUT /switches/{id}": "switches:write",
     "DELETE /switches/{id}": "switches:write",
+    "GET /switches/{id}/ssh-host-key": "switches:read",
+    "POST /switches/{id}/ssh-host-key/probe": "ssh_host_keys:manage",
+    "POST /dhcp/sources/{id}/ssh-host-key/probe": "ssh_host_keys:manage",
+    "GET /ssh-host-keys": "ssh_host_keys:manage",
+    "POST /ssh-host-keys/{id}/trust": "ssh_host_keys:manage",
+    "DELETE /ssh-host-keys/{id}": "ssh_host_keys:manage",
     "GET /devices": "devices:read",
     "GET /devices.csv": "devices:read",
     "GET /history": "devices:read",
@@ -8570,6 +8593,9 @@ class DhcpSourceResponse(BaseModel):
     # Machine-readable reason of last_error, for example
     # "ssh_host_key_changed". NULL when there is none.
     last_error_code: Optional[str] = None
+    # True when this source connects over SSH, so it has an SSH host key
+    # (GET /dhcp/sources/{id}/ssh-host-key).
+    uses_ssh: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -8596,6 +8622,7 @@ def _serialise_source(row: DhcpSource) -> DhcpSourceResponse:
         last_seen=row.last_seen,
         last_error=row.last_error,
         last_error_code=row.last_error_code,
+        uses_ssh=_ssh_host_keys_api.dhcp_source_uses_ssh(row),
         created_at=row.created_at,
         updated_at=row.updated_at,
     )

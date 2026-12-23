@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any, Dict, List, Optional, TypedDict
+from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 
 class LeaseDict(TypedDict, total=False):
@@ -74,6 +74,18 @@ class DhcpProvider(ABC):
 
     #: Provider kind string. Set by the subclass.
     kind: str = ""
+
+    #: True when the provider connects over SSH, so its host key is checked
+    #: against the SSH host key store. A provider with more than one
+    #: transport also overrides :meth:`ssh_endpoint`.
+    uses_ssh: bool = False
+
+    def ssh_endpoint(self, source: Any) -> Optional[Tuple[str, int]]:
+        """``(host, port)`` the provider connects to over SSH for ``source``,
+        or None when this source does not use SSH."""
+        if not self.uses_ssh:
+            return None
+        return source.hostname, int(source.port or 22)
 
     @abstractmethod
     async def fetch_leases(self, source: Any) -> List[LeaseDict]:
