@@ -85,6 +85,21 @@ version number means and how deprecations work.
 
 ### Added
 
+- **SSH host key API.** New routes to see, trust, forget and fetch the SSH
+  host key of a switch or an SSH DHCP source: `GET
+  /switches/{id}/ssh-host-key` (`switches:read`), `GET
+  /dhcp/sources/{id}/ssh-host-key` (admin), `GET /ssh-host-keys`, `POST
+  /ssh-host-keys/{id}/trust`, `DELETE /ssh-host-keys/{id}`, and `POST
+  .../ssh-host-key/probe` for a switch or a DHCP source (all four need
+  `ssh_host_keys:manage`). Trust needs the pending fingerprint in the body
+  and answers 409 when the pending key changed again. A probe runs only
+  the SSH key exchange (no login) and only for an existing switch or
+  source. It never trusts a key by itself, also under `accept-new`: an
+  admin confirms it with trust. Trust, forget and probe are written to the
+  audit log. A read-only API token cannot call them. `GET /switches` now
+  has `ssh_host_key_status`, and DHCP sources have `uses_ssh`. Both fields
+  are additive, so `api_version` stays 1.
+
 - **Service users:** a user that cannot sign in (no password; password,
   two-factor and password-reset logins all refuse it) and only owns API
   tokens. A token of a service user acts with that user's role (viewer,

@@ -135,6 +135,7 @@ class DhcpdProvider(DhcpProvider):
     """ISC dhcpd provider over SSH file read."""
 
     kind = "dhcpd"
+    uses_ssh = True
 
     async def fetch_leases(self, source: Any) -> List[LeaseDict]:
         import asyncio
