@@ -4201,8 +4201,14 @@
           "name": {
             "title": "Name"
           },
+          "port": {
+            "title": "Port"
+          },
           "status": {
             "title": "Status"
+          },
+          "username": {
+            "title": "Username"
           },
           "version": {
             "title": "Version"
@@ -4215,13 +4221,14 @@
           "id",
           "name",
           "ip_address",
+          "username",
           "is_active"
         ],
         "title": "SwitchResponse",
         "type": "object"
       },
       "SwitchUpdate": {
-        "description": "Request model for editing a switch (PUT /switches/{id}).\n\nThe API never returns stored credentials, so an edit form cannot echo\nthem back. Every field is therefore optional and an omitted value keeps\nwhat is stored:\n\n* ``name``, ``ip_address``, ``username``, ``port``, ``auth_method``:\n  omitted or null keeps the stored value.\n* ``password``, ``ssh_key_private``, ``ssh_key_passphrase``: omitted,\n  null or an empty string keeps the stored secret.\n* ``device_type``: omitted or null keeps the stored value. An update\n  never re-runs SSH auto-detection.",
+        "description": "Request model for editing a switch (PUT /switches/{id}).\n\nThe API never returns stored secrets, so an edit form cannot echo them\nback. GET /switches returns ``username`` and ``port``, so a form can\nprefill those. Every field is optional and an omitted value keeps what\nis stored:\n\n* ``name``, ``ip_address``, ``username``, ``port``, ``auth_method``:\n  omitted or null keeps the stored value.\n* ``password``, ``ssh_key_private``, ``ssh_key_passphrase``: omitted,\n  null or an empty string keeps the stored secret.\n* ``device_type``: omitted or null keeps the stored value. An update\n  never re-runs SSH auto-detection.",
         "example": {
           "device_type": "hp_comware",
           "ip_address": "192.168.1.1",

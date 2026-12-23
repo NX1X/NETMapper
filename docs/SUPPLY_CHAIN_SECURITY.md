@@ -64,8 +64,13 @@ as the Dockerfile and CI.
 This repository holds only NETMapper Core. `scripts/check-core-boundary.sh`
 proves it and fails on any of these:
 
-- an import of the Pro package or the Pro UI module, or the Pro package name
-- a Pro path (`ee/`, `frontend/src/pro/`) or a private working file
+- an import of a private extension package or UI module, or the name of a
+  private extension package
+- an old name of the extension UI hook (the alias or build variable before
+  0.2.0)
+- a private extension path (`ee/`, the extension UI folder
+  `frontend/src/extension-ui/` or its old name `frontend/src/pro/`) or a
+  private working file
 - private key material, or a `.env`, database, `.pem` or `.key` file
 - licensing-server code or a personal filesystem path
 - a LICENSE that is not the AGPL

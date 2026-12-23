@@ -1943,7 +1943,8 @@ class ApiToken(Base):
 
     One row per issued token. The plaintext token is NEVER stored - only a
     bcrypt hash is persisted (``token_hash``). The UI displays ``token_prefix``
-    (first 8 chars of the plaintext) as a recognisable short identifier.
+    (``nmt_`` + 8 chars for new tokens, the first 8 chars for legacy tokens)
+    as a recognisable short identifier.
 
     Lifecycle:
       * Created by POST /admin/api-tokens. The plaintext is returned in that
@@ -1982,8 +1983,10 @@ class ApiToken(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     # bcrypt hash of the plaintext token. Never returned in any API response.
     token_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    # First 8 characters of the plaintext token; stored for UI display only.
-    token_prefix: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
+    # Start of the plaintext token, for display and the auth lookup: 12
+    # chars (``nmt_`` + 8) for new tokens, 8 chars for legacy tokens
+    # (widened from 8 by migration 0057).
+    token_prefix: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
     # Space-separated permission strings; see api_tokens.VALID_SCOPES.
     scope: Mapped[str] = mapped_column(String(500), nullable=False)
     # Optional expiry. NULL = token never expires.

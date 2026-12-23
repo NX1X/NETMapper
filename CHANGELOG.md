@@ -10,6 +10,51 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+
+- **Switch edit form shows the login name and port:** `GET /switches` (and
+  the switch returned by `POST /switches` and `PUT /switches/{id}`) now
+  includes `username` and `port`, and the Edit Switch dialog fills them in.
+  Every user with `switches:read` now sees the login user name of each
+  switch (for SNMPv3, the SNMPv3 user). Passwords, SNMP communities, SSH
+  keys and key passphrases are still never returned, and a blank password
+  or key on edit still keeps the stored one. The change is additive, so
+  `api_version` stays 1.
+
+- **API token format:** new and rotated API tokens start with `nmt_` and
+  end with a checksum (42 characters). Secret scanners such as gitleaks
+  and GitHub secret scanning can now find leaked tokens with few false
+  positives; the repository's `.gitleaks.toml` has the rule. A token with
+  the `nmt_` marker and a wrong checksum is rejected before any database
+  lookup. Existing tokens keep working; you do not need to rotate them.
+  Migration 0057 widens the stored token prefix to 12 characters. See
+  docs/api/getting-started.md for the format and the regular expression.
+
+### Added
+
+- **Terraform modules for Hetzner Cloud and Nutanix AHV (beta):**
+  `terraform/hetzner` and `terraform/nutanix` create one server or VM that
+  runs the release Docker Compose stack with all three images (see
+  [docs/install/terraform.md](docs/install/terraform.md)).
+
+### Changed
+
+- **Breaking (extension builds only):** the frontend extension UI hook has
+  new names. Core users are not affected. Extension builds must use the new
+  names:
+  - the import alias `@netmapper/pro` is now `@netmapper/extension-ui`
+  - the drop-in folder `frontend/src/pro/` is now
+    `frontend/src/extension-ui/`
+  - the build variable `NETMAPPER_PRO_UI` is now `NETMAPPER_EXTENSION_UI`
+
+  `.gitignore` and `frontend/.dockerignore` still ignore the old folder, so
+  an old extension checkout is never committed or copied into the image.
+  `scripts/check-core-boundary.sh` blocks the new folder and every old name.
+
+- Backend log messages and comments now say "extension" for features that
+  an extension adds, for example the active-active scheduler warning and
+  the unknown `vault` secrets provider warning.
+
 ### Fixed
 
 - **Image license annotation:** the manifest and index annotations of the
@@ -40,6 +85,9 @@ version number means and how deprecations work.
   docs/operations/upgrade.md, section "0.2.0: PostgreSQL 18". The dev
   stack, the CI database services and the Postgres test container use
   `postgres:18.7` too.
+
+- CI runs the full backend test suite on PostgreSQL 16 too (new job
+  `Run Tests (Postgres)`), with the same 70% coverage gate.
 
 ## [0.1.3] - 2026-12-19
 

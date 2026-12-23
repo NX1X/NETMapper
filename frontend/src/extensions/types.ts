@@ -1,9 +1,10 @@
 // Edition extension contract.
 //
-// NETMapper Core ships with an empty manifest (see ./pro-stub.ts). An edition
-// build drops a module at src/pro/index.tsx whose default
-// export is an EditionManifest; the `@netmapper/pro` alias then resolves to it
-// instead of the stub. Core code never imports from src/pro directly - it only
+// NETMapper Core ships with an empty manifest (see ./extension-ui-stub.ts). An
+// extension build drops a module at src/extension-ui/index.tsx whose default
+// export is an EditionManifest; the `@netmapper/extension-ui` alias then
+// resolves to it instead of the stub. Core code never imports from
+// src/extension-ui directly - it only
 // reads the merged lists exported by ./index.ts.
 import type { ComponentType, ReactNode } from 'react';
 

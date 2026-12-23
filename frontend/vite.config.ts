@@ -1,12 +1,12 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { proAliasTarget } from './pro-alias'
+import { extensionUiAliasTarget } from './extension-ui-alias'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
   // Edition extension seam. Must stay in sync with vitest.config.ts.
-  resolve: { alias: { '@netmapper/pro': proAliasTarget() } },
+  resolve: { alias: { '@netmapper/extension-ui': extensionUiAliasTarget() } },
   build: {
     // An earlier `manualChunks` split caused a temporal-dead-zone runtime
     // error: `cannot access lexical declaration 'uO' before initialization`
