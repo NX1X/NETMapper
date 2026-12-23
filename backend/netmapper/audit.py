@@ -35,6 +35,12 @@ from netmapper.redaction import is_sensitive_key, log_safe
 
 logger = logging.getLogger(__name__)
 
+#: Attribute that ``auth.get_current_user`` sets on the resolved ``User``
+#: object for each request: the id of the API token that authenticated it,
+#: or None for a session. Not a database column. Defined here (not in
+#: auth.py) because auth.py imports this module.
+REQUEST_API_TOKEN_ATTR = "_nm_request_api_token_id"
+
 
 def _redact_context(
     context: Optional[Mapping[str, Any]],
@@ -96,6 +102,7 @@ def write_audit(
     target_id: Any = None,
     context: Optional[Mapping[str, Any]] = None,
     request_ip: Optional[str] = None,
+    api_token_id: Optional[int] = None,
 ) -> Optional[AuditLog]:
     """Append an AuditLog row to the caller's session.
 
@@ -125,6 +132,12 @@ def write_audit(
         request_ip: Optional client IP. The audit table holds it as plain
             String so IPv4 + IPv6 both fit without dialect-specific INET
             column gymnastics.
+        api_token_id: Optional id of the API token that authenticated the
+            request. When omitted and ``actor`` is the user that
+            ``auth.get_current_user`` resolved from an API token, the id
+            comes from that user object (``REQUEST_API_TOKEN_ATTR``), so
+            every endpoint that passes ``actor=current_user`` records the
+            token without extra code.
 
     Returns:
         The created ``AuditLog`` row (pre-commit) or ``None`` if the
@@ -144,6 +157,11 @@ def write_audit(
             resolved_actor_id = None
             resolved_actor_username = actor_username
 
+        if api_token_id is None and actor is not None:
+            candidate = getattr(actor, REQUEST_API_TOKEN_ATTR, None)
+            # Only a real id: a stand-in actor (a test mock) must not leak in.
+            api_token_id = candidate if type(candidate) is int else None
+
         row = AuditLog(
             actor_username=resolved_actor_username,
             actor_id=resolved_actor_id,
@@ -152,6 +170,7 @@ def write_audit(
             target_id=None if target_id is None else str(target_id),
             context=_redact_context(context),
             request_ip=request_ip,
+            api_token_id=api_token_id,
         )
         db.add(row)
         # Flush so the FK + autoincrement id are realised inside the

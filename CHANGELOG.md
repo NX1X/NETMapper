@@ -12,6 +12,27 @@ version number means and how deprecations work.
 
 ### Changed
 
+- **Breaking: network probes need a `write` token.** `GET /tools/dns`,
+  `/tools/ping`, `/tools/traceroute`, `/tools/port-scan` and `/tools/mtu`
+  now return 403 to an API token with only the `read` scope. These probes
+  send traffic from the NETMapper host, so a read-only token must not
+  start them. Scripts that call them with a `read` token need a `write`
+  token. The web app is not affected: the routes stay GET, and a session
+  needs only the `tools:run` permission, as before. No credential
+  rotation or re-deploy is needed.
+
+- **API rate limit now applies to API tokens, per token.**
+  `NETMAPPER_API_RATELIMIT` (default `120/minute`) was documented for all
+  API requests, but the backend did not apply it to any request. It now
+  applies to every request made with an API token. Each verified token has
+  its own budget (counted by token id), so one agent cannot use up the
+  budget of another token or of the people who work from the same host.
+  The first request of a token after a start, and bearer values that are
+  not valid tokens, count per client IP. A script that sends more than the
+  limit with one token now gets 429 with `Retry-After`. Web sessions are
+  not limited by it, as before. No credential rotation or re-deploy is
+  needed.
+
 - **Switch edit form shows the login name and port:** `GET /switches` (and
   the switch returned by `POST /switches` and `PUT /switches/{id}`) now
   includes `username` and `port`, and the Edit Switch dialog fills them in.
@@ -31,6 +52,30 @@ version number means and how deprecations work.
   docs/api/getting-started.md for the format and the regular expression.
 
 ### Added
+
+- **Service users:** a user that cannot sign in (no password; password,
+  two-factor and password-reset logins all refuse it) and only owns API
+  tokens. A token of a service user acts with that user's role (viewer,
+  operator or a custom role), not with an admin's; the `admin` role is
+  refused. New routes, for admins with a cookie session only (an API token
+  gets 403): `POST /admin/service-users` and
+  `POST /admin/users/{id}/api-tokens`. `GET /admin/api-tokens` now lists
+  your own tokens and the tokens of every service user, with the owner
+  (`owner_id`, `owner_username`, `owner_is_service_account`), and takes
+  `?user_id=`; rotate and revoke work on the same set. In the web app,
+  **Admin > Users** has **Add service user** and a token dialog to create
+  (shown once), list and revoke its tokens. Every step is audited.
+  `GET /admin/users` and `GET /auth/me` show `is_service_account`. Migration
+  0058 adds `users.is_service_account`.
+
+- **Audit rows name the API token:** every audit row written during a
+  request made with an API token stores the token id (`api_token_id`,
+  migration 0058; null for web sessions and older rows).
+  `GET /admin/audit-log` returns it with `api_token_name` and
+  `api_token_prefix` and filters by `api_token_id`; `GET /audit-log`
+  returns it; the CSV export has a new last column, `api_token_id`, and the
+  same filter. The audit log page shows "via token <name>". `GET /auth/me` now
+  returns `token_id` for a token.
 
 - **Terraform modules for Hetzner Cloud and Nutanix AHV (beta):**
   `terraform/hetzner` and `terraform/nutanix` create one server or VM that

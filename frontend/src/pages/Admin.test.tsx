@@ -44,6 +44,10 @@ vi.mock('../services/api', () => ({
     getPermissions: vi.fn(),
     getAuditLog: vi.fn(),
     getSystem: vi.fn(),
+    createServiceUser: vi.fn(),
+    listUserApiTokens: vi.fn(),
+    createUserApiToken: vi.fn(),
+    revokeApiToken: vi.fn(),
   },
   // auditLogApi is imported by Admin.tsx for AuditRetentionPanel.
   auditLogApi: {
@@ -584,6 +588,151 @@ describe('<Admin /> - System tab', () => {
       expect(
         screen.getByRole('button', { name: /refresh system info/i })
       ).toBeInTheDocument();
+    });
+  });
+});
+
+// ============================================================
+// Service users and their API tokens
+// ============================================================
+
+describe('<Admin /> - Service users', () => {
+  const SERVICE_USER = {
+    ...makeUser({ id: 7, username: 'agent-inventory', role: 'viewer' }),
+    is_service_account: true,
+  };
+  const TOKEN = {
+    id: 11,
+    name: 'agent:inventory',
+    token_prefix: 'nmt_ABCDEFGH',
+    scope: 'read',
+    expires_at: null,
+    last_used_at: null,
+    created_at: new Date().toISOString(),
+    revoked_at: null,
+    is_active: true,
+    owner_id: 7,
+    owner_username: 'agent-inventory',
+    owner_is_service_account: true,
+  };
+
+  beforeEach(() => {
+    vi.mocked(usePolling).mockReturnValue({
+      data: [makeUser({ id: 1, username: 'admin', role: 'admin' }), SERVICE_USER],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    vi.mocked(adminApi.listUserApiTokens).mockResolvedValue([TOKEN]);
+    renderAdmin({ userRole: 'admin' });
+  });
+
+  it('marks the service user and hides its password actions', () => {
+    expect(screen.getByText('Service user')).toBeInTheDocument();
+    // Only the human admin row has password actions.
+    expect(screen.getAllByRole('button', { name: /reset password/i })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /manage api tokens/i })).toHaveLength(1);
+  });
+
+  it('creates a service user', async () => {
+    const ue = userEvent.setup();
+    vi.mocked(adminApi.createServiceUser).mockResolvedValue(SERVICE_USER);
+    await ue.click(screen.getByRole('button', { name: /add service user/i }));
+    const dlg = screen.getByRole('dialog');
+    fireEvent.change(within(dlg).getByRole('textbox', { name: /username/i }), {
+      target: { value: 'agent-inventory' },
+    });
+    await ue.click(within(dlg).getByRole('button', { name: /create service user/i }));
+    await waitFor(() => {
+      expect(adminApi.createServiceUser).toHaveBeenCalledWith({
+        username: 'agent-inventory',
+        role: 'viewer',
+      });
+    });
+  });
+
+  it('lists, creates (shown once) and revokes tokens', async () => {
+    const ue = userEvent.setup();
+    vi.mocked(adminApi.createUserApiToken).mockResolvedValue({
+      ...TOKEN,
+      id: 12,
+      name: 'ci',
+      plaintext_token: 'nmt_SECRETVALUE',
+    });
+    vi.mocked(adminApi.revokeApiToken).mockResolvedValue(undefined);
+
+    await ue.click(screen.getByRole('button', { name: /manage api tokens/i }));
+    await waitFor(() => {
+      expect(adminApi.listUserApiTokens).toHaveBeenCalledWith(7);
+      expect(screen.getByText('agent:inventory')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByRole('textbox', { name: /token name/i }), {
+      target: { value: 'ci' },
+    });
+    await ue.click(screen.getByRole('button', { name: /create token/i }));
+    await waitFor(() => {
+      expect(adminApi.createUserApiToken).toHaveBeenCalledWith(7, {
+        name: 'ci',
+        scope: 'read',
+        expires_in_days: 30,
+      });
+      expect(screen.getByText('nmt_SECRETVALUE')).toBeInTheDocument();
+    });
+    expect(screen.getByText(/shown only once/i)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: /^done$/i }));
+    await waitFor(() => {
+      expect(screen.queryByText('nmt_SECRETVALUE')).not.toBeInTheDocument();
+    });
+
+    // The one-time dialog closes with a transition; wait until the tokens
+    // dialog is interactive again.
+    await ue.click(
+      await screen.findByRole('button', { name: /revoke token agent:inventory/i })
+    );
+    await ue.click(screen.getByRole('button', { name: /^revoke$/i }));
+    await waitFor(() => {
+      expect(adminApi.revokeApiToken).toHaveBeenCalledWith(11);
+    });
+  });
+});
+
+describe('<Admin /> - Audit log names the token', () => {
+  it('shows "via token" for a row made with an API token', async () => {
+    const ue = userEvent.setup();
+    const log = {
+      ...MOCK_AUDIT_LOG,
+      rows: [
+        {
+          ...MOCK_AUDIT_LOG.rows[0],
+          api_token_id: 11,
+          api_token_name: 'agent:inventory',
+          api_token_prefix: 'nmt_ABCDEFGH',
+        },
+      ],
+      total: 1,
+    };
+    vi.mocked(usePolling).mockImplementation((fetcher: unknown) => {
+      if (fetcher === (auditLogApi.getRetention as unknown)) {
+        return {
+          data: { retention_days: 90, source: 'default', last_prune_at: null, last_prune_count: null },
+          loading: false,
+          error: null,
+          refetch: vi.fn(),
+        };
+      }
+      if (fetcher === (rbacApi.roles as unknown)) {
+        return { data: [], loading: false, error: null, refetch: vi.fn() };
+      }
+      if (fetcher === (adminApi.listUsers as unknown)) {
+        return { data: [], loading: false, error: null, refetch: vi.fn() };
+      }
+      return { data: log, loading: false, error: null, refetch: vi.fn() };
+    });
+    renderAdmin({ userRole: 'admin' });
+    await ue.click(screen.getByRole('tab', { name: /audit log/i }));
+    await waitFor(() => {
+      expect(screen.getByText('admin (via token agent:inventory)')).toBeInTheDocument();
     });
   });
 });

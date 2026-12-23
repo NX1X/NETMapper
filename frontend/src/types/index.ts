@@ -536,6 +536,8 @@ export interface AdminUser {
   role: string;
   is_active: boolean;
   must_change_password: boolean;
+  // Service user: cannot sign in, only owns API tokens (migration 0058).
+  is_service_account?: boolean;
   last_login_at: string | null;
   created_at: string;
   // Profile fields (migration 0044). All nullable.
@@ -643,6 +645,45 @@ export interface AuditLogRow {
   context: Record<string, unknown> | null;
   occurred_at: string;
   request_ip: string | null;
+  // API token behind the request (null for a web session). Name and prefix
+  // are null when the token row no longer exists.
+  api_token_id?: number | null;
+  api_token_name?: string | null;
+  api_token_prefix?: string | null;
+}
+
+// Body for POST /admin/service-users
+export interface ServiceUserCreateInput {
+  username: string;
+  role: string;
+}
+
+// API token metadata (GET /admin/api-tokens item). Never holds the secret.
+export interface ApiToken {
+  id: number;
+  name: string;
+  token_prefix: string;
+  scope: string;
+  expires_at: string | null;
+  last_used_at: string | null;
+  created_at: string;
+  revoked_at: string | null;
+  is_active: boolean;
+  owner_id: number;
+  owner_username: string;
+  owner_is_service_account: boolean;
+}
+
+// Create / rotate response: the plaintext is shown once.
+export interface ApiTokenCreated extends ApiToken {
+  plaintext_token: string;
+}
+
+// Body for POST /admin/users/{id}/api-tokens
+export interface ApiTokenCreateInput {
+  name: string;
+  scope: string;
+  expires_in_days?: number;
 }
 
 // GET /admin/audit-log response envelope

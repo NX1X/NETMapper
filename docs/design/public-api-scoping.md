@@ -12,8 +12,11 @@ shipped part of it:
 - Core tokens carry a coarse `read` or `write` scope. A `read` token may
   call only GET, HEAD and OPTIONS. A `write` token may call every method.
   Core has no finer scopes for each endpoint.
-- A default API rate limit (`NETMAPPER_API_RATELIMIT`, `120/minute`) now
-  covers routes beyond login.
+- An API rate limit (`NETMAPPER_API_RATELIMIT`, `120/minute`) covers
+  requests with an API token, per token. Web sessions are not limited by
+  it.
+- A `read` token cannot run the `/tools/*` probes, and service users let a
+  token act with a non-admin role (0.2.0).
 
 The versioning, stability and deprecation questions below are still open.
 They are for the maintainer to answer before the public API is declared

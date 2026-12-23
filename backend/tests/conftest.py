@@ -551,11 +551,13 @@ def client(test_db):
     from netmapper.database import get_db
     from netmapper.main import app
 
-    # Reset slowapi state up-front.
+    # Reset slowapi state up-front. The API-token limiter too: token ids
+    # restart in every test database, so token:<id> buckets would carry over.
     try:
-        from netmapper.auth import reset_login_rate_limiter
+        from netmapper.auth import reset_api_rate_limiter, reset_login_rate_limiter
 
         reset_login_rate_limiter()
+        reset_api_rate_limiter()
     except Exception:  # noqa: BLE001
         pass
 
@@ -579,9 +581,10 @@ def client(test_db):
     app.dependency_overrides.clear()
     session_holder.clear()
     try:
-        from netmapper.auth import reset_login_rate_limiter
+        from netmapper.auth import reset_api_rate_limiter, reset_login_rate_limiter
 
         reset_login_rate_limiter()
+        reset_api_rate_limiter()
     except Exception:  # noqa: BLE001
         pass
 

@@ -249,8 +249,9 @@ SETTINGS: Tuple[Setting, ...] = (
         group="Security",
         label="API rate limit",
         help=(
-            "Default limit for API requests, per client IP, as count/period. "
-            "Takes effect on restart."
+            "Limit for requests made with an API token, as count/period: per "
+            "token once the token is verified, per client IP before that. "
+            "Web sessions are not limited by it. Takes effect on restart."
         ),
         validator=_is_rate_limit,
         restart_required=True,

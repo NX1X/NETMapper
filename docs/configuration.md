@@ -66,8 +66,8 @@ value and where that value came from.
   not gate maintenance jobs: pruning, anomaly scoring, the telemetry ping and
   the vendor database refresh run either way.
 - `NETMAPPER_LOGIN_RATELIMIT` - defaults to `5/minute`.
-- `NETMAPPER_API_RATELIMIT` - limit for other API routes, per user or per
-  client IP; defaults to `120/minute`.
+- `NETMAPPER_API_RATELIMIT` - limit for requests with an API token, per
+  token; defaults to `120/minute`. Web sessions are not limited by it.
 - `NETMAPPER_JWT_EXPIRE_MINUTES` - session lifetime in minutes; defaults to
   `60`, range 5 to 1440. Also in **Settings > Advanced**. A change applies to
   new sign-ins only. A value outside the range is clamped to it.

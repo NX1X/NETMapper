@@ -445,6 +445,16 @@ class User(Base):
         Boolean, default=False, server_default=text("false"), nullable=False
     )
 
+    # Service user (migration 0058). A service user cannot sign in to the
+    # web app by any path (password, TOTP, password reset); it exists only
+    # to own API tokens, so a token gets this user's role instead of an
+    # admin's. Its ``hashed_password`` is a hash of a random value that is
+    # never shown, so no password is known. Created by
+    # POST /admin/service-users; never an admin.
+    is_service_account: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
+
     # 2FA TOTP (migration 0024) ---------------------------------------------
     # ``totp_secret_encrypted`` stores the base32 TOTP secret encrypted at
     # rest via Fernet (same EncryptedString TypeDecorator as switch passwords).
@@ -1367,6 +1377,15 @@ class AuditLog(Base):
     # Source IP, when the caller can supply it (HTTP endpoints can; the
     # scheduler cannot). Nullable.
     request_ip: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+
+    # The API token that authenticated the request (migration 0058). NULL
+    # for a web session, a system job or a row written before 0058. No
+    # foreign key: token rows go when their user is deleted, and the audit
+    # row must keep the id (audit_log is append-only for the runtime role,
+    # so an ON DELETE SET NULL could not run anyway).
+    api_token_id: Mapped[Optional[int]] = mapped_column(
+        Integer, nullable=True, index=True
+    )
 
     __table_args__ = (
         # "everything user X did, newest first" - the common admin-forensics
