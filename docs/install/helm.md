@@ -126,7 +126,7 @@ Create `my-values.yaml`:
 
 ```yaml
 image:
-  tag: "0.1.3"
+  tag: "0.2.0"
   digest: "sha256:<from the release notes>"
 
 ingress:

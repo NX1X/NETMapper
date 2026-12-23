@@ -6,12 +6,50 @@ migrations, verify. Rollback reverts to the backup if something goes wrong.
 
 ---
 
+## Upgrade from 0.1.x to 0.2.0
+
+0.2.0 moves the database from PostgreSQL 16 to PostgreSQL 18.7. The
+database must be copied once, and only `scripts/upgrade.sh` of 0.2.0 does
+that copy. Do not run `docker compose up` with the new
+`docker-compose.yml` before `upgrade.sh`: it starts an empty database.
+
+1. Upgrade to 0.1.3 first if you run 0.1.2 or earlier (see
+   [0.1.3: the db image changes](#013-the-db-image-changes)).
+2. Get the scripts of 0.2.0 (see [Get the scripts](#get-the-scripts), with
+   `TAG=v0.2.0`).
+3. Put the `docker-compose.yml` of 0.2.0 in place (re-run `install.sh`, or
+   download it and check it against `SHA256SUMS`).
+4. Run `upgrade.sh` with the four values from the 0.2.0 release notes. The
+   stack must still run on 0.1.x, because the script takes its backup in
+   the running `db` container:
+
+   ```bash
+   scripts/upgrade.sh <version> <backend-digest> <frontend-digest> <postgres-digest>
+   ```
+
+5. Log in and check your switches and history.
+
+The old volume `pg_data` is kept as the way back to 0.1.x. Details, disk
+space and rollback: [0.2.0: PostgreSQL 18](#020-postgresql-18).
+
+Other breaking changes in 0.2.0 need no step during the upgrade, but can
+change what your scripts and switches see:
+
+- The first scan of each switch trusts the SSH host key it sees. The policy
+  `auto-add` is removed. See [0.2.0: SSH host keys](#020-ssh-host-keys).
+- API tokens with only the `read` scope get 403 from the `/tools/*` probes.
+- The API rate limit (`NETMAPPER_API_RATELIMIT`, default `120/minute`) now
+  applies per API token. Above it, a script gets 429 with `Retry-After`.
+
+The 0.2.0 section of [CHANGELOG.md](../../CHANGELOG.md) lists every change.
+
+---
+
 ## Version compatibility
 
-0.1.0 is the first public release, so there is no earlier version to upgrade
-from yet. For every later release, read the CHANGELOG entries between your
-current version and the target version. Any breaking change, migration
-change, or required `alembic downgrade` step is documented there.
+For every release, read the CHANGELOG entries between your current version
+and the target version. Any breaking change, migration change, or required
+`alembic downgrade` step is documented there.
 
 ---
 

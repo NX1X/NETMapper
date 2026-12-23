@@ -60,7 +60,7 @@ Pick one of these four ways:
 2. Download the compose file and the checksums of the release:
 
    ```bash
-   TAG=v0.1.3   # the release you want
+   TAG=v0.2.0   # the release you want
    BASE=https://github.com/NX1X/NETMapper/releases/download/$TAG
    curl -fsSLO $BASE/docker-compose.yml
    curl -fsSLO $BASE/SHA256SUMS
@@ -94,7 +94,7 @@ Git 2.27 or later (`--sparse`).
 1. Clone the release, without file contents and with the top folder only:
 
    ```bash
-   git clone --filter=blob:none --sparse --branch v0.1.3 \
+   git clone --filter=blob:none --sparse --branch v0.2.0 \
      https://github.com/NX1X/NETMapper.git netmapper
    cd netmapper
    ```
@@ -154,7 +154,7 @@ in the folder of `docker-compose.yml`.
 1. Set the release you want:
 
    ```bash
-   TAG=v0.1.3
+   TAG=v0.2.0
    BASE=https://github.com/NX1X/NETMapper/releases/download/$TAG
    ```
 
@@ -191,7 +191,7 @@ in the folder of `docker-compose.yml`.
 5. Check `.env`. It must look like this, with your own values:
 
    ```
-   NETMAPPER_VERSION=0.1.3
+   NETMAPPER_VERSION=0.2.0
    NETMAPPER_BACKEND_DIGEST=sha256:<64 hex digits>
    NETMAPPER_FRONTEND_DIGEST=sha256:<64 hex digits>
    NETMAPPER_POSTGRES_DIGEST=sha256:<64 hex digits>
@@ -217,7 +217,7 @@ Open the [latest release](https://github.com/NX1X/NETMapper/releases/latest)
 and copy its four `.env` lines:
 
 ```
-NETMAPPER_VERSION=0.1.3
+NETMAPPER_VERSION=0.2.0
 NETMAPPER_BACKEND_DIGEST=sha256:...
 NETMAPPER_FRONTEND_DIGEST=sha256:...
 NETMAPPER_POSTGRES_DIGEST=sha256:...
