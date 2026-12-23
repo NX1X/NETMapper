@@ -119,6 +119,9 @@ After an upgrade to 0.2.0, the first scan of each switch trusts the key it
 sees (with `accept-new`). For sensitive sites, use `strict` and compare
 each fingerprint with the device before you trust it.
 
+To check, trust or forget a key, see
+[admin/ssh-host-keys.md](admin/ssh-host-keys.md).
+
 ## Anonymous usage statistics
 
 NETMapper Core has an anonymous daily ping (random install id, version,
