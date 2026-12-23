@@ -10,6 +10,11 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Fixed
+- The E2E workflow runs on every pull request. It is a required check, and
+  its path filter left docs-only PRs waiting for a check that never ran. It
+  also runs on Renovate PRs again.
+
 ### Security
 
 - **Switch scans now check the SSH host key.** Before, netmiko accepted any
