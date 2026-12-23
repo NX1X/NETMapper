@@ -24,8 +24,11 @@ export async function forceThemeMode(page: Page, mode: ThemeMode): Promise<void>
 /**
  * Wait until a route has rendered: network idle (with a cap, because some
  * routes poll), then a short pause for React to finish its last render.
+ * The pointer moves to the corner first: after the login click it can rest
+ * over a chart and open a hover tooltip, so runs would differ by layout.
  */
 export async function settle(page: Page): Promise<void> {
+  await page.mouse.move(0, 0);
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {
     // networkidle may time out on polling or streaming routes; go on.
   });

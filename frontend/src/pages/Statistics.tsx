@@ -22,7 +22,6 @@ import {
   TableRow,
   Tooltip,
   Typography,
-  useTheme,
 } from '@mui/material';
 import { EmptyState } from '../components/EmptyState';
 import {
@@ -43,6 +42,7 @@ import {
 import { formatDistanceToNow } from 'date-fns';
 import { statsApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
 import type {
   StatsInventory,
   StatsSwitches,
@@ -60,24 +60,6 @@ const SEVERITY_COLOR: Record<string, string> = {
   critical: '#d32f2f',
   error: '#d32f2f',
 };
-
-// Recharts colours each tooltip row in its series colour. On the tooltip's
-// white panel those colours fail the 4.5:1 text contrast (axe), and the
-// white panel ignores dark mode. Rows use the theme's text colour on the
-// paper colour instead; the legend still shows each series colour.
-function useChartTooltipStyle() {
-  const theme = useTheme();
-  const text = { color: theme.palette.text.primary };
-  return {
-    contentStyle: {
-      ...text,
-      backgroundColor: theme.palette.background.paper,
-      borderColor: theme.palette.divider,
-    },
-    itemStyle: text,
-    labelStyle: text,
-  };
-}
 
 // ---------------------------------------------------------------------------
 // Inventory section
