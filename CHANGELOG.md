@@ -10,6 +10,10 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Fixed
+- `scripts/check-core-boundary.sh` no longer fails inside a git worktree or
+  submodule, where `.git` is a file that holds an absolute path.
+
 ### Changed
 
 - **Switch edit form shows the login name and port:** `GET /switches` (and

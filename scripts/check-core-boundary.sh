@@ -37,7 +37,10 @@ fail=0
 check() { # check <description> <grep -E pattern> [extra grep args...]
   local desc="$1" pat="$2"; shift 2
   local hits rc=0
-  hits="$(command grep -rInE "$pat" --exclude-dir=.git --exclude-dir=node_modules "$@" .)" || rc=$?
+  # --exclude=.git as well as --exclude-dir=.git: in a git worktree (and a
+  # submodule) .git is a file that holds the absolute path of the real git
+  # directory, which the personal-paths check would report.
+  hits="$(command grep -rInE "$pat" --exclude-dir=.git --exclude=.git --exclude-dir=node_modules "$@" .)" || rc=$?
   # grep exits 0 on a match, 1 on no match, 2+ on error. Fail closed: an
   # error (bad pattern, unreadable file) must never read as "no leaks".
   if [ "$rc" -eq 1 ]; then return 0; fi
@@ -104,7 +107,7 @@ if [ -n "$PATTERNS_FILE" ]; then
       rc=0
       # Lock files are skipped: their hashes can contain short patterns by
       # chance. grep's own error text is dropped so it cannot echo a pattern.
-      hits="$(command grep -rIlE -f "$clean" --exclude-dir=.git --exclude-dir=node_modules \
+      hits="$(command grep -rIlE -f "$clean" --exclude-dir=.git --exclude=.git --exclude-dir=node_modules \
         --exclude='package-lock.json' --exclude='requirements*.txt' . 2>/dev/null)" || rc=$?
       if [ "$rc" -eq 1 ]; then
         echo "extra patterns: $count checked, no hits"
