@@ -91,6 +91,7 @@ import type {
 import { formatDistanceToNow } from 'date-fns';
 import { RelativeDate } from '../components/RelativeDate';
 import MaintenanceWindowsAdmin from './MaintenanceWindowsAdmin';
+import { SshHostKeysAdmin } from '../components/SshHostKeysAdmin';
 import { AuditLogFilterForm } from '../components/AuditLogFilterForm';
 import { CompliancePanel } from '../components/CompliancePanel';
 import { PageSettingsLink } from '../components/PageSettingsLink';
@@ -3245,6 +3246,7 @@ const TAB_LABELS = [
   'System',
   'Firewall / ARP',
   'Maintenance Windows',
+  'SSH host keys',
 ];
 
 export const Admin: React.FC<AdminProps> = ({ userRole }) => {
@@ -3297,6 +3299,8 @@ export const Admin: React.FC<AdminProps> = ({ userRole }) => {
         );
       case 6:
         return <MaintenanceWindowsAdmin />;
+      case 7:
+        return <SshHostKeysAdmin />;
       default:
         return <AdminUsers />;
     }

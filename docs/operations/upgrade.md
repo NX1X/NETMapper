@@ -286,6 +286,27 @@ the old `docker-compose.yml`, the rollback to 0.1.3, the refusal after the
 rollback, and a new copy after a simulated interrupted one. The HTTPS
 overlay and the disk-space refusal were not part of the test.
 
+### 0.2.0: SSH host keys
+
+**Changed in 0.2.0:** switch scans, switch auto-detect and the SSH DHCP
+sources check the SSH host key of each device before they log in.
+
+- 0.1.x stored no host keys. With the default policy `accept-new`, the
+  first scan of each switch after the upgrade trusts the key it sees. The
+  first poll of each SSH DHCP source does the same.
+- The policy `auto-add` (accept any key) is removed. If `.env` still sets
+  `NETMAPPER_SSH_HOST_KEY_POLICY=auto-add`, NETMapper logs a warning at
+  startup and uses `accept-new`. Set `accept-new` or `strict`, or remove
+  the variable.
+- With `strict`, every SSH connection is refused until an admin trusts the
+  key of that endpoint. Plan this before the first scan.
+- `NETMAPPER_SSH_KNOWN_HOSTS_FILE` is deprecated. While it is set, its keys
+  are imported at each startup.
+
+No credential rotation is needed. See
+[docs/admin/ssh-host-keys.md](../admin/ssh-host-keys.md) for the policies,
+the first-scan limit of trust on first use, and how to trust a changed key.
+
 ### 0.1.3: the db image changes
 
 **Changed in 0.1.3:** the `db` container runs a different image. The data

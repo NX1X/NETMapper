@@ -79,7 +79,7 @@ import { LegalGate } from './components/LegalGate';
 import { FirstRunWizard } from './components/FirstRunWizard';
 import { LegalAcceptanceModal } from './components/LegalAcceptanceModal';
 import type { AuthUser, UpdateCheckResult, LegalDocumentSummary } from './types';
-import { canRunTools } from './types';
+import { canManageSshHostKeys, canRunTools } from './types';
 import { extensions, sortedGates, type ExtensionContext } from './extensions';
 
 // Shared fallback used by all lazy route Suspense boundaries.
@@ -325,6 +325,7 @@ function AppInner() {
                 setSwitchDetailId(id);
                 setCurrentPage('switch-detail');
               }}
+              canManageSshHostKeys={canManageSshHostKeys(user)}
             />
           </Suspense>
         );
@@ -344,6 +345,7 @@ function AppInner() {
               }}
               handleScan={handleScan}
               scanning={scanning}
+              canManageSshHostKeys={canManageSshHostKeys(user)}
             />
           </Suspense>
         );

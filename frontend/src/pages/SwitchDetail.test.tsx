@@ -42,6 +42,10 @@ vi.mock('../services/api', () => ({
     list: vi.fn().mockResolvedValue([]),
     traffic: vi.fn().mockRejectedValue({ status: 501 }),
   },
+  // SwitchDetail mounts SshHostKeyPanel.
+  sshHostKeyApi: {
+    getForSwitch: vi.fn(),
+  },
   ApiError: class ApiError extends Error {
     status: number;
     data: unknown;
@@ -59,7 +63,7 @@ vi.mock('../hooks/usePolling', () => ({
 }));
 
 import { usePolling } from '../hooks/usePolling';
-import { switchApi, switchesApi } from '../services/api';
+import { sshHostKeyApi, switchApi, switchesApi } from '../services/api';
 
 const MOCK_SWITCH = {
   id: 42,
@@ -119,9 +123,15 @@ afterEach(() => {
 // The component calls usePolling twice per render (switches, then ports), so
 // we alternate: odd calls = switches, even calls = ports. This keeps the
 // mocked data stable across re-renders (e.g. tab clicks that trigger re-render).
-function setupPollingMock(opts: { switchLoading?: boolean; portsLoading?: boolean } = {}) {
+function setupPollingMock(
+  opts: {
+    switchLoading?: boolean;
+    portsLoading?: boolean;
+    switchOverrides?: Record<string, unknown>;
+  } = {},
+) {
   const switchesReturn = {
-    data: opts.switchLoading ? null : [MOCK_SWITCH],
+    data: opts.switchLoading ? null : [{ ...MOCK_SWITCH, ...opts.switchOverrides }],
     loading: opts.switchLoading ?? false,
     error: null,
     refetch: vi.fn(),
@@ -154,9 +164,99 @@ function setupPollingMock(opts: { switchLoading?: boolean; portsLoading?: boolea
   });
 }
 
+const HOST_KEY_TRUSTED = {
+  id: 7,
+  host: '10.0.0.1',
+  port: 22,
+  status: 'trusted',
+  key_type: 'ssh-ed25519',
+  fingerprint_sha256: 'SHA256:trustedAAAA',
+  public_key_openssh: 'ssh-ed25519 AAAA',
+  trust_source: 'first_use',
+  trusted_at: '2026-06-01T12:00:00Z',
+  trusted_by: 'system',
+  first_seen_at: '2026-06-01T12:00:00Z',
+  last_seen_at: '2026-06-01T12:00:00Z',
+  pending: null,
+};
+
 describe('<SwitchDetail />', () => {
   beforeEach(() => {
     vi.mocked(switchesApi.getPorts).mockResolvedValue(MOCK_PORTS);
+    vi.mocked(sshHostKeyApi.getForSwitch).mockResolvedValue(
+      HOST_KEY_TRUSTED as Awaited<ReturnType<typeof sshHostKeyApi.getForSwitch>>,
+    );
+  });
+
+  it('shows the SSH host key panel with id ssh-host-key', async () => {
+    setupPollingMock({ switchOverrides: { ssh_host_key_status: 'trusted' } });
+    const { container } = render(
+      <SwitchDetail
+        switchId={42}
+        onBack={noopSync}
+        onNavigate={noopSync}
+        onEdit={noopSync}
+        handleScan={noop}
+        scanning={false}
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('ssh-host-key-status')).toHaveTextContent('Trusted');
+    });
+    expect(container.querySelector('#ssh-host-key')).not.toBeNull();
+    expect(sshHostKeyApi.getForSwitch).toHaveBeenCalledWith(42);
+    // No host key error: no alert.
+    expect(screen.queryByTestId('host-key-error-alert')).toBeNull();
+  });
+
+  it('hides the SSH host key panel for a switch polled without SSH', async () => {
+    setupPollingMock({
+      switchOverrides: { device_type: 'snmp_v2c', ssh_host_key_status: 'not_applicable' },
+    });
+    render(
+      <SwitchDetail
+        switchId={42}
+        onBack={noopSync}
+        onNavigate={noopSync}
+        onEdit={noopSync}
+        handleScan={noop}
+        scanning={false}
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getAllByText('core-sw-01').length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByTestId('ssh-host-key-panel')).toBeNull();
+    expect(sshHostKeyApi.getForSwitch).not.toHaveBeenCalled();
+  });
+
+  it('shows the host key alert above the health panel when the scan was refused', async () => {
+    setupPollingMock({
+      switchOverrides: {
+        ssh_host_key_status: 'changed',
+        last_scan_error: 'SSH host key changed',
+        last_scan_error_code: 'ssh_host_key_changed',
+      },
+    });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(
+      <SwitchDetail
+        switchId={42}
+        onBack={noopSync}
+        onNavigate={noopSync}
+        onEdit={noopSync}
+        handleScan={noop}
+        scanning={false}
+      />
+    );
+    const alert = await screen.findByTestId('host-key-error-alert');
+    expect(alert).toHaveTextContent(/host key of this device changed/i);
+    await waitFor(() => {
+      expect(screen.getByTestId('ssh-host-key-panel')).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByRole('button', { name: /review ssh host key/i }));
+    expect(scrollIntoView).toHaveBeenCalled();
   });
 
   it('renders switch metadata card with hostname and IP', async () => {

@@ -2296,6 +2296,9 @@
           },
           "username": {
             "title": "Username"
+          },
+          "uses_ssh": {
+            "title": "Uses Ssh"
           }
         },
         "required": [
@@ -4100,6 +4103,129 @@
         "title": "ServiceUserCreate",
         "type": "object"
       },
+      "SshHostKeyPending": {
+        "description": "A key the device offered that is not trusted (yet).",
+        "properties": {
+          "fingerprint_sha256": {
+            "title": "Fingerprint Sha256"
+          },
+          "first_seen_at": {
+            "title": "First Seen At"
+          },
+          "key_type": {
+            "title": "Key Type"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At"
+          },
+          "public_key_openssh": {
+            "title": "Public Key Openssh"
+          },
+          "reason": {
+            "title": "Reason"
+          },
+          "seen_count": {
+            "title": "Seen Count"
+          }
+        },
+        "required": [
+          "key_type",
+          "fingerprint_sha256",
+          "reason",
+          "public_key_openssh"
+        ],
+        "title": "SshHostKeyPending",
+        "type": "object"
+      },
+      "SshHostKeyProbeResponse": {
+        "description": "Result of a probe: the key the device offered, and the new state.",
+        "properties": {
+          "fingerprint_sha256": {
+            "title": "Fingerprint Sha256"
+          },
+          "host_key": {},
+          "key_type": {
+            "title": "Key Type"
+          },
+          "result": {
+            "title": "Result"
+          }
+        },
+        "required": [
+          "result",
+          "key_type",
+          "fingerprint_sha256",
+          "host_key"
+        ],
+        "title": "SshHostKeyProbeResponse",
+        "type": "object"
+      },
+      "SshHostKeyResponse": {
+        "description": "The stored state of one SSH endpoint ``(host, port)``.\n\n``id`` is null when nothing is stored (status ``none`` or\n``not_applicable``). The trusted-key fields are null when no key is\ntrusted.",
+        "properties": {
+          "fingerprint_sha256": {
+            "title": "Fingerprint Sha256"
+          },
+          "first_seen_at": {
+            "title": "First Seen At"
+          },
+          "host": {
+            "title": "Host"
+          },
+          "id": {
+            "title": "Id"
+          },
+          "key_type": {
+            "title": "Key Type"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At"
+          },
+          "pending": {},
+          "port": {
+            "title": "Port"
+          },
+          "public_key_openssh": {
+            "title": "Public Key Openssh"
+          },
+          "status": {
+            "title": "Status"
+          },
+          "trust_source": {
+            "title": "Trust Source"
+          },
+          "trusted_at": {
+            "title": "Trusted At"
+          },
+          "trusted_by": {
+            "title": "Trusted By"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "status"
+        ],
+        "title": "SshHostKeyResponse",
+        "type": "object"
+      },
+      "SshHostKeyTrustRequest": {
+        "additionalProperties": false,
+        "description": "Body of ``POST /ssh-host-keys/{key_id}/trust``.\n\n``fingerprint_sha256`` repeats the pending fingerprint the admin\nchecked, so a key that changed again in the meantime is not trusted.",
+        "properties": {
+          "fingerprint_sha256": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Fingerprint Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint_sha256"
+        ],
+        "title": "SshHostKeyTrustRequest",
+        "type": "object"
+      },
       "SwitchCreate": {
         "description": "Request model for adding a switch.\n\n``device_type`` is optional. When omitted (or set to ``null``), the\nbackend will attempt SSH banner auto-detection via netmiko's SSHDetect\nand populate the field automatically. If auto-detection also fails the\nrequest is rejected with HTTP 400 and the list of supported types.\n\nSSH key auth (experimental):\nSet ``auth_method='ssh_key'`` and provide ``ssh_key_private`` (PEM string).\n``password`` is then optional (used only when auth_method='password').",
         "example": {
@@ -4275,6 +4401,9 @@
           },
           "port": {
             "title": "Port"
+          },
+          "ssh_host_key_status": {
+            "title": "Ssh Host Key Status"
           },
           "status": {
             "title": "Status"
@@ -13622,6 +13751,166 @@
         ]
       }
     },
+    "/dhcp/sources/{source_id}/ssh-host-key": {
+      "get": {
+        "description": "Admin-only, like every DHCP source route. 422 when the source does\nnot connect over SSH (``uses_ssh`` false on the source).",
+        "operationId": "get_dhcp_source_host_key_dhcp_sources__source_id__ssh_host_key_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SshHostKeyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "SSH host key state of a DHCP source",
+        "tags": [
+          "ssh-host-keys"
+        ]
+      }
+    },
+    "/dhcp/sources/{source_id}/ssh-host-key/probe": {
+      "post": {
+        "description": "Same as the switch probe, for an SSH DHCP source. 422 when the\nsource does not connect over SSH.",
+        "operationId": "probe_dhcp_source_host_key_dhcp_sources__source_id__ssh_host_key_probe_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SshHostKeyProbeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Fetch the SSH host key of a DHCP source without logging in",
+        "tags": [
+          "ssh-host-keys"
+        ]
+      }
+    },
     "/dhcp/sources/{source_id}/test": {
       "post": {
         "description": "Run the provider's test_connection() and surface the result.\n\nReturns `{ok: bool, detail: str}`. Updates `last_seen` / `last_error`\non the row so the UI badge reflects the latest probe.",
@@ -18537,6 +18826,296 @@
         "summary": "Get Scan Progress"
       }
     },
+    "/ssh-host-keys": {
+      "get": {
+        "description": "Every stored endpoint, ordered by host and port.",
+        "operationId": "list_host_keys_ssh_host_keys_get",
+        "parameters": [
+          {
+            "description": "Only rows with this status: trusted, changed or unknown.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only rows with this status: trusted, changed or unknown.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Only rows of this host (exact, after normalising).",
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only rows of this host (exact, after normalising).",
+              "title": "Host"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SshHostKeyResponse"
+                  },
+                  "title": "Response List Host Keys Ssh Host Keys Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List stored SSH host keys",
+        "tags": [
+          "ssh-host-keys"
+        ]
+      }
+    },
+    "/ssh-host-keys/{key_id}": {
+      "delete": {
+        "description": "Delete the trusted and the pending key of the endpoint. Under\n``accept-new`` the next connection trusts the key it sees; under\n``strict`` it is refused until an admin trusts a key.",
+        "operationId": "forget_host_key_ssh_host_keys__key_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Forget the stored SSH host keys of an endpoint",
+        "tags": [
+          "ssh-host-keys"
+        ]
+      }
+    },
+    "/ssh-host-keys/{key_id}/trust": {
+      "post": {
+        "description": "Make the pending key the trusted key.\n\n422 when no key is pending. 409 when the pending key is not the one in\nthe body (it changed again after the admin checked it); the response\nthen names the current pending fingerprint.",
+        "operationId": "trust_host_key_ssh_host_keys__key_id__trust_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SshHostKeyTrustRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SshHostKeyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Trust the pending SSH host key of an endpoint",
+        "tags": [
+          "ssh-host-keys"
+        ]
+      }
+    },
     "/stats/alerts": {
       "get": {
         "description": "Return alert activity statistics.\n\nMTTR (mean time to resolve) is the average wall-clock between\n``created_at`` and ``acknowledged_at`` over alerts created in the\nwindow that have been acknowledged. Returned in seconds; null when\nno acknowledged alerts exist in the window.",
@@ -19827,6 +20406,166 @@
         "summary": "Retire a switch",
         "tags": [
           "switches"
+        ]
+      }
+    },
+    "/switches/{switch_id}/ssh-host-key": {
+      "get": {
+        "description": "The stored key record of the switch's endpoint (IP address and SSH\nport). Status ``none`` when nothing is stored; ``not_applicable`` for a\nswitch polled without SSH (SNMP or mock).",
+        "operationId": "get_switch_host_key_switches__switch_id__ssh_host_key_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "switch_id",
+            "required": true,
+            "schema": {
+              "title": "Switch Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SshHostKeyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "SSH host key state of a switch",
+        "tags": [
+          "ssh-host-keys"
+        ]
+      }
+    },
+    "/switches/{switch_id}/ssh-host-key/probe": {
+      "post": {
+        "description": "Run the SSH key exchange with the switch (no login, no credentials\nsent). A key that is not trusted is stored as pending. 422 for a switch\npolled without SSH, 504 on a timeout, 502 when the connection fails.",
+        "operationId": "probe_switch_host_key_switches__switch_id__ssh_host_key_probe_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "switch_id",
+            "required": true,
+            "schema": {
+              "title": "Switch Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SshHostKeyProbeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Fetch the SSH host key of a switch without logging in",
+        "tags": [
+          "ssh-host-keys"
         ]
       }
     },
