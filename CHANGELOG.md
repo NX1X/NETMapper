@@ -89,6 +89,13 @@ version number means and how deprecations work.
 - CI runs the full backend test suite on PostgreSQL 16 too (new job
   `Run Tests (Postgres)`), with the same 70% coverage gate.
 
+### Security
+
+- CI workflows: every job permission above `contents: read` now has a
+  comment that says why the job needs it, and pinned actions carry a plain
+  version comment. No permission changed. No user impact, no credential
+  rotation or re-deploy needed.
+
 ## [0.1.3] - 2026-12-19
 
 Hardening release. NETMapper now ships its own database image
