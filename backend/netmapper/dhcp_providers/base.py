@@ -41,7 +41,27 @@ class ProviderError(Exception):
     The endpoint layer catches this and writes `last_error` on the
     DhcpSource row. Unhandled exceptions still propagate as 500s so
     operators see bugs.
+
+    `code` is an optional machine-readable reason (for example
+    ``ssh_host_key_changed``), stored in `last_error_code`.
     """
+
+    def __init__(self, *args: Any, code: Optional[str] = None) -> None:
+        super().__init__(*args)
+        self.code = code
+
+
+def error_result(exc: ProviderError) -> Dict[str, Any]:
+    """`test_connection` failure body: ok, detail, and code when there is one."""
+    result: Dict[str, Any] = {"ok": False, "detail": str(exc)}
+    if exc.code:
+        result["code"] = exc.code
+    return result
+
+
+def provider_error_from_host_key(kind: str, exc: Any) -> ProviderError:
+    """ProviderError for a refused SSH host key (see netmapper.ssh_host_keys)."""
+    return ProviderError(f"{kind}: {exc}", code=getattr(exc, "code", None))
 
 
 class DhcpProvider(ABC):

@@ -41,6 +41,7 @@ from sqlalchemy import (
     Index,
     Text,
     JSON,
+    UniqueConstraint,
     event,
     text,
     TypeDecorator,
@@ -664,6 +665,12 @@ class Switch(Base):
     )
     last_scan_error: Mapped[Optional[str]] = mapped_column(
         Text, nullable=True, default=None
+    )
+    # Machine-readable reason for the last failure (migration 0059), for
+    # example ``ssh_host_key_changed``. NULL when the last scan succeeded or
+    # the failure has no code. See ssh_host_keys.py for the codes.
+    last_scan_error_code: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, default=None
     )
 
     # Device information
@@ -1718,6 +1725,10 @@ class DhcpSource(Base):
     transport: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     last_seen: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Machine-readable reason for ``last_error`` (migration 0059), for
+    # example ``ssh_host_key_changed``. NULL when there is no error or the
+    # error has no code.
+    last_error_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
     )
@@ -1730,6 +1741,78 @@ class DhcpSource(Base):
 
     def __repr__(self) -> str:
         return f"<DhcpSource id={self.id} kind={self.kind!r} name={self.name!r} active={self.is_active}>"
+
+
+class SshHostKey(Base):
+    """Trusted and pending SSH host key of one endpoint (migration 0059).
+
+    One row per ``(host, port)``, like a line in an OpenSSH known_hosts
+    file. The row is keyed by the endpoint and not by a switch, because
+    auto-detect and the batch import connect before a switch row exists,
+    DHCP sources share the store, and a switch that is deleted and added
+    again keeps its trust.
+
+    ``host`` is normalized by ``ssh_host_keys.normalize_host`` (lower case,
+    no brackets, canonical IP form). Key blobs are the base64 of the
+    public key in SSH wire format; fingerprints are OpenSSH ``SHA256:``.
+
+    The trusted key is what a connection must present. The pending key is
+    the last key that was refused: ``pending_reason`` is ``changed`` (a
+    trusted key exists and differs) or ``unknown`` (policy ``strict`` and no
+    trusted key yet).
+
+    Public keys are not secrets, so nothing here is encrypted.
+    """
+
+    __tablename__ = "ssh_host_keys"
+    __table_args__ = (
+        UniqueConstraint("host", "port", name="uq_ssh_host_keys_host_port"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    host: Mapped[str] = mapped_column(String(255), nullable=False)
+    port: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    trusted_key_type: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    trusted_key_blob: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    trusted_fingerprint: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True
+    )
+    # first_use | admin | import
+    trust_source: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    trusted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    trusted_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+    pending_key_type: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    pending_key_blob: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    pending_fingerprint: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True
+    )
+    # changed | unknown
+    pending_reason: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    pending_first_seen_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, nullable=True
+    )
+    pending_last_seen_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, nullable=True
+    )
+    pending_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<SshHostKey {self.host}:{self.port} "
+            f"trusted={self.trusted_fingerprint!r} "
+            f"pending={self.pending_fingerprint!r}>"
+        )
 
 
 class UserDashboardLayout(Base):

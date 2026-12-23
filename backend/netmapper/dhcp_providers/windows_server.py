@@ -36,9 +36,16 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from .base import DhcpProvider, LeaseDict, ProviderError
+from netmapper.ssh_host_keys import HostKeyError, apply_host_key_policy
+
+from .base import (
+    DhcpProvider,
+    LeaseDict,
+    ProviderError,
+    error_result,
+    provider_error_from_host_key,
+)
 from .factory import DhcpProviderFactory
-from .ssh_host_keys import apply_host_key_policy
 
 logger = logging.getLogger(__name__)
 
@@ -194,9 +201,9 @@ class WindowsServerProvider(DhcpProvider):
 
         def _run() -> str:
             client = paramiko.SSHClient()
-            # Host key checking follows NETMAPPER_SSH_HOST_KEY_POLICY
-            # (default auto-add, see ssh_host_keys).
-            apply_host_key_policy(client)
+            # The host key is checked against the store before login
+            # (netmapper.ssh_host_keys).
+            apply_host_key_policy(client, host=host, port=port)
             try:
                 client.connect(
                     hostname=host,
@@ -209,6 +216,9 @@ class WindowsServerProvider(DhcpProvider):
                     look_for_keys=False,
                     allow_agent=False,
                 )
+            except HostKeyError as exc:
+                client.close()
+                raise provider_error_from_host_key(self.kind, exc) from exc
             except paramiko.AuthenticationException as exc:
                 client.close()
                 raise ProviderError(f"SSH auth failed: {exc}") from exc
@@ -334,7 +344,7 @@ class WindowsServerProvider(DhcpProvider):
                 "detail": f"Connected via {source.transport}. {len(leases)} lease(s) returned.",
             }
         except ProviderError as exc:
-            return {"ok": False, "detail": str(exc)}
+            return error_result(exc)
 
 
 # Register on import.

@@ -2276,6 +2276,9 @@
           "last_error": {
             "title": "Last Error"
           },
+          "last_error_code": {
+            "title": "Last Error Code"
+          },
           "last_seen": {
             "title": "Last Seen"
           },
@@ -4257,6 +4260,9 @@
           },
           "last_scan_error": {
             "title": "Last Scan Error"
+          },
+          "last_scan_error_code": {
+            "title": "Last Scan Error Code"
           },
           "last_scan_status": {
             "title": "Last Scan Status"

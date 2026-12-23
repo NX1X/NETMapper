@@ -10,7 +10,7 @@ connection and takes ~3-10 s; it is skipped on dry-run import paths.
 from typing import Dict, Type, List, Optional
 import logging
 
-from netmiko.ssh_autodetect import SSHDetect
+from netmapper.ssh_host_keys import GuardedSSHDetect, HostKeyError
 
 from .base_scanner import BaseScanner
 from .hp_comware import HPComwareScanner
@@ -246,10 +246,15 @@ class ScannerFactory:
         Returns:
             Our internal device_type string on success, or ``None`` when
             detection fails (unreachable host, authentication error, timeout,
-            or no netmiko pattern match). Never raises.
+            or no netmiko pattern match).
+
+        Raises:
+            HostKeyError: the SSH host key check refused the device (see
+                ``netmapper.ssh_host_keys``). No credentials were sent. The
+                caller reports the code; every other failure returns None.
         """
         try:
-            detector = SSHDetect(
+            detector = GuardedSSHDetect(
                 device_type="autodetect",
                 host=host,
                 username=username,
@@ -259,6 +264,8 @@ class ScannerFactory:
                 global_delay_factor=1,
             )
             netmiko_type: Optional[str] = detector.autodetect()
+        except HostKeyError:
+            raise
         except Exception as exc:  # noqa: BLE001 - never propagate; log for operator
             logger.warning(
                 "auto_detect_device_type failed for %s:%s - %s: %s",

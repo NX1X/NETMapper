@@ -27,6 +27,8 @@ from typing import Any, List, Dict, Optional
 from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoTimeoutException, NetmikoAuthenticationException
 
+from netmapper.ssh_host_keys import HostKeyError, open_netmiko
+
 # Setup logging
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -77,9 +79,12 @@ class LegacyComwareScanner:
         """
         try:
             logger.info(f"🔌 Connecting to {self.device_config['host']}...")
-            self.connection = ConnectHandler(**self.device_config)
+            self.connection = open_netmiko(ConnectHandler, self.device_config)
             logger.info(f"✅ Connected successfully to {self.device_config['host']}")
             return True
+        except HostKeyError:
+            # Refused before login: let the caller see the reason.
+            raise
         except NetmikoTimeoutException:
             logger.error(f"❌ Connection timeout to {self.device_config['host']}")
             return False
