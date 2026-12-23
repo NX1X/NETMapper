@@ -7398,7 +7398,7 @@ def get_admin_permissions(
 #
 # GET  /admin/rbac/permissions  - the permission catalog
 # GET  /admin/rbac/roles        - all roles + their permission sets
-# Creating, updating and deleting custom roles is a NETMapper Pro feature.
+# Creating, updating and deleting custom roles is an extension feature.
 # Core reads roles and assigns the built-in ones.
 # POST /admin/users/{id}/role   - assign a role to a user (by role_id)
 

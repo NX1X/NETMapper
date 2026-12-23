@@ -6,6 +6,17 @@ title = "NETMapper gitleaks config"
 [extend]
 useDefault = true
 
+# NETMapper API tokens (0.2.0 and later): "nmt_" + 32 base62 characters +
+# a 6-character base62 CRC32 checksum. Same pattern as TOKEN_REGEX in
+# backend/netmapper/api_tokens.py and in docs/api/getting-started.md.
+# Legacy tokens (before 0.2.0) have no marker and are not detected.
+[[rules]]
+id = "netmapper-api-token"
+description = "NETMapper API token"
+regex = '''\bnmt_[0-9A-Za-z]{38}\b'''
+entropy = 3.5
+keywords = ["nmt_"]
+
 [allowlist]
 description = "Test fixtures and documentation placeholders"
 # Match the regexes below against the whole line, not just the captured value.

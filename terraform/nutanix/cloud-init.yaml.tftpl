@@ -1,0 +1,26 @@
+#cloud-config
+# NETMapper VM bootstrap. Rendered by Terraform (templatefile).
+# Keep this file identical in terraform/hetzner/ and terraform/nutanix/.
+#
+# Every file is gzip + base64 encoded, so no secret or compose syntax can
+# break the YAML. bootstrap.sh does the rest (see that file).
+hostname: ${jsonencode(hostname)}
+ssh_pwauth: false
+%{ if length(ssh_authorized_keys) > 0 ~}
+ssh_authorized_keys:
+%{ for key in ssh_authorized_keys ~}
+  - ${jsonencode(key)}
+%{ endfor ~}
+%{ endif ~}
+package_update: true
+package_upgrade: true
+write_files:
+%{ for f in files ~}
+  - path: ${jsonencode(f.path)}
+    owner: "root:root"
+    permissions: ${jsonencode(f.permissions)}
+    encoding: gz+b64
+    content: ${f.content}
+%{ endfor ~}
+runcmd:
+  - [bash, /opt/netmapper/bootstrap.sh]

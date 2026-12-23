@@ -1,9 +1,9 @@
 name: Core boundary
 
 # Proves on every pull request and every push to main that the tree holds
-# only NETMapper Core: no Pro code or imports, no private key material, no
-# stray secrets or databases, no licensing code, no personal paths, and the
-# AGPL LICENSE. The checks are in scripts/check-core-boundary.sh.
+# only NETMapper Core: no private extension code or imports, no private key
+# material, no stray secrets or databases, no licensing code, no personal
+# paths, and the AGPL LICENSE. The checks are in scripts/check-core-boundary.sh.
 #
 # Optional private patterns come from the repository secret
 # CORE_LEAK_PATTERNS (one grep -E pattern per line). The script prints only

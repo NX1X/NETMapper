@@ -680,7 +680,9 @@ def _try_api_token_auth(
     normal JWT-authenticated request.
 
     Algorithm:
-      1. Extract the prefix (first 8 chars) from the presented token.
+      1. Extract the prefix with ``api_tokens.lookup_prefix``: the first
+         12 chars of a new ``nmt_`` token (after an offline checksum
+         check), or the first 8 chars of a legacy token.
       2. Look up ApiToken rows by prefix (small set, typically one row).
       3. bcrypt-verify the full token against each candidate's token_hash.
       4. Check revoked_at is None AND (expires_at is None OR expires_at > now).
@@ -690,12 +692,14 @@ def _try_api_token_auth(
 
     Returns None if no matching, valid, unrevoked token is found.
     """
-    from netmapper.api_tokens import verify_token, parse_scope
+    from netmapper.api_tokens import lookup_prefix, verify_token, parse_scope
 
-    if len(bearer_token) < 8:
+    # An ``nmt_`` token with a bad shape or checksum is rejected here, with
+    # no database lookup, so its answer does not depend on stored rows.
+    prefix = lookup_prefix(bearer_token)
+    if prefix is None:
         return None
 
-    prefix = bearer_token[:8]
     now = datetime.now(timezone.utc).replace(tzinfo=None)  # naive parity with DB column
 
     candidates = db.query(ApiToken).filter(ApiToken.token_prefix == prefix).all()

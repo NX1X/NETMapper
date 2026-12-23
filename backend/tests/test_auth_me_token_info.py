@@ -97,7 +97,8 @@ def test_api_token_reports_scope_name_and_expiry(client, test_db, admin_user):
     raw = resp.text
     assert plaintext not in raw
     assert token_hash not in raw
-    assert plaintext[:8] not in raw
+    assert plaintext[:12] not in raw
+    assert plaintext[4:12] not in raw
     assert "token_hash" not in body
     assert "plaintext_token" not in body
 

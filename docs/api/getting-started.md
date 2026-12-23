@@ -42,6 +42,37 @@ curl -b cookies.txt -X POST https://your-host/api/admin/api-tokens \
   never expires.
 - The response carries `plaintext_token`. It is shown once; copy it then.
 
+#### Token format
+
+Tokens created or rotated in 0.2.0 and later have 42 characters:
+
+| Part | Length | Content |
+|---|---|---|
+| Marker | 4 | `nmt_` |
+| Body | 32 | Random base62 characters (`0-9`, `A-Z`, `a-z`) |
+| Checksum | 6 | CRC32 of the body, in base62, padded with `0` on the left |
+
+The checksum is not a secret. It lets NETMapper reject a mistyped token
+before any database lookup. It also lets secret scanners find leaked
+tokens with few false positives. The list response shows `token_prefix`:
+`nmt_` plus the first 8 body characters.
+
+Use this regular expression to find NETMapper tokens:
+
+```text
+\bnmt_[0-9A-Za-z]{38}\b
+```
+
+- gitleaks: the repository's `.gitleaks.toml` has this rule
+  (`netmapper-api-token`). Copy the rule into your own gitleaks
+  configuration to scan your repositories.
+- GitHub secret scanning: add a custom pattern with the same regular
+  expression (the part without `\b`, `nmt_[0-9A-Za-z]{38}`).
+
+Tokens created before 0.2.0 have 32 characters and no marker. They keep
+working, but scanners cannot detect them. Rotate such a token to get the
+new format.
+
 Use the token in the `Authorization` header:
 
 ```bash
