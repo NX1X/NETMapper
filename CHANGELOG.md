@@ -31,6 +31,20 @@ version number means and how deprecations work.
   darkened (light mode) or lightened (dark mode) until it reaches 3:1; the
   settings page says when that happens.
 
+### Added
+
+- **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
+  check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
+  and the dark theme. It also covers Statistics, DHCP Sources, Admin and the
+  login screen. Critical and serious findings still fail the job. The new
+  `frontend/e2e/95-visual-snapshots.spec.ts` takes full-page screenshots of
+  ten screens in both themes. The E2E workflow uploads them as the
+  `visual-snapshots` artifact for 14 days. The screenshots are for review
+  by eye; no pixel comparison fails the job. The chart tooltips on
+  Statistics and the Dashboard now use the theme's text and paper colours:
+  the series colours on a white panel failed the text contrast check, and
+  in dark mode the label was light text on white.
+
 ## [0.2.1] - 2026-12-24
 
 Bug fix and security release for 0.2.0. Nothing breaks, and no step is

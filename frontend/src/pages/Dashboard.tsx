@@ -43,6 +43,7 @@ import { DeviceMixCard } from '../components/DeviceMixCard';
 import { PageTour } from '../components/PageTour';
 import { getTourForPage, isTourSeen } from '../hooks/usePageTours';
 import { usePreference } from '../hooks/usePreference';
+import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend, ResponsiveContainer } from 'recharts';
 import { StatCard } from '../components/StatCard';
 import { SetupStatusWidget } from '../components/SetupStatusWidget';
@@ -191,6 +192,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
     deviceApi.getStats,
     { interval: 10000, enabled: true }
   );
+  const tooltipStyle = useChartTooltipStyle();
 
   // Activity feed - poll recent audit log entries (admin-only).
   // interval=0 means fetch once; no aggressive auto-refresh for an audit feed.
@@ -468,7 +470,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                           tick={<VendorTick />}
                         />
                         <YAxis />
-                        <ChartTooltip />
+                        <ChartTooltip {...tooltipStyle} />
                         <Legend verticalAlign="top" height={32} />
                         <Bar dataKey="count" fill="#1976d2" name="Device Count" />
                       </BarChart>
@@ -513,7 +515,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                             <Cell key={`os-cell-${index}`} fill={COLORS[index % COLORS.length]} />
                           ))}
                         </Pie>
-                        <ChartTooltip formatter={(value, name) => [`${value} devices`, name]} />
+                        <ChartTooltip {...tooltipStyle} formatter={(value, name) => [`${value} devices`, name]} />
                         <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ fontSize: '0.75rem', paddingTop: 8 }} />
                       </PieChart>
                     </ResponsiveContainer>
@@ -549,7 +551,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                             <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                           ))}
                         </Pie>
-                        <ChartTooltip formatter={(value, name) => [`${value} devices`, String(name).startsWith('Other') ? name : `VLAN ${name}`]} />
+                        <ChartTooltip {...tooltipStyle} formatter={(value, name) => [`${value} devices`, String(name).startsWith('Other') ? name : `VLAN ${name}`]} />
                         <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ fontSize: '0.75rem', paddingTop: 8 }} formatter={(value) => String(value).startsWith('Other') ? value : `VLAN ${value}`} />
                       </PieChart>
                     </ResponsiveContainer>
