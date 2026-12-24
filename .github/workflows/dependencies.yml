@@ -92,6 +92,8 @@ jobs:
     # Never runs in the private Enterprise repository (no Actions minutes).
     if: github.repository == 'NX1X/NETMapper'
     name: Docker Image Security Scan (blocking)
+    # SNYK_TOKEN lives in this environment, not at repository level.
+    environment: snyk
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
