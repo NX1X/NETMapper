@@ -45,8 +45,6 @@ version number means and how deprecations work.
   darkened (light mode) or lightened (dark mode) until it reaches 3:1; the
   settings page says when that happens.
 
-### Security
-
 ## [0.2.1] - 2026-12-24
 
 Bug fix and security release for 0.2.0. Nothing breaks, and no step is
