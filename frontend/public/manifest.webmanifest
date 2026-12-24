@@ -4,8 +4,8 @@
   "description": "Self-hosted network device visibility and inventory",
   "start_url": "/",
   "display": "standalone",
-  "theme_color": "#1976d2",
-  "background_color": "#ffffff",
+  "theme_color": "#1f3a5f",
+  "background_color": "#f7f4ee",
   "icons": [
     {
       "src": "/logo.svg",
@@ -23,7 +23,13 @@
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

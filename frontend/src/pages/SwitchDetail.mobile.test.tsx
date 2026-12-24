@@ -47,6 +47,15 @@ vi.mock('../services/api', () => ({
     list: vi.fn().mockResolvedValue([]),
     traffic: vi.fn().mockRejectedValue({ status: 501 }),
   },
+  // SwitchDetail mounts SshHostKeyPanel.
+  sshHostKeyApi: {
+    getForSwitch: vi.fn().mockResolvedValue({
+      id: null, host: '10.0.0.1', port: 22, status: 'none', key_type: null,
+      fingerprint_sha256: null, public_key_openssh: null, trust_source: null,
+      trusted_at: null, trusted_by: null, first_seen_at: null, last_seen_at: null,
+      pending: null,
+    }),
+  },
   ApiError: class ApiError extends Error {
     status: number;
     data: unknown;

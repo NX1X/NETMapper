@@ -48,16 +48,18 @@ import { EmptyState } from '../components/EmptyState';
 import { PageSettingsLink } from '../components/PageSettingsLink';
 import { getTourForPage, isTourSeen } from '../hooks/usePageTours';
 import { DataGrid, type GridRowSelectionModel } from '@mui/x-data-grid';
-import { switchApi, switchRotationApi } from '../services/api';
+import { sshHostKeyApi, switchApi, switchRotationApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { useToast } from '../hooks/useToast';
-import type { Switch, SwitchInput, EntityStatus } from '../types';
-import { DEVICE_TYPES } from '../types';
+import type { Switch, SwitchInput, EntityStatus, SshHostKeyRefusal } from '../types';
+import { DEVICE_TYPES, sshHostKeyRefusalFrom } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 import { makeSwitchColumns } from './Switches.columns';
 import { ImportDialog } from './Switches.dialog';
 import { StatusChip } from '../components/StatusChip';
+import { SshHostKeyStatusChip } from '../components/SshHostKeyStatusChip';
 import { STATUS_FILTER_OPTIONS } from '../components/statusChipOptions';
+import { hostKeyActionError, hostKeyErrorText } from '../utils/sshHostKey';
 
 interface SwitchesProps {
   /** Whether a scan is currently in-flight (controls button disabled state). */
@@ -66,9 +68,16 @@ interface SwitchesProps {
   handleScan: () => Promise<void>;
   /** Optional callback to open the per-switch detail page. */
   onNavigateToDetail?: (switchId: number) => void;
+  /** Offers "Trust and retry" when adding a switch is refused by its host key. */
+  canManageSshHostKeys?: boolean;
 }
 
-export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavigateToDetail }) => {
+export const Switches: React.FC<SwitchesProps> = ({
+  scanning,
+  handleScan,
+  onNavigateToDetail,
+  canManageSshHostKeys = false,
+}) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const pushToast = useToast();
@@ -91,6 +100,10 @@ export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavi
   const [sshKeyPrivate, setSshKeyPrivate] = useState('');
   const [sshKeyPassphrase, setSshKeyPassphrase] = useState('');
   const [showReplaceKey, setShowReplaceKey] = useState(false);
+  // Set when POST /switches answered 409 because the SSH host key check
+  // refused the device during auto-detect.
+  const [hostKeyRefusal, setHostKeyRefusal] = useState<SshHostKeyRefusal | null>(null);
+  const [trustRetryBusy, setTrustRetryBusy] = useState(false);
   // Show the key fields unless we edit a switch that already has a stored key
   // and the user has not asked to replace it.
   const needKeyInput = showReplaceKey || !editingSwitch?.has_ssh_key;
@@ -168,6 +181,7 @@ export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavi
       });
     }
     setFormErrors({});
+    setHostKeyRefusal(null);
     setDialogOpen(true);
   };
 
@@ -175,6 +189,7 @@ export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavi
     setDialogOpen(false);
     setEditingSwitch(null);
     setFormErrors({});
+    setHostKeyRefusal(null);
     setAuthMethod('password');
     setSshKeyPrivate('');
     setSshKeyPassphrase('');
@@ -225,6 +240,7 @@ export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavi
 
   const handleSubmit = async () => {
     if (!validateForm()) return;
+    setHostKeyRefusal(null);
 
     try {
       if (editingSwitch) {
@@ -264,9 +280,52 @@ export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavi
       refetch();
       handleCloseDialog();
     } catch (err) {
+      // ApiError carries status and the parsed body (read by shape).
+      const apiErr = err as { status?: unknown; data?: unknown } | null;
+      const refusal =
+        apiErr && apiErr.status === 409 ? sshHostKeyRefusalFrom(apiErr.data) : null;
+      if (refusal) {
+        // Shown in its own block with the fingerprint; no generic error.
+        setHostKeyRefusal(refusal);
+        setFormErrors({});
+        return;
+      }
       setFormErrors({
         submit: err instanceof Error ? err.message : 'Failed to save switch',
       });
+    }
+  };
+
+  // Trust the key the device presented (it is pending in the store under
+  // its host and port), then submit the form again.
+  const handleTrustAndRetry = async () => {
+    const refusal = hostKeyRefusal;
+    if (!refusal?.fingerprint) return;
+    setTrustRetryBusy(true);
+    try {
+      const keys = await sshHostKeyApi.list({ host: refusal.host });
+      const match = keys.find(
+        (k) =>
+          k.port === refusal.port &&
+          k.id != null &&
+          k.pending?.fingerprint_sha256 === refusal.fingerprint,
+      );
+      if (!match || match.id == null) {
+        setFormErrors({
+          submit:
+            'The refused key is no longer pending for this device. It may have changed again. Click Add to try again and check the new fingerprint.',
+        });
+        setHostKeyRefusal(null);
+        return;
+      }
+      await sshHostKeyApi.trust(match.id, refusal.fingerprint);
+      pushToast(`SSH host key of ${refusal.host}:${refusal.port} trusted.`, 'success');
+      setHostKeyRefusal(null);
+      await handleSubmit();
+    } catch (err) {
+      setFormErrors({ submit: hostKeyActionError(err) });
+    } finally {
+      setTrustRetryBusy(false);
     }
   };
 
@@ -311,6 +370,7 @@ export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavi
       makeSwitchColumns({
         onEdit: handleOpenDialog,
         onDelete: handleDelete,
+        onOpenDetail: onNavigateToDetail ? (sw) => onNavigateToDetail(sw.id) : undefined,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -384,6 +444,12 @@ export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavi
                   {DEVICE_TYPES.find((dt) => dt.value === sw.device_type)?.label ?? sw.device_type}
                 </Typography>
               )}
+              <Box sx={{ alignSelf: 'flex-start' }}>
+                <SshHostKeyStatusChip
+                  status={sw.ssh_host_key_status}
+                  onOpen={onNavigateToDetail ? () => onNavigateToDetail(sw.id) : undefined}
+                />
+              </Box>
               {(sw.has_ssh_key || sw.auth_method === 'ssh_key') ? (
                 <Chip icon={<KeyIcon />} label="SSH key" size="small" color="info" variant="outlined" sx={{ alignSelf: 'flex-start' }} />
               ) : (
@@ -620,6 +686,62 @@ export const Switches: React.FC<SwitchesProps> = ({ scanning, handleScan, onNavi
           {formErrors.submit && (
             <Alert severity="error" sx={{ mb: 2 }}>
               {formErrors.submit}
+            </Alert>
+          )}
+          {hostKeyRefusal && (
+            <Alert severity="error" sx={{ mb: 2 }} data-testid="add-switch-host-key-refusal">
+              <Typography variant="body2" sx={{ mb: 1 }}>
+                {hostKeyErrorText(hostKeyRefusal.code, hostKeyRefusal.message)}
+              </Typography>
+              <Typography variant="body2">
+                Endpoint:{' '}
+                <Box component="span" sx={{ fontFamily: 'monospace' }}>
+                  {hostKeyRefusal.host}:{hostKeyRefusal.port}
+                </Box>
+              </Typography>
+              {hostKeyRefusal.trusted_fingerprint && (
+                <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>
+                  Trusted key:{' '}
+                  <Box component="span" sx={{ fontFamily: 'monospace' }}>
+                    {hostKeyRefusal.trusted_fingerprint}
+                  </Box>
+                </Typography>
+              )}
+              {hostKeyRefusal.fingerprint && (
+                <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>
+                  Presented key{hostKeyRefusal.key_type ? ` (${hostKeyRefusal.key_type})` : ''}:{' '}
+                  <Box
+                    component="span"
+                    sx={{ fontFamily: 'monospace', fontWeight: 600 }}
+                    data-testid="add-switch-presented-fp"
+                  >
+                    {hostKeyRefusal.fingerprint}
+                  </Box>
+                </Typography>
+              )}
+              {!hostKeyRefusal.fingerprint ? null : canManageSshHostKeys ? (
+                <>
+                  <Typography variant="body2" sx={{ mt: 1 }}>
+                    Compare the presented fingerprint with the one the device shows
+                    on its own console (the vendor's command that shows the SSH host
+                    key fingerprint). Trust it only if they match.
+                  </Typography>
+                  <Button
+                    sx={{ mt: 1 }}
+                    variant="contained"
+                    color="warning"
+                    size="small"
+                    onClick={() => void handleTrustAndRetry()}
+                    disabled={trustRetryBusy}
+                  >
+                    {trustRetryBusy ? 'Trusting...' : 'Trust and retry'}
+                  </Button>
+                </>
+              ) : (
+                <Typography variant="body2" sx={{ mt: 1 }}>
+                  Ask an admin to check and trust the key, then add the switch again.
+                </Typography>
+              )}
             </Alert>
           )}
           <Stack spacing={2} sx={{ mt: 1 }}>

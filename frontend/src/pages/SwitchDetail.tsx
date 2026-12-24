@@ -38,6 +38,9 @@ import { TruncatedCell } from '../components/TruncatedCell';
 import { PortHistoryTable } from '../components/PortHistoryTable';
 import { PortTrafficPanel } from '../components/PortTrafficPanel';
 import { SwitchHealthPanel } from '../components/SwitchHealthPanel';
+import { HostKeyErrorAlert } from '../components/HostKeyErrorAlert';
+import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
+import { SSH_HOST_KEY_PANEL_ID } from '../utils/sshHostKey';
 import type { Switch, PortEntry } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -73,6 +76,8 @@ interface SwitchDetailProps {
   /** Trigger a scan (provided by App.tsx's useStartScan). */
   handleScan: () => Promise<void>;
   scanning: boolean;
+  /** Shows trust / forget / fetch on the SSH host key panel. */
+  canManageSshHostKeys?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -256,6 +261,7 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
   onEdit,
   handleScan,
   scanning,
+  canManageSshHostKeys = false,
 }) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
@@ -421,6 +427,17 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
           NETMAPPER_REACHABILITY_ENABLED). Placed above the metadata
           card because "is this switch reachable RIGHT NOW" is what
           the operator opened this page to find out. */}
+      {/* A scan refused by the SSH host key check links to the key panel. */}
+      <HostKeyErrorAlert
+        code={sw.last_scan_error_code}
+        message={sw.last_scan_error}
+        sx={{ mb: 2 }}
+        onReview={() =>
+          document
+            .getElementById(SSH_HOST_KEY_PANEL_ID)
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        }
+      />
       <SwitchHealthPanel
         switchId={sw.id}
         status={sw.status}
@@ -428,6 +445,18 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
       />
       {/* Metadata card */}
       <MetadataCard sw={sw} />
+      {/* SSH host key of the switch's endpoint. Not shown for SNMP and mock
+          switches (the panel also hides itself on not_applicable). */}
+      {sw.ssh_host_key_status !== 'not_applicable' && (
+        <SshHostKeyPanel
+          key={sw.id}
+          target={{ kind: 'switch', id: sw.id }}
+          canManage={canManageSshHostKeys}
+          onChanged={() => void switchRefetch()}
+          onScanNow={handlePortScan}
+          scanning={scanBusy || scanning}
+        />
+      )}
       {/* Ports section */}
       <Typography variant="h6" gutterBottom>
         Ports

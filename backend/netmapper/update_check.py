@@ -196,19 +196,15 @@ async def check_for_update(current_version: str) -> Optional[dict[str, Any]]:
 def _get_current_version() -> str:
     """Lazily resolve the running app version.
 
-    Tries to import ``main.app.version`` (FastAPI app metadata) first.
-    Falls back to the hard-coded constant so the module is still functional
-    when main.py is not importable (e.g. unit tests that import only this
-    module).
+    Reads ``metrics.APP_VERSION``, which ``scripts/check-version.sh`` keeps
+    equal to the FastAPI app version in ``main.py``. Importing ``main``
+    here would make an import cycle (``main`` imports this module).
     """
     global _CURRENT_VERSION  # noqa: PLW0603
     if _CURRENT_VERSION is None:
-        try:
-            from netmapper.main import app as _app  # noqa: PLC0415
+        from netmapper.metrics import APP_VERSION  # noqa: PLC0415
 
-            _CURRENT_VERSION = _app.version
-        except Exception:  # noqa: BLE001
-            _CURRENT_VERSION = "0.1.0"
+        _CURRENT_VERSION = APP_VERSION
     return _CURRENT_VERSION
 
 

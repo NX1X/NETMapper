@@ -15,31 +15,16 @@
 
 name: E2E Tests
 
-# Path-filtered 2026-07-07 during Actions billing incident: E2E is the
-# heaviest workflow (Docker Compose + Playwright), so only fire when
-# code that could break E2E actually changes. Docs-only, ROADMAP, and
-# tests-only PRs skip it. Terraform / Helm / K8s changes also skip.
+# Not path-filtered: "Playwright E2E + axe-core a11y" is a required status
+# check in the main-protection ruleset (2026-12-23), and a path-filtered
+# workflow never reports, so a docs-only PR would wait forever. The filter
+# came from the 2026-07-07 Actions billing incident, when the repository was
+# private; public repositories run on standard runners at no cost.
 on:
   push:
     branches: [main]
-    paths:
-      - 'frontend/**'
-      - 'backend/**'
-      - 'docker-compose.yml'
-      - 'docker-compose.*.yml'
-      - 'nginx/**'
-      - 'frontend/e2e/**'
-      - '.github/workflows/e2e.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'frontend/**'
-      - 'backend/**'
-      - 'docker-compose.yml'
-      - 'docker-compose.*.yml'
-      - 'nginx/**'
-      - 'frontend/e2e/**'
-      - '.github/workflows/e2e.yml'
 
 permissions:
   contents: read
@@ -52,14 +37,10 @@ jobs:
   e2e:
     name: Playwright E2E + axe-core a11y
     runs-on: ubuntu-latest
-    # Skip the heavy Playwright + Docker Compose stack on Renovate dependency
-    # PRs: the lighter CI / Code Quality / Supply Chain gates already cover
-    # dep bumps, and E2E on every renovate/** branch was the main private-repo
-    # Actions-minute cost driver. Still runs on push to main and on human PRs.
-    # Never runs in the private Enterprise repository (no Actions minutes).
-    if: >-
-      github.repository == 'NX1X/NETMapper' &&
-      (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'renovate/'))
+    # Runs on Renovate PRs too (it skipped them while the repository was
+    # private, to save Actions minutes): dependency bumps are what most often
+    # break the UI. Never runs outside the public repository.
+    if: github.repository == 'NX1X/NETMapper'
     timeout-minutes: 30
 
     env:

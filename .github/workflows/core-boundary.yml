@@ -32,6 +32,9 @@ jobs:
     # Never runs in the private Enterprise repository (no Actions minutes).
     if: github.repository == 'NX1X/NETMapper'
     name: Core boundary
+    # CORE_LEAK_PATTERNS lives in this environment, not at repository level,
+    # so only this job can read it. No reviewers, no branch rule: PR runs need it.
+    environment: core-boundary
     runs-on: ubuntu-latest
     timeout-minutes: 10
 

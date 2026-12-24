@@ -26,7 +26,7 @@ NETMapper Core is complete on its own. Optional extensions may come later.
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/)
 [![Node](https://img.shields.io/badge/node-26.x-green.svg)](https://nodejs.org/)
-[![Release](https://img.shields.io/badge/release-v0.1.3-orange.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v0.2.1-orange.svg)](CHANGELOG.md)
 [![GitHub stars](https://img.shields.io/github/stars/NX1X/NETMapper?label=stars)](https://github.com/NX1X/NETMapper/stargazers)
 [![Docker Hub pulls: backend](https://img.shields.io/docker/pulls/nx1x/netmapper-backend?label=backend%20pulls)](https://hub.docker.com/r/nx1x/netmapper-backend)
 [![Docker Hub pulls: frontend](https://img.shields.io/docker/pulls/nx1x/netmapper-frontend?label=frontend%20pulls)](https://hub.docker.com/r/nx1x/netmapper-frontend)
@@ -163,6 +163,7 @@ a dedicated scanner module yet.
 | Admin - first-time setup | [docs/admin/first-time-setup.md](docs/admin/first-time-setup.md) |
 | Admin - credentials rotation | [docs/admin/credentials-rotation.md](docs/admin/credentials-rotation.md) |
 | Admin - restore from backup | [docs/admin/restore-from-backup.md](docs/admin/restore-from-backup.md) |
+| Admin - SSH host keys | [docs/admin/ssh-host-keys.md](docs/admin/ssh-host-keys.md) |
 | API - getting started | [docs/api/getting-started.md](docs/api/getting-started.md) |
 | API - reference | [docs/api/reference.md](docs/api/reference.md) |
 | Operations - HTTPS | [docs/operations/https.md](docs/operations/https.md) |
