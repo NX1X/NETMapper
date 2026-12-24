@@ -24,8 +24,6 @@ version number means and how deprecations work.
   the series colours on a white panel failed the text contrast check, and
   in dark mode the label was light text on white.
 
-### Security
-
 ## [0.2.1] - 2026-12-24
 
 Bug fix and security release for 0.2.0. Nothing breaks, and no step is
