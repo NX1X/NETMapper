@@ -35,6 +35,9 @@ jobs:
     # Never runs in the private Enterprise repository (no Actions minutes).
     if: github.repository == 'NX1X/NETMapper'
     name: Run Tests
+    # CODECOV_TOKEN lives in this environment, not at repository level, so
+    # only this job can read it. No reviewers, no branch rule: PR runs need it.
+    environment: codecov
     runs-on: ubuntu-latest
     # The suite takes about 19 minutes on the hosted runner (3742 tests,
     # 2026-12-23); 20 cancelled the job right at the end.

@@ -15,6 +15,11 @@ version number means and how deprecations work.
   install and upgrade guides on netmapper.nx1xlab.dev, and keep the
   release's image values, signatures and checksums.
 
+### Security
+- CI secrets moved from the repository into GitHub environments
+  (`codecov`, `core-boundary`, `snyk`), so only the job that needs a secret
+  can read it. No user impact; no rotation needed.
+
 ## [0.2.0] - 2026-12-24
 
 Database and SSH release. The database image moves from PostgreSQL 16 to
