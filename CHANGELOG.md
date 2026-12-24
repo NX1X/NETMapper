@@ -10,6 +10,12 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
+Bug fix and security release for 0.2.0. Nothing breaks, and no step is
+needed during the upgrade: run `scripts/upgrade.sh` with the four values of
+this release. No credential rotation is needed.
+
 ### Fixed
 
 - After an admin trusts or forgets an SSH host key, the "key refused"
@@ -45,6 +51,9 @@ version number means and how deprecations work.
   line could be forged before. No credential rotation or re-deploy needed.
 
 ### Changed
+- The anomaly rule `consecutive_missed_scans` counts scans with the status
+  `failure`. Scans whose switches all failed now have that status, so the
+  rule can fire where it stayed silent before.
 - Release notes no longer repeat the install steps. They link to the
   install and upgrade guides on netmapper.nx1xlab.dev, and keep the
   release's image values, signatures and checksums.
