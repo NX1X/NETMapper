@@ -10,6 +10,36 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Fixed
+
+- After an admin trusts or forgets an SSH host key, the "key refused"
+  alert goes away at once. NETMapper clears the host key error code on
+  every switch and DHCP source with that host and port. It does this in
+  the same transaction as the audit row, and the audit row lists them.
+- After **Trust this key**, the SSH host key panel on the switch page
+  offers **Scan now**. It uses the normal scan button flow: if a scan
+  already runs, it shows the progress of that scan.
+- A scan whose switches all failed now has the status `failure`, not
+  `success`. A scan where only some switches failed keeps the status
+  `success`. In both cases `error_message` names the failed switches, with
+  the host key code when there is one, and the scan message in the app
+  shows them. The API shape and the status values do not change.
+- The Switches page help now explains SSH host keys and links to the SSH
+  host keys guide.
+- The "last used" time of an API token is now saved. Before, it stayed
+  empty, so you could not see which tokens were still in use. The time is
+  written at most once a minute per token, on its own connection.
+- The schema self-check no longer warns about `license_records` and
+  `license_check_attempts` on a clean database. Migration 0029 creates
+  these reserved tables, and Core has no model for them. The tables stay.
+- A re-run of `install.sh` on a host that already has an admin user now
+  exits 0 and says that an admin exists. Before, it exited 1 after the
+  stack had started. The checks before the start are unchanged.
+- `upgrade.sh` now counts the same tables as `rollback.sh` reads from a
+  backup. It counted the partitioned parent `device_observation` as well,
+  so it showed one table more and counted those rows twice. The data and
+  the copy check were not affected.
+
 ### Changed
 - Release notes no longer repeat the install steps. They link to the
   install and upgrade guides on netmapper.nx1xlab.dev, and keep the
@@ -20,6 +50,11 @@ version number means and how deprecations work.
   config id, not the id from the request path (code scanning,
   log injection). The path id is already checked as an integer, so no log
   line could be forged before. No credential rotation or re-deploy needed.
+
+### Security
+- CI secrets moved from the repository into GitHub environments
+  (`codecov`, `core-boundary`, `snyk`), so only the job that needs a secret
+  can read it. No user impact; no rotation needed.
 
 ## [0.2.0] - 2026-12-24
 
