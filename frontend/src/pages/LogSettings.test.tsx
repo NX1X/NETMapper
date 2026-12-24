@@ -5,21 +5,29 @@
 //   - Retention validation: must be 1-3650
 //   - Success snackbar shows on save
 //   - Error surfaces when API fails
+//   - Audit retention and .env: the field shows the value in force, a level
+//     save does not send retention_days, "Use .env value" sends null, and the
+//     field is read-only under NETMAPPER_SETTINGS_ENV_LOCK
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LogSettings } from './LogSettings';
+import type { AuditRetentionInfo } from '../types';
 
-const { mockGet, mockUpdate } = vi.hoisted(() => ({
+const { mockGet, mockUpdate, mockGetRetention } = vi.hoisted(() => ({
   mockGet: vi.fn(),
   mockUpdate: vi.fn(),
+  mockGetRetention: vi.fn(),
 }));
 
 vi.mock('../services/api', () => ({
   logSettingsApi: {
     get: mockGet,
     update: mockUpdate,
+  },
+  auditLogApi: {
+    getRetention: mockGetRetention,
   },
 }));
 
@@ -31,8 +39,109 @@ const MOCK_SETTINGS = {
   updated_by: null,
 };
 
+function retention(over: Partial<AuditRetentionInfo> = {}): AuditRetentionInfo {
+  return {
+    retention_days: 30,
+    source: 'db',
+    env_set: false,
+    env_value: null,
+    env_locked: false,
+    saved: false,
+    last_prune_at: null,
+    last_prune_count: null,
+    legal_hold_active: false,
+    ...over,
+  };
+}
+
+beforeEach(() => {
+  mockGetRetention.mockResolvedValue(retention());
+});
+
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+describe('<LogSettings /> - audit retention and .env', () => {
+  it('shows the .env value in force and says a saved value wins', async () => {
+    mockGet.mockResolvedValueOnce(MOCK_SETTINGS);
+    mockGetRetention.mockResolvedValue(
+      retention({ retention_days: 365, source: 'env', env_set: true, env_value: 365 }),
+    );
+    render(<LogSettings />);
+    await waitFor(() => {
+      expect(screen.getByLabelText(/retention/i)).toHaveValue(365);
+    });
+    expect(screen.getByTestId('retention-env-note').textContent).toBe(
+      'Set in .env as NETMAPPER_AUDIT_RETENTION_DAYS. A value saved here wins.',
+    );
+    expect(screen.queryByRole('button', { name: /use \.env value/i })).toBeNull();
+  });
+
+  it('a level-only save does not send retention_days', async () => {
+    mockGet.mockResolvedValueOnce(MOCK_SETTINGS);
+    mockUpdate.mockResolvedValueOnce({ ...MOCK_SETTINGS, level: 'ERROR' });
+    mockGetRetention.mockResolvedValue(
+      retention({ retention_days: 365, source: 'env', env_set: true, env_value: 365 }),
+    );
+    const user = userEvent.setup();
+    render(<LogSettings />);
+    await waitFor(() => {
+      expect(screen.getByLabelText(/retention/i)).toHaveValue(365);
+    });
+    await user.click(screen.getByRole('button', { name: /save log settings/i }));
+    await waitFor(() => {
+      expect(mockUpdate).toHaveBeenCalledWith({ level: 'INFO' });
+    });
+  });
+
+  it('"Use .env value" sends null when a saved value overrides .env', async () => {
+    mockGet.mockResolvedValueOnce({ ...MOCK_SETTINGS, retention_days: 120 });
+    mockUpdate.mockResolvedValueOnce({ ...MOCK_SETTINGS, retention_days: 120 });
+    mockGetRetention.mockResolvedValueOnce(
+      retention({
+        retention_days: 120,
+        source: 'db',
+        env_set: true,
+        env_value: 365,
+        saved: true,
+      }),
+    );
+    mockGetRetention.mockResolvedValueOnce(
+      retention({ retention_days: 365, source: 'env', env_set: true, env_value: 365 }),
+    );
+    const user = userEvent.setup();
+    render(<LogSettings />);
+    const note = await screen.findByTestId('retention-env-note');
+    expect(note.textContent).toMatch(/Overrides \.env value 365\./);
+    await user.click(screen.getByRole('button', { name: /use \.env value/i }));
+    await waitFor(() => {
+      expect(mockUpdate).toHaveBeenCalledWith({ retention_days: null });
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText(/retention/i)).toHaveValue(365);
+    });
+  });
+
+  it('is read-only under the lock', async () => {
+    mockGet.mockResolvedValueOnce(MOCK_SETTINGS);
+    mockGetRetention.mockResolvedValue(
+      retention({
+        retention_days: 365,
+        source: 'env',
+        env_set: true,
+        env_value: 365,
+        env_locked: true,
+      }),
+    );
+    render(<LogSettings />);
+    await waitFor(() => {
+      expect(screen.getByLabelText(/retention/i)).toBeDisabled();
+    });
+    expect(screen.getByTestId('retention-env-note').textContent).toMatch(
+      /Locked by NETMAPPER_SETTINGS_ENV_LOCK/,
+    );
+  });
 });
 
 describe('<LogSettings /> - page structure', () => {

@@ -251,6 +251,8 @@ describe('Installation-wide anonymous usage statistics (admin section)', () => {
       telemetry_enabled: false,
       source: 'env',
       env_locked: true,
+      env_set: true,
+      env_value: false,
       destination_configured: false,
     } satisfies AdminTelemetryStatus);
 
@@ -258,15 +260,77 @@ describe('Installation-wide anonymous usage statistics (admin section)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('install-stats-env-locked')).toBeInTheDocument();
     });
-    expect(
-      screen.getByText(/locked by the NETMAPPER_TELEMETRY_ENABLED environment variable/i)
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('install-stats-env-locked').textContent).toMatch(
+      /set by the NETMAPPER_TELEMETRY_ENABLED\s+environment variable.*locked by\s+NETMAPPER_SETTINGS_ENV_LOCK/i
+    );
+    expect(screen.queryByTestId('install-stats-env-note')).not.toBeInTheDocument();
 
     const input = screen
       .getByTestId('toggle-install-stats')
       .querySelector('input') as HTMLInputElement;
     expect(input.disabled).toBe(true);
     expect(input.checked).toBe(false);
+  });
+
+  it('keeps the switch editable when .env sets it without the lock', async () => {
+    mockApi.adminGet.mockResolvedValue({
+      telemetry_enabled: false,
+      source: 'env',
+      env_locked: false,
+      env_set: true,
+      env_value: false,
+      destination_configured: false,
+    } satisfies AdminTelemetryStatus);
+
+    render(<TelemetrySettingsPage userRole="admin" />);
+    await waitFor(() => {
+      expect(screen.getByTestId('install-stats-env-note')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('install-stats-env-note').textContent).toBe(
+      'Set in .env as NETMAPPER_TELEMETRY_ENABLED. A value saved here wins.'
+    );
+    expect(screen.queryByTestId('install-stats-env-locked')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /use \.env value/i })).not.toBeInTheDocument();
+    const input = screen
+      .getByTestId('toggle-install-stats')
+      .querySelector('input') as HTMLInputElement;
+    expect(input.disabled).toBe(false);
+  });
+
+  it('"Use .env value" sends null when a saved value overrides .env', async () => {
+    mockApi.adminGet.mockResolvedValue({
+      telemetry_enabled: true,
+      source: 'setting',
+      env_locked: false,
+      env_set: true,
+      env_value: false,
+      destination_configured: false,
+    } satisfies AdminTelemetryStatus);
+    mockApi.adminSet.mockResolvedValue({
+      telemetry_enabled: false,
+      source: 'env',
+      env_locked: false,
+      env_set: true,
+      env_value: false,
+      destination_configured: false,
+    } satisfies AdminTelemetryStatus);
+
+    render(<TelemetrySettingsPage userRole="admin" />);
+    await waitFor(() => {
+      expect(screen.getByTestId('install-stats-env-note')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('install-stats-env-note').textContent).toMatch(
+      /Overrides \.env value false\./
+    );
+    fireEvent.click(screen.getByRole('button', { name: /use \.env value/i }));
+    await waitFor(() => {
+      expect(mockApi.adminSet).toHaveBeenCalledWith(null);
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: /use \.env value/i })
+      ).not.toBeInTheDocument();
+    });
   });
 
   it('says nothing is sent when no destination is configured', async () => {

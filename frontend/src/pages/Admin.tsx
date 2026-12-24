@@ -2048,7 +2048,7 @@ const AuditRetentionPanel: React.FC = () => {
 
           <Alert severity="info" icon={false} sx={{ py: 0.5 }}>
             <Typography variant="caption">
-              Configure <code>NETMAPPER_AUDIT_RETENTION_DAYS</code> to override. Set to 0 or a negative value to disable pruning.
+              <code>NETMAPPER_AUDIT_RETENTION_DAYS</code> sets the start value. A value saved on the Logs page wins over it. With no saved value, set the env var to 0 or a negative value to disable pruning.
             </Typography>
           </Alert>
         </Stack>
