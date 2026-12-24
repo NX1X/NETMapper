@@ -25,7 +25,9 @@ export const StatCard: React.FC<StatCardProps> = ({ title, value, subtitle, icon
             <Typography color="textSecondary" gutterBottom variant="overline">
               {title}
             </Typography>
-            <Typography variant="h4" component="div" sx={{ color: color || 'inherit' }}>
+            {/* The number is body text. `color` tints only the icon: a
+                hard-coded hue such as #9c27b0 fails 3:1 on the dark card. */}
+            <Typography variant="h4" component="div" sx={{ color: 'text.primary' }}>
               {value}
             </Typography>
             {subtitle && (
