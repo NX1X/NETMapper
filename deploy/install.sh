@@ -223,11 +223,61 @@ Restore the old .env next to docker-compose.yml, or delete the data and start fr
   # up" would start a new, empty database next to it, so stop here: only
   # scripts/upgrade.sh copies the data across. The stack of the old release
   # keeps running; docker-compose.yml and scripts/ are now the new ones,
-  # which is what upgrade.sh needs.
+  # which is what upgrade.sh needs. Nothing starts when:
+  #   - pg_data exists and pg18_data does not (an upgrade not done yet);
+  #   - pg_data exists and .env holds the pins of another release (after a
+  #     rollback, pg18_data holds an old copy). With the new
+  #     docker-compose.yml and the old pins, the old db image would start an
+  #     EMPTY database;
+  #   - both exist, and the copy in pg18_data is not the copy of pg_data as
+  #     it is now (no "done" marker of upgrade.sh, or PostgreSQL 16 ran on
+  #     pg_data after the copy).
   if ! grep -q '^  pg_data:' docker-compose.yml \
-     && docker volume inspect "${project}_pg_data" >/dev/null 2>&1 \
-     && ! docker volume inspect "${project}_pg18_data" >/dev/null 2>&1; then
-    fail "This install has a PostgreSQL 16 database (volume ${project}_pg_data), and $TAG runs PostgreSQL 18. Nothing was started. Move the data with: cd $DIR && scripts/upgrade.sh $VERSION $backend_digest $frontend_digest ${postgres_digest:-<postgres-digest>} (docs/operations/upgrade.md). It keeps ${project}_pg_data as it is."
+     && docker volume inspect "${project}_pg_data" >/dev/null 2>&1; then
+    local upgrade_cmd old_vol new_vol env_version
+    upgrade_cmd="scripts/upgrade.sh $VERSION $backend_digest $frontend_digest ${postgres_digest:-<postgres-digest>}"
+    old_vol="${project}_pg_data"
+    new_vol="${project}_pg18_data"
+    env_version="$(sed -n 's/^NETMAPPER_VERSION=//p' .env | head -1)"
+    if ! docker volume inspect "$new_vol" >/dev/null 2>&1; then
+      fail "This install has a PostgreSQL 16 database (volume $old_vol), and $TAG runs PostgreSQL 18. Nothing was started. Move the data with: cd $DIR && $upgrade_cmd (docs/operations/upgrade.md). It keeps $old_vol as it is."
+    fi
+    if [ "$env_version" != "$VERSION" ] \
+       || [ "$(sed -n 's/^NETMAPPER_BACKEND_DIGEST=//p' .env | head -1)" != "$backend_digest" ] \
+       || [ "$(sed -n 's/^NETMAPPER_FRONTEND_DIGEST=//p' .env | head -1)" != "$frontend_digest" ] \
+       || [ "$(sed -n 's/^NETMAPPER_POSTGRES_DIGEST=//p' .env | head -1)" != "$postgres_digest" ]; then
+      fail "This install runs NETMapper ${env_version:-<unknown>} (the pins in .env), with its data in $old_vol. $new_vol holds a copy from an earlier upgrade, probably before a rollback. Nothing was started.
+Do not run docker compose up or down now: with the new docker-compose.yml and the old pins, the db starts an EMPTY database.
+If you rolled back, the copy in $new_vol is out of date. To upgrade again:
+  cd $DIR
+  docker volume rm $new_vol     (also deletes data written on $TAG before the rollback)
+  $upgrade_cmd
+Else run the upgrade.sh command alone: it checks the copy and says what to do. See docs/operations/upgrade.md."
+    fi
+    # .env is at this release: the copy must be the copy of pg_data as it
+    # is now. The check runs the PostgreSQL 16 image (netmapper-lib.sh).
+    # shellcheck source=scripts/netmapper-lib.sh
+    . scripts/netmapper-lib.sh
+    local copy_state
+    copy_state="$(nm_pg_copy_state "$old_vol" "$new_vol" "$(nm_pg16_image)")"
+    case "$copy_state" in
+      current | no-old) ;;
+      no-marker)
+        fail "$new_vol has no finished copy made by upgrade.sh, and $old_vol holds PostgreSQL 16 data. Nothing was started. Run: cd $DIR && $upgrade_cmd
+It finishes an interrupted copy, or says what to do. See docs/operations/upgrade.md."
+        ;;
+      stale)
+        fail "The copy in $new_vol is out of date: PostgreSQL 16 ran on $old_vol after the copy (for example after a rollback). Nothing was started.
+Data written since then is only in $old_vol. To copy it again:
+  1. Put the docker-compose.yml of your previous release back, and its pins into .env (they are in backups/netmapper-<time>.env). Run: docker compose up -d
+  2. Check that the app shows your current data.
+  3. Run: docker volume rm $new_vol     (also deletes data written on $TAG before the rollback)
+  4. Re-run this installer. It stops again and prints the upgrade.sh command."
+        ;;
+      *)
+        fail "Cannot compare $old_vol with the copy in $new_vol ($copy_state). Nothing was started."
+        ;;
+    esac
   fi
   if [ "$legacy_db" -eq 1 ]; then
     # The old default superuser name. The volume was created with it.
@@ -275,21 +325,31 @@ Restore the old .env next to docker-compose.yml, or delete the data and start fr
     || fail "The stack did not become ready. Check: docker compose logs backend"
 
   # --- 6. first admin and next steps ---------------------------------------
-  say "Create the first admin user"
-  local code
-  # Only the code itself: letters, digits, - and _ after the prefix.
-  code="$(docker compose logs --no-log-prefix backend 2>/dev/null \
-    | grep -o 'NETMAPPER SETUP CODE: [A-Za-z0-9_-]*' | tail -n 1 | sed 's/^NETMAPPER SETUP CODE: //')"
-  if [ -n "$code" ]; then
-    echo "One-time setup code: $code"
+  local status
+  status="$(curl -fsS -m 5 "http://$probe_host:$port/auth/bootstrap-status" 2>/dev/null || true)"
+  if printf '%s' "$status" | grep -q '"needs_bootstrap": *false'; then
+    # A re-run on a host that is already set up: no setup code exists.
+    say "An admin user already exists"
+    echo "There is no setup code to show. Log in with an existing admin account."
   else
-    echo "Read the one-time setup code from the backend log:"
-    echo "  cd $DIR && docker compose logs backend | grep \"SETUP CODE\""
-    echo "(No code in the log means an admin user already exists.)"
+    say "Create the first admin user"
+    local code
+    # Only the code itself: letters, digits, - and _ after the prefix.
+    # "|| true": no match is not an error here (set -o pipefail).
+    code="$(docker compose logs --no-log-prefix backend 2>/dev/null \
+      | grep -o 'NETMAPPER SETUP CODE: [A-Za-z0-9_-]*' | tail -n 1 \
+      | sed 's/^NETMAPPER SETUP CODE: //' || true)"
+    if [ -n "$code" ]; then
+      echo "One-time setup code: $code"
+    else
+      echo "Read the one-time setup code from the backend log:"
+      echo "  cd $DIR && docker compose logs backend | grep \"SETUP CODE\""
+      echo "(No code in the log means an admin user already exists.)"
+    fi
+    echo "Open the app and enter the code on the first-setup page."
+    echo "Alternative, from the command line (prompts for a password):"
+    echo "  cd $DIR && docker compose exec backend python -m netmapper.create_admin"
   fi
-  echo "Open the app and enter the code on the first-setup page."
-  echo "Alternative, from the command line (prompts for a password):"
-  echo "  cd $DIR && docker compose exec backend python -m netmapper.create_admin"
 
   local host_ip
   host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"

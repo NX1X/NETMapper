@@ -157,6 +157,7 @@ class CiscoSshProvider(DhcpProvider):
     """Cisco IOS / NX-OS SSH DHCP provider."""
 
     kind = "cisco_ssh"
+    uses_ssh = True
 
     async def fetch_leases(self, source: Any) -> List[LeaseDict]:
         import paramiko  # noqa: PLC0415

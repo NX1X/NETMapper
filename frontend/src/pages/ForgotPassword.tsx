@@ -22,6 +22,8 @@ import {
 } from '@mui/material';
 import { authApi, ApiError } from '../services/api';
 import { useOrganization } from '../hooks/useOrganization';
+import { BrandMark } from '../components/BrandMark';
+import { OrgLogo } from '../components/OrgLogo';
 
 const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || 'dev';
 
@@ -90,14 +92,11 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onNavigate }) =>
               gap: 1.5,
               mb: 3
             }}>
-            <Box
-              component="img"
-              src={orgProfile?.logo_url || '/logo.svg'}
+            <OrgLogo
+              logoUrl={orgProfile?.logo_url}
               alt={orgProfile?.name || 'NETMapper'}
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = '/logo.svg';
-              }}
-              sx={{ width: 36, height: 36, borderRadius: 1 }}
+              size={36}
+              imgSx={{ borderRadius: 1 }}
             />
             <Typography variant="h6" sx={{
               fontWeight: 700
@@ -229,7 +228,7 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onNavigate }) =>
               justifyContent: "center",
               gap: 0.75
             }}>
-            <img src="/logo.svg" alt="NETMapper" height={20} width={20} />
+            <BrandMark size={20} />
             <Typography variant="caption" sx={{
               color: "text.secondary"
             }}>

@@ -85,6 +85,13 @@ holds every permission.
 | GET | `/history` | `devices:read` | Device change-event history |
 | GET | `/neighbors` | `switches:read` | LLDP/CDP neighbors |
 | GET | `/switches/{id}/neighbors` | `switches:read` | Neighbors for one switch |
+| GET | `/switches/{id}/ssh-host-key` | `switches:read` | SSH host key state of a switch (see [SSH host keys](#ssh-host-keys)) |
+| POST | `/switches/{id}/ssh-host-key/probe` | `ssh_host_keys:manage` | Fetch the switch's SSH host key without logging in |
+| GET | `/dhcp/sources/{id}/ssh-host-key` | admin | SSH host key state of an SSH DHCP source |
+| POST | `/dhcp/sources/{id}/ssh-host-key/probe` | `ssh_host_keys:manage` | Fetch the source's SSH host key without logging in |
+| GET | `/ssh-host-keys` | `ssh_host_keys:manage` | List stored SSH host keys (filters `status`, `host`) |
+| POST | `/ssh-host-keys/{id}/trust` | `ssh_host_keys:manage` | Trust the pending key of an endpoint |
+| DELETE | `/ssh-host-keys/{id}` | `ssh_host_keys:manage` | Forget the trusted and pending key of an endpoint |
 | GET | `/admin/audit-log` | admin | Persistent audit trail |
 | GET | `/notification-channels` | `notifications:read` | List notification channels |
 | POST | `/notification-channels` | `notifications:manage` | Create a channel |
@@ -123,6 +130,118 @@ A switch object never contains a secret: no password, no SNMP community,
 no SSH private key and no key passphrase. `has_ssh_key` (true or false)
 shows if a key is stored. On `PUT /switches/{id}`, leave a secret out (or
 send an empty string) to keep the stored value.
+
+`GET /switches` also returns `ssh_host_key_status` for each switch (see
+the next section). The other switch responses return it as `null`.
+
+## SSH host keys
+
+NETMapper checks the SSH host key of each switch and each SSH DHCP source
+before it logs in. It stores one record per endpoint: host and SSH port.
+Two switches or sources with the same host and port share one record.
+The policy is the setting `ssh_host_key_policy` (`accept-new` or
+`strict`).
+
+Each record has a `status`:
+
+| Status | Meaning |
+|---|---|
+| `none` | No key is stored. Under `accept-new`, the next connection trusts the key it sees. |
+| `trusted` | A key is trusted and no other key waits. |
+| `changed` | A key is trusted, and the device offered a different key. Connections are refused until an admin trusts the new key or forgets the record. |
+| `unknown` | No key is trusted, and one key waits (policy `strict`, or a probe). |
+| `not_applicable` | Only for a switch that NETMapper polls without SSH (SNMP or mock types). |
+
+`GET /switches/{id}/ssh-host-key`, `GET /dhcp/sources/{id}/ssh-host-key`
+and each item of `GET /ssh-host-keys` return this object:
+
+```json
+{
+  "id": 4,
+  "host": "10.20.0.7",
+  "port": 22,
+  "status": "changed",
+  "key_type": "ssh-ed25519",
+  "fingerprint_sha256": "SHA256:EP73ZidA0VZVUiPVlFgUfXCafVYWnBjGHFPtoxa/rOo",
+  "public_key_openssh": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...",
+  "trust_source": "first_use",
+  "trusted_at": "2026-12-20T09:12:03Z",
+  "trusted_by": null,
+  "first_seen_at": "2026-12-20T09:12:03Z",
+  "last_seen_at": "2026-12-23T07:00:11Z",
+  "pending": {
+    "key_type": "ssh-ed25519",
+    "fingerprint_sha256": "SHA256:aGK2MxUkgo0M/TfG+1zjchNrf5y2iwE9zl3aIkfjQBc",
+    "reason": "changed",
+    "first_seen_at": "2026-12-23T07:00:11Z",
+    "last_seen_at": "2026-12-23T07:00:11Z",
+    "seen_count": 1,
+    "public_key_openssh": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5..."
+  }
+}
+```
+
+- The trusted key fields (`key_type`, `fingerprint_sha256`,
+  `public_key_openssh`, `trust_source`, `trusted_at`, `trusted_by`) are
+  `null` when no key is trusted. `trust_source` is `first_use`, `admin` or
+  `import`.
+- `pending` is `null` when no key waits. `reason` is `changed` or
+  `unknown`.
+- `id` is `null` when nothing is stored (`none` or `not_applicable`).
+- A switch uses its IP address and `port` (22 when `port` is null).
+- `GET /dhcp/sources/{id}/ssh-host-key` answers 422 for a source that
+  does not connect over SSH. The source object has `uses_ssh` (true or
+  false). A Windows source uses SSH only with transport `ssh`.
+
+`GET /ssh-host-keys` takes the optional filters `status` (`trusted`,
+`changed` or `unknown`) and `host` (exact match after normalising, for
+example lower case). It returns the records ordered by host and port.
+
+`POST /ssh-host-keys/{id}/trust` makes the pending key the trusted key.
+Send the pending fingerprint that you checked:
+
+```json
+{"fingerprint_sha256": "SHA256:aGK2MxUkgo0M/TfG+1zjchNrf5y2iwE9zl3aIkfjQBc"}
+```
+
+It answers 200 with the record. It answers 422 when no key is pending,
+and 409 when the pending key is not the one in the body (the device
+offered another key after you checked). The 409 `detail` has `code`
+`ssh_host_key_pending_changed` and `pending_fingerprint`.
+
+`DELETE /ssh-host-keys/{id}` deletes the trusted and the pending key of
+the endpoint and answers 204. Under `accept-new` the next connection
+trusts the key it sees. Under `strict` it is refused until an admin
+trusts a key.
+
+`POST /switches/{id}/ssh-host-key/probe` and
+`POST /dhcp/sources/{id}/ssh-host-key/probe` connect to the device and run
+only the SSH key exchange. NETMapper sends no user name, password or key.
+The routes work only for an existing switch or source, not for a free
+host. A key that is not trusted is stored as pending, also under
+`accept-new`, so an admin must confirm it with trust. The response:
+
+```json
+{
+  "result": "pending",
+  "key_type": "ssh-ed25519",
+  "fingerprint_sha256": "SHA256:aGK2MxUkgo0M/TfG+1zjchNrf5y2iwE9zl3aIkfjQBc",
+  "host_key": {"id": 4, "status": "changed", "...": "..."}
+}
+```
+
+`result` is `matched` when the device offered the trusted key, and
+`pending` otherwise. A probe answers 422 for a switch or source without
+SSH. It answers 504 when one step (TCP connect, SSH banner or key
+exchange) takes more than 10 seconds, and 502 when the connection is
+refused or fails.
+
+Trust, forget and probe need `ssh_host_keys:manage` and, for a cookie
+session, the CSRF header. Only the admin role has this permission by
+default; a custom role can get it. A read-only API token gets 403. Each
+call writes an audit row (`ssh_host_key.trusted`,
+`ssh_host_key.forgotten`, `ssh_host_key.probed`) in the same transaction
+as the change.
 
 ## Tokens and rate limits
 

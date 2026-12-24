@@ -6,12 +6,52 @@ migrations, verify. Rollback reverts to the backup if something goes wrong.
 
 ---
 
+## Upgrade from 0.1.x to 0.2.0
+
+0.2.0 moves the database from PostgreSQL 16 to PostgreSQL 18.7. The
+database must be copied once, and only `scripts/upgrade.sh` of 0.2.0 does
+that copy. Do not run `docker compose up` with the new
+`docker-compose.yml` before `upgrade.sh`: it starts an empty database.
+
+1. Upgrade to 0.1.3 first if you run 0.1.2 or earlier (see
+   [0.1.3: the db image changes](#013-the-db-image-changes)).
+2. Get the scripts of 0.2.0 (see [Get the scripts](#get-the-scripts), with
+   `TAG=v0.2.0`).
+3. Put the `docker-compose.yml` of 0.2.0 in place (re-run `install.sh`, or
+   download it and check it against `SHA256SUMS`).
+4. Run `upgrade.sh` with the four values from the 0.2.0 release notes. The
+   stack must still run on 0.1.x, because the script takes its backup in
+   the running `db` container:
+
+   ```bash
+   scripts/upgrade.sh <version> <backend-digest> <frontend-digest> <postgres-digest>
+   ```
+
+5. Log in and check your switches and history.
+
+The old volume `pg_data` is kept as the way back to 0.1.x. Details, disk
+space and rollback: [0.2.0: PostgreSQL 18](#020-postgresql-18).
+
+Other breaking changes in 0.2.0 need no step during the upgrade, but can
+change what your scripts and switches see:
+
+- The first scan of each switch trusts the SSH host key it sees. The policy
+  `auto-add` is removed. See [0.2.0: SSH host keys](#020-ssh-host-keys).
+- API tokens with only the `read` scope get 403 from the `/tools/*` probes.
+- The API rate limit (`NETMAPPER_API_RATELIMIT`, default `120/minute`) now
+  applies per API token. Above it, a script gets 429 with `Retry-After`.
+
+The 0.2.0 section of [CHANGELOG.md](../../CHANGELOG.md) lists every change.
+
+---
+
 ## Version compatibility
 
-0.1.0 is the first public release, so there is no earlier version to upgrade
-from yet. For every later release, read the CHANGELOG entries between your
-current version and the target version. Any breaking change, migration
-change, or required `alembic downgrade` step is documented there.
+For 0.1.x to 0.2.0, read [0.2.0: PostgreSQL 18](#020-postgresql-18)
+first: that upgrade needs `scripts/upgrade.sh` of 0.2.0. For every release,
+read the CHANGELOG entries between your current version and the target
+version. Any breaking change, migration change, or required
+`alembic downgrade` step is documented there.
 
 ---
 
@@ -75,10 +115,11 @@ one against `SHA256SUMS` of the release. Every release also attaches
 
 If your install has no `scripts/` folder, download them by hand:
 
-1. Go to the directory with `docker-compose.yml`. Set the release you run:
+1. Go to the directory with `docker-compose.yml`. Set the release you are
+   upgrading to:
 
    ```bash
-   TAG=v0.1.0
+   TAG=v0.2.0
    BASE="https://github.com/NX1X/NETMapper/releases/download/$TAG"
    ```
 
@@ -121,6 +162,12 @@ containers.
 
 When `docker-compose.yml` runs `nx1x/netmapper-postgres` (0.1.3 and later),
 `upgrade.sh` stops before the backup if the postgres digest is missing.
+
+`upgrade.sh` also stops before the backup when the `users` table of the
+database is empty or missing. A backup of an empty database is no way back,
+and in an existing install an empty database usually means that the `db`
+started without its data. For a really new, empty database, add
+`--allow-empty` before the other arguments.
 
 With the HTTPS overlay, set
 `COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml` in `.env` (or in
@@ -223,6 +270,8 @@ What step 4 of `upgrade.sh` does:
    stops the upgrade.
 6. Collects planner statistics (`vacuumdb --analyze-only`), stops both
    servers and removes the temporary containers and the temporary dump.
+7. Writes the done marker in the new volume, with the fingerprint of the
+   old volume after the clean stop.
 
 The passwords in `.env` stay the same: the roles keep their password hashes.
 
@@ -255,7 +304,28 @@ the root of the new volume (not in the data directory):
   `upgrade.sh`. The message says how to remove the empty new volume.
 - After a rollback to 0.1.x the copy in `pg18_data` is out of date, and
   `upgrade.sh` stops. Remove `pg18_data` (`docker volume rm`), then upgrade
-  again.
+  again. Remove `pg18_data` BEFORE you put the new `docker-compose.yml` in
+  place or re-run `install.sh`. Do not run `docker compose down` or
+  `docker compose up` between these steps: with the new file and the old
+  pins, the old `db` image starts a new, empty database. Guards stop each
+  of these mistakes before any change:
+  - `install.sh` starts nothing while `pg_data` exists and `.env` holds the
+    pins of another release. It prints the `docker volume rm` and the
+    `upgrade.sh` commands.
+  - The done marker holds a fingerprint of `pg_data` at copy time (from
+    `pg_controldata`: system identifier, latest checkpoint, cluster state).
+    Every start of PostgreSQL 16 on `pg_data` changes it. When it differs,
+    `upgrade.sh` and `install.sh` do not use the copy. They print the steps:
+    start the old release again, check your data, remove `pg18_data`, then
+    upgrade again.
+  - `upgrade.sh` stops when the running `db` is PostgreSQL 16 but does not
+    use `pg_data`. That `db` runs an empty database.
+  - `upgrade.sh` does not back up a database with no users, and
+    `rollback.sh` does not restore a backup with no users (see
+    `--allow-empty` above and in [Rollback](#rollback)).
+
+  Removing `pg18_data` also deletes the data written on 0.2.0 before the
+  rollback.
 
 **Roll back to 0.1.x after the upgrade:**
 
@@ -285,6 +355,48 @@ change: the copy and its check, a second run (no copy), the refusal with
 the old `docker-compose.yml`, the rollback to 0.1.3, the refusal after the
 rollback, and a new copy after a simulated interrupted one. The HTTPS
 overlay and the disk-space refusal were not part of the test.
+
+Tested again on 2026-12-24 with the 0.2.0 code (images built locally) and
+the published 0.1.3 images: install, upgrade with the copy, a second run
+(no copy), the rollback to 0.1.3, the refusal after the rollback, and a new
+copy after removing `pg18_data`. The same test found that a stale copy
+could be used after a rollback, and that the printed rollback could then
+restore an empty backup. The guards above fix that. With the fixed scripts
+the test checked that each guard refuses and changes nothing:
+
+- `install.sh` with the 0.1.3 pins in `.env` after a rollback;
+- `install.sh` with the 0.2.0 pins, after PostgreSQL 16 ran on `pg_data`
+  again;
+- `upgrade.sh` while the 0.1.3 `db` ran an empty database (after
+  `docker compose down` and `up -d` with the new file and the old pins);
+- `upgrade.sh` with the `db` stopped, after PostgreSQL 16 ran on `pg_data`
+  again;
+- `upgrade.sh` on a database with no users;
+- `rollback.sh` with a backup that has no users.
+
+After the refusals, the printed steps led to a new copy with the data
+written after the rollback. The HTTPS overlay was not part of the test.
+
+### 0.2.0: SSH host keys
+
+**Changed in 0.2.0:** switch scans, switch auto-detect and the SSH DHCP
+sources check the SSH host key of each device before they log in.
+
+- 0.1.x stored no host keys. With the default policy `accept-new`, the
+  first scan of each switch after the upgrade trusts the key it sees. The
+  first poll of each SSH DHCP source does the same.
+- The policy `auto-add` (accept any key) is removed. If `.env` still sets
+  `NETMAPPER_SSH_HOST_KEY_POLICY=auto-add`, NETMapper logs a warning at
+  startup and uses `accept-new`. Set `accept-new` or `strict`, or remove
+  the variable.
+- With `strict`, every SSH connection is refused until an admin trusts the
+  key of that endpoint. Plan this before the first scan.
+- `NETMAPPER_SSH_KNOWN_HOSTS_FILE` is deprecated. While it is set, its keys
+  are imported at each startup.
+
+No credential rotation is needed. See
+[docs/admin/ssh-host-keys.md](../admin/ssh-host-keys.md) for the policies,
+the first-scan limit of trust on first use, and how to trust a changed key.
 
 ### 0.1.3: the db image changes
 
@@ -423,7 +535,11 @@ Run the command that `upgrade.sh` printed:
 scripts/rollback.sh backups/netmapper-<time>.dump.gz
 ```
 
-You do not edit `.env` by hand. The script works in this order:
+You do not edit `.env` by hand. Before it changes anything, the script
+reads the row count of every table in the dump and prints it. It stops when
+the `users` table of the dump is empty or missing: that dump would replace
+your data with an empty database. Look for an older backup. To restore such
+a dump anyway, add `--allow-empty`. Then the script works in this order:
 
 1. Stops backend and frontend. The db keeps running.
 2. Saves the current version and digests (no secrets) as

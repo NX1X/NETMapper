@@ -2,9 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- The .ico holds 16, 32 and 48 px; sizes="32x32" keeps browsers on
+         the SVG. All icons show the same NETMapper mark as the website. -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#1976d2" />
+    <meta name="theme-color" content="#1f3a5f" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>NETMapper - Network discovery and inventory</title>
     <!-- OpenGraph -->
@@ -12,8 +16,8 @@
     <meta property="og:description" content="Self-hosted network device visibility: SSH-poll your multi-vendor switches, track every connected device, and define alert rules and notification channels for changes." />
     <!-- A PNG, not the SVG logo: most link-preview scrapers reject SVG. -->
     <meta property="og:image" content="/og-image.png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
     <meta property="og:image:alt" content="NETMapper: self-hosted network discovery, inventory and topology" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://github.com/NX1X/NETMapper" />

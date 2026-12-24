@@ -54,6 +54,7 @@ import type { SettingsTab } from './settingsHash';
 import { extensions } from '../extensions';
 import { WEBSITE_URL } from '../branding';
 import { RelatedProjects } from '../components/RelatedProjects';
+import { BrandMark } from '../components/BrandMark';
 
 type SettingsSection = 'Operational' | 'Data' | 'Integrations' | 'Admin' | 'Resources';
 
@@ -127,13 +128,7 @@ const AboutTab: React.FC = () => {
           gap: 2,
           mb: 3
         }}>
-        <img
-          src="/logo.svg"
-          alt="NETMapper"
-          width={64}
-          height={64}
-          data-testid="about-netmapper-logo"
-        />
+        <BrandMark size={64} data-testid="about-netmapper-logo" />
         <Box>
           <Typography variant="h4" data-testid="about-netmapper-title" sx={{
             fontWeight: 700

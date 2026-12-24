@@ -8,6 +8,7 @@ specific provider module directly. This is the same shape as
 
 from __future__ import annotations
 
+import importlib
 import logging
 from typing import Dict, FrozenSet, Optional, Type
 
@@ -79,18 +80,25 @@ def get_provider(kind: str) -> Optional[DhcpProvider]:
 # Register built-in providers. Importing the module triggers the
 # subclass's registration call - cheap and avoids the user having to
 # remember to call a function at startup.
-# Imports go at the bottom of the module so they happen AFTER the
-# factory class definition above.
-from . import kea as _kea  # noqa: E402, F401
-from . import windows_server as _windows  # noqa: E402, F401
-from . import dhcpd as _dhcpd  # noqa: E402, F401
-from . import mikrotik as _mikrotik  # noqa: E402, F401
-from . import unifi as _unifi  # noqa: E402, F401
-from . import pfsense as _pfsense  # noqa: E402, F401
-from . import opnsense as _opnsense  # noqa: E402, F401
-from . import mikrotik_ssh as _mikrotik_ssh  # noqa: E402, F401
-from . import aruba_ssh as _aruba_ssh  # noqa: E402, F401
-from . import cisco_ssh as _cisco_ssh  # noqa: E402, F401
-from . import openwrt_ssh as _openwrt_ssh  # noqa: E402, F401
+# The imports run at the bottom of the module, AFTER the factory class
+# definition above. Each provider module imports this module to register
+# itself. Importing the providers by name here (not with `from . import x`)
+# keeps that a one-way static import: no import cycle and no "unused"
+# side-effect import.
+_BUILTIN_PROVIDER_MODULES = (
+    "kea",
+    "windows_server",
+    "dhcpd",
+    "mikrotik",
+    "unifi",
+    "pfsense",
+    "opnsense",
+    "mikrotik_ssh",
+    "aruba_ssh",
+    "cisco_ssh",
+    "openwrt_ssh",
+)
+for _module_name in _BUILTIN_PROVIDER_MODULES:
+    importlib.import_module(f"{__package__}.{_module_name}")
 
 DhcpProviderFactory._builtin_kinds = frozenset(DhcpProviderFactory._registry)

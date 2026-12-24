@@ -209,4 +209,40 @@ describe('AdvancedSettings', () => {
     expect(input.checked).toBe(true);
     expect(within(row).getByText('On')).toBeTruthy();
   });
+
+  it('renders a setting with choices as a select and saves the chosen value', async () => {
+    const policy = setting({
+      key: 'ssh_host_key_policy',
+      label: 'SSH host key policy',
+      type: 'str',
+      value: 'accept-new',
+      default: 'accept-new',
+      group: 'Security',
+      env_var: 'NETMAPPER_SSH_HOST_KEY_POLICY',
+      minimum: null,
+      maximum: null,
+      choices: ['accept-new', 'strict'],
+    });
+    vi.mocked(adminSettingsApi.list).mockResolvedValue({ settings: [policy] });
+    vi.mocked(adminSettingsApi.update).mockResolvedValue({
+      settings: [{ ...policy, value: 'strict', source: 'database' }],
+    });
+    const user = userEvent.setup();
+    render(<AdvancedSettings />);
+    const row = await screen.findByTestId('setting-ssh_host_key_policy');
+    // No free text box for a setting with choices.
+    expect(within(row).queryByRole('textbox')).toBeNull();
+    const select = within(row).getByRole('combobox', { name: 'SSH host key policy' });
+    expect(select).toHaveTextContent('accept-new');
+
+    await user.click(select);
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).getByText('accept-new (default)')).toBeTruthy();
+    await user.click(within(listbox).getByText('strict'));
+
+    await user.click(screen.getByRole('button', { name: /save 1 change/i }));
+    await waitFor(() =>
+      expect(adminSettingsApi.update).toHaveBeenCalledWith({ ssh_host_key_policy: 'strict' }),
+    );
+  });
 });

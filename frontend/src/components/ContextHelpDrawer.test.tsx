@@ -166,6 +166,40 @@ describe('<ContextHelpDrawer />', () => {
     expect(feedbackLink).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
+  it('switches help explains SSH host keys and links to the guide', () => {
+    render(
+      <ContextHelpDrawer
+        open={true}
+        page="switches"
+        onClose={vi.fn()}
+        onStartTour={vi.fn()}
+        hasTour={false}
+      />
+    );
+    expect(screen.getByRole('heading', { name: 'SSH host keys' })).toBeInTheDocument();
+    expect(screen.getByText(/checks the SSH host key of each switch/i)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /read the ssh host keys guide/i });
+    expect(link).toHaveAttribute(
+      'href',
+      'https://github.com/NX1X/NETMapper/blob/main/docs/admin/ssh-host-keys.md',
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('pages without extra topics render no topic section', () => {
+    render(
+      <ContextHelpDrawer
+        open={true}
+        page="dashboard"
+        onClose={vi.fn()}
+        onStartTour={vi.fn()}
+        hasTour={false}
+      />
+    );
+    expect(screen.queryByTestId('page-help-section')).toBeNull();
+  });
+
   it('renders a fallback message for an unknown page key', () => {
     render(
       <ContextHelpDrawer
