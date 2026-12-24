@@ -1527,8 +1527,9 @@ class LogSetting(Base):
     multi-worker deployment; that limitation is documented in code.
 
     Retention: ``retention_days`` is the audit-log retention window used by
-    the daily prune job in ``audit_retention`` (after the
-    ``NETMAPPER_AUDIT_RETENTION_DAYS`` env var, before the 90-day default).
+    the daily prune job in ``audit_retention``. A value an admin saved wins
+    over the ``NETMAPPER_AUDIT_RETENTION_DAYS`` env var; a seeded value comes
+    after it. See ``audit_retention`` for the order and the lock.
     The column default is 90 so that creating the row (migration seed or
     the first ``GET /admin/log-settings``) does not shorten retention.
     Migration 0049 moved the old untouched 30-day seed to 90.

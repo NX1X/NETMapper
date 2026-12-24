@@ -19,6 +19,10 @@ The value ``auto-add`` (accept any key, store nothing) was removed in
 startup and uses ``accept-new``. Any other unknown value in the
 environment means ``strict`` (fail closed).
 
+Precedence is the one ``settings_registry`` uses: a value saved in the UI
+wins, the environment variable is the start value, then the default.
+With ``NETMAPPER_SETTINGS_ENV_LOCK`` on, the environment wins again.
+
 paramiko calls the policy after the key exchange and before any
 authentication, so **a refused device never receives the password or the
 SSH key**. A key that differs from the trusted one is stored as pending
@@ -238,11 +242,19 @@ class PresentedKey:
 def current_policy() -> str:
     """The policy in force: ``accept-new`` or ``strict``.
 
-    The environment wins over the stored setting, as for every setting in
-    ``settings_registry``. ``auto-add`` from the environment means
-    accept-new; any other unknown value means strict (fail closed).
+    Same order as every setting in ``settings_registry``: the stored row
+    first, then the environment, then the default. With
+    ``NETMAPPER_SETTINGS_ENV_LOCK`` on, the environment comes first.
+    ``auto-add`` from the environment means accept-new; any other unknown
+    value in the environment means strict (fail closed).
     """
     from netmapper import settings_registry  # noqa: PLC0415
+
+    if not settings_registry.env_lock_enabled():
+        stored = settings_registry.stored_value(SETTING_KEY)
+        if stored is not None:
+            value = str(stored).lower()
+            return value if value in POLICIES else POLICY_STRICT
 
     setting = settings_registry.BY_KEY[SETTING_KEY]
     raw = settings_registry.env_value(setting)

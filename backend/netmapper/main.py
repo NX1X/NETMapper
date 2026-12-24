@@ -567,8 +567,9 @@ async def startup_event():
     _extensions.run_startup(app, scan_scheduler._scheduler)
 
     # Daily telemetry ping (05:30 local time).
-    # Gated by telemetry.is_enabled: NETMAPPER_TELEMETRY_ENABLED env, then the
-    # ``telemetry_enabled`` SystemSettings key, then default true (opt-out).
+    # Gated by telemetry.is_enabled: the ``telemetry_enabled`` SystemSettings
+    # key, then NETMAPPER_TELEMETRY_ENABLED env, then default true (opt-out).
+    # NETMAPPER_SETTINGS_ENV_LOCK puts the env var first.
     # No clash with Core jobs: 02:30 anomaly, 03:30 audit/tool prune.
     def _telemetry_daily_ping_job() -> None:
         """APScheduler job: send anonymous telemetry ping if enabled."""
@@ -7871,15 +7872,15 @@ def prune_admin_audit_log(
 ):
     """Trigger an immediate AuditLog prune using the configured retention_days.
 
-    Reads the effective retention_days at call time (env -> LogSetting ->
-    default; not cached). Deletes in batches of 10K to avoid long-running
-    transactions on Postgres. The prune itself is audit-logged (meta-audit)
-    for traceability. Admin-only + CSRF-protected.
+    Reads the effective retention_days at call time (saved LogSetting ->
+    env -> LogSetting -> default; not cached). Deletes in batches of 10K to
+    avoid long-running transactions on Postgres. The prune itself is
+    audit-logged (meta-audit) for traceability. Admin-only + CSRF-protected.
 
     Returns ``{deleted: int, retention_days: int}``.
     """
-    # Resolve retention_days for the response with the same env -> DB ->
-    # default order the prune uses (audit_retention reads it again
+    # Resolve retention_days for the response with the same order the
+    # prune uses (audit_retention reads it again
     # internally - no caching between the two calls is intentional).
     retention_days, _source = audit_retention._get_retention_days(db)
 
@@ -7921,6 +7922,14 @@ class AuditRetentionResponse(BaseModel):
 
     retention_days: int
     source: str  # "env" | "db" | "default"
+    # NETMAPPER_AUDIT_RETENTION_DAYS has a valid value (the start value).
+    env_set: bool = False
+    env_value: Optional[int] = None
+    # True when NETMAPPER_SETTINGS_ENV_LOCK is on and the env var is set:
+    # the retention is then read-only on the Logs page.
+    env_locked: bool = False
+    # An admin saved the Logs page value, so it wins over the env var.
+    saved: bool = False
     last_prune_at: Optional[datetime]
     last_prune_count: Optional[int]
     # Legal hold flag surfaced so admin UI can show the banner.
@@ -7939,10 +7948,13 @@ def get_audit_log_retention(
 ):
     """Return the current audit-log retention settings and last-prune metadata.
 
-    ``retention_days`` is the effective value (resolved from env ->
-    LogSetting -> default).  ``source`` reports where the value came from:
-    ``"env"`` if ``NETMAPPER_AUDIT_RETENTION_DAYS`` is set, ``"db"`` if the
-    ``log_settings`` singleton row is present, or ``"default"`` (90 days).
+    ``retention_days`` is the effective value: a value saved on the Logs
+    page, then ``NETMAPPER_AUDIT_RETENTION_DAYS``, then the seeded
+    ``log_settings`` row, then the default (90 days).  With
+    ``NETMAPPER_SETTINGS_ENV_LOCK`` on, the env var comes first.
+    ``source`` reports where the value came from: ``"db"``, ``"env"`` or
+    ``"default"``.  ``env_set``, ``env_value``, ``env_locked`` and ``saved``
+    let the UI explain the order.
 
     ``last_prune_at`` / ``last_prune_count`` are derived from the most recent
     ``audit_log.prune`` row written by the prune job itself.  Both are null
@@ -7984,9 +7996,14 @@ def get_audit_log_retention(
         else False
     )
 
+    env_days = audit_retention.env_retention_days()
     return AuditRetentionResponse(
         retention_days=retention_days,
         source=source,
+        env_set=env_days is not None,
+        env_value=env_days,
+        env_locked=env_days is not None and settings_registry.env_lock_enabled(),
+        saved=audit_retention.retention_saved(db),
         last_prune_at=last_prune_at,
         last_prune_count=last_prune_count,
         legal_hold_active=legal_hold,
@@ -8014,8 +8031,9 @@ def prune_now_admin_audit_log(
     ``POST /admin/audit-log/prune`` and both are kept for
     backward compatibility, but only this one checks the legal hold.
 
-    Reads the effective retention_days at call time (env -> LogSetting ->
-    default; not cached).  Deletes in batches of 10K.  Admin-only + CSRF.
+    Reads the effective retention_days at call time (saved LogSetting ->
+    env -> LogSetting -> default; not cached).  Deletes in batches of 10K.
+    Admin-only + CSRF.
 
     Returns HTTP 423 when legal_hold_active is True.
 
@@ -8301,6 +8319,13 @@ def patch_log_settings(
     multi-worker deployment. In a single-worker setup the Python root logger
     level is updated immediately by the startup hook and this PATCH; a restart
     is still recommended for Gunicorn / multi-worker uvicorn deployments.
+
+    A saved ``retention_days`` wins over ``NETMAPPER_AUDIT_RETENTION_DAYS``.
+    ``"retention_days": null`` removes the saved mark, so retention follows
+    the env var again (or this row when the env var is unset). Saving the env
+    value itself removes the mark too. With ``NETMAPPER_SETTINGS_ENV_LOCK``
+    on and the env var set, a retention change is refused with 409. The
+    audit row records the retention in force before and after.
     """
     if payload.level is not None and payload.level not in _VALID_LOG_LEVELS:
         raise HTTPException(
@@ -8310,15 +8335,49 @@ def patch_log_settings(
 
     row = _get_or_create_log_setting(db)
 
+    retention_sent = "retention_days" in payload.model_fields_set
+    env_days = audit_retention.env_retention_days()
+    env_pins = env_days is not None and settings_registry.env_lock_enabled()
+    if retention_sent and env_pins and payload.retention_days != row.retention_days:
+        # An unchanged value is let through: older clients resend it with
+        # every level change.
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Audit log retention is set by NETMAPPER_AUDIT_RETENTION_DAYS "
+                "in the environment and cannot be changed here, because "
+                "NETMAPPER_SETTINGS_ENV_LOCK is on. Remove it from .env first."
+            ),
+        )
+
     changed: Dict[str, Any] = {}
     if payload.level is not None:
         row.level = payload.level
         changed["level"] = payload.level
         # Apply immediately to the running process (single-worker path).
         logging.getLogger().setLevel(payload.level)
-    if payload.retention_days is not None:
-        row.retention_days = payload.retention_days
-        changed["retention_days"] = payload.retention_days
+    if retention_sent and not env_pins:
+        old_days, old_source = audit_retention._get_retention_days(db)
+        if payload.retention_days is None:
+            audit_retention.mark_retention_saved(db, False)
+        else:
+            row.retention_days = payload.retention_days
+            audit_retention.mark_retention_saved(
+                db, env_days is None or payload.retention_days != env_days
+            )
+        db.flush()
+        new_days, new_source = audit_retention._get_retention_days(db)
+        changed["retention_days"] = new_days
+        changed["retention"] = {
+            "old": old_days,
+            "old_source": old_source,
+            "new": new_days,
+            "source": new_source,
+            "cleared": payload.retention_days is None,
+        }
+    # Otherwise the lock is on, the env var is set and the value is unchanged
+    # (else 409 above): an older client resending the row value with a level
+    # change. Nothing to write.
 
     row.updated_at = datetime.now(timezone.utc)
     row.updated_by = current_user.id
@@ -12240,8 +12299,11 @@ def update_telemetry_status(
 class AdminTelemetryToggleResponse(BaseModel):
     """Response for GET /admin/telemetry and PUT /admin/telemetry.
 
-    ``source`` says where the effective value came from and ``env_locked``
-    is True when ``NETMAPPER_TELEMETRY_ENABLED`` overrides the stored row.
+    ``source`` says where the effective value came from. ``env_set`` is True
+    when ``NETMAPPER_TELEMETRY_ENABLED`` has a valid value, and ``env_value``
+    is that value (null when unset). ``env_locked`` is True only when
+    ``NETMAPPER_SETTINGS_ENV_LOCK`` is on and the env var is set: the switch
+    is then read-only. Without the lock a saved value wins over the env var.
     ``destination_configured`` is False when neither a PostHog key and host
     nor a collector URL is set; the ping is then never sent, even when
     enabled.
@@ -12250,6 +12312,8 @@ class AdminTelemetryToggleResponse(BaseModel):
     telemetry_enabled: bool
     source: Literal["env", "setting", "default"] = "default"
     env_locked: bool = False
+    env_set: bool = False
+    env_value: Optional[bool] = None
     destination_configured: bool = False
 
     model_config = ConfigDict(from_attributes=True)
@@ -12267,22 +12331,35 @@ def get_admin_telemetry(
 ):
     """Return the effective anonymous-statistics switch for this installation.
 
-    Resolution order: ``NETMAPPER_TELEMETRY_ENABLED`` env var, then the
-    SystemSettings key ``telemetry_enabled``, then the default (on).
+    Resolution order: the SystemSettings key ``telemetry_enabled``, then the
+    ``NETMAPPER_TELEMETRY_ENABLED`` env var, then the default (on). With
+    ``NETMAPPER_SETTINGS_ENV_LOCK`` on, the env var comes first.
     """
+    return _admin_telemetry_response(db)
+
+
+def _admin_telemetry_response(db: Session) -> "AdminTelemetryToggleResponse":
+    """Build the GET / PUT /admin/telemetry response from the committed state."""
     enabled, source = _telemetry_mod.resolve_enabled(db)
+    env_value = _telemetry_mod.env_override()
     return AdminTelemetryToggleResponse(
         telemetry_enabled=enabled,
         source=source,
-        env_locked=source == "env",
+        env_locked=env_value is not None and _telemetry_mod.env_locked(),
+        env_set=env_value is not None,
+        env_value=env_value,
         destination_configured=_telemetry_mod.destination_configured(),
     )
 
 
 class AdminTelemetryToggleRequest(BaseModel):
-    """Request body for PUT /admin/telemetry."""
+    """Request body for PUT /admin/telemetry.
 
-    telemetry_enabled: bool
+    ``null`` deletes the stored value, so the switch goes back to
+    ``NETMAPPER_TELEMETRY_ENABLED`` or the default.
+    """
+
+    telemetry_enabled: Optional[bool]
 
 
 @app.put(
@@ -12301,35 +12378,51 @@ def put_admin_telemetry(
     """Write the anonymous-statistics switch to SystemSettings.
 
     Stores ``telemetry_enabled`` = "true" or "false" in the system_settings
-    table.  The daily 05:30 ping job reads this value before sending.
-    Returns 409 when ``NETMAPPER_TELEMETRY_ENABLED`` is set, because the
-    environment wins over the stored row and the write would have no effect.
-    Admin-only + CSRF-gated.  Writes an audit row in the same transaction.
+    table.  The daily 05:30 ping job reads this value before sending.  A
+    saved value wins over ``NETMAPPER_TELEMETRY_ENABLED``.  ``null``, or a
+    value equal to the env var, deletes the stored row, so the switch
+    follows the env var (or the default) again.
+
+    Returns 409 only when ``NETMAPPER_SETTINGS_ENV_LOCK`` is on and the env
+    var is set, because the environment then wins and the write would have
+    no effect.  Admin-only + CSRF-gated.  Writes an audit row with the old
+    and the new effective value in the same transaction.
     """
     from netmapper.database import SystemSettings  # noqa: PLC0415
 
-    if _telemetry_mod.env_override() is not None:
+    env_value = _telemetry_mod.env_override()
+    if env_value is not None and _telemetry_mod.env_locked():
         raise HTTPException(
             status_code=409,
             detail=(
                 "Anonymous usage statistics are controlled by the "
                 "NETMAPPER_TELEMETRY_ENABLED environment variable on this "
-                "installation. Change or unset it in .env and restart the "
-                "backend to use this switch."
+                "installation, because NETMAPPER_SETTINGS_ENV_LOCK is on. "
+                "Change or unset it in .env and restart the backend to use "
+                "this switch."
             ),
         )
 
+    old_enabled, old_source = _telemetry_mod.resolve_enabled(db)
     row = (
         db.query(SystemSettings)
         .filter(SystemSettings.key == "telemetry_enabled")
         .first()
     )
-    new_value = "true" if body.telemetry_enabled else "false"
-    if row is None:
-        row = SystemSettings(key="telemetry_enabled", value=new_value)
-        db.add(row)
+    cleared = body.telemetry_enabled is None or (
+        env_value is not None and body.telemetry_enabled == env_value
+    )
+    if cleared:
+        if row is not None:
+            db.delete(row)
     else:
-        row.value = new_value
+        new_value = "true" if body.telemetry_enabled else "false"
+        if row is None:
+            db.add(SystemSettings(key="telemetry_enabled", value=new_value))
+        else:
+            row.value = new_value
+    db.flush()
+    new_enabled, new_source = _telemetry_mod.resolve_enabled(db)
 
     write_audit(
         db,
@@ -12337,17 +12430,17 @@ def put_admin_telemetry(
         action="telemetry.toggle",
         target_type="system_settings",
         target_id="telemetry_enabled",
-        context={"telemetry_enabled": body.telemetry_enabled},
+        context={
+            "telemetry_enabled": new_enabled,
+            "old": old_enabled,
+            "old_source": old_source,
+            "source": new_source,
+            "stored_value_removed": cleared,
+        },
         request_ip=_request_ip(request) if request else None,
     )
     db.commit()
-    db.refresh(row)
-    return AdminTelemetryToggleResponse(
-        telemetry_enabled=row.value == "true",
-        source="setting",
-        env_locked=False,
-        destination_configured=_telemetry_mod.destination_configured(),
-    )
+    return _admin_telemetry_response(db)
 
 
 class AdminSettingResponse(BaseModel):
@@ -12360,8 +12453,17 @@ class AdminSettingResponse(BaseModel):
     type: str
     value: Any
     default: Any
-    source: str  # "env" | "database" | "default"
+    source: str  # "database" | "env" | "default"
+    # True only when NETMAPPER_SETTINGS_ENV_LOCK is on and env_var is set:
+    # the setting is then read-only. Without the lock a saved value wins.
     pinned_by_env: bool
+    # env_var has a value in the environment (the start value).
+    env_set: bool = False
+    # NETMAPPER_SETTINGS_ENV_LOCK is on for this deployment.
+    env_locked: bool = False
+    # The parsed environment value of a plain setting, null when unset or
+    # invalid. Always null for a secret.
+    env_value: Any = None
     env_var: str
     minimum: Optional[float] = None
     maximum: Optional[float] = None
@@ -12384,6 +12486,8 @@ class AdminSettingsUpdateRequest(BaseModel):
 
     A partial map of setting key to new value. Keys absent from the map are
     left alone, so the UI can save one field without resending the form.
+    A value of ``null`` deletes the stored value, so the setting goes back
+    to its environment variable or the default.
     """
 
     values: Dict[str, Any]
@@ -12401,10 +12505,15 @@ def get_admin_settings(
 ):
     """Return all settings, each with where its current value came from.
 
-    ``source`` is "env", "database" or "default". A setting with
-    ``pinned_by_env`` is read-only here: the environment variable named in
-    ``env_var`` wins, and the UI greys the field out rather than letting an
-    admin make a change that would have no effect.
+    ``source`` is "database", "env" or "default". A value saved here wins
+    over the environment variable named in ``env_var``, which is the start
+    value. ``env_set`` and ``env_value`` let the UI say which value a saved
+    one overrides (``env_value`` is never sent for a secret).
+
+    With ``NETMAPPER_SETTINGS_ENV_LOCK`` on (``env_locked``), the
+    environment wins instead. A setting its env var sets is then
+    ``pinned_by_env`` and read-only, and the UI greys the field out rather
+    than letting an admin make a change that would have no effect.
     """
     return AdminSettingsResponse(
         settings=[
@@ -12428,18 +12537,22 @@ def put_admin_settings(
 ):
     """Validate and store the supplied settings, then return the full list.
 
-    All or nothing: if any value is unknown, the wrong type, out of range or
-    pinned by an environment variable, nothing is written and the response is
-    400 naming the offending key. That stops a form save from applying half of
-    itself.
+    All or nothing: if any value is unknown, the wrong type or out of range,
+    nothing is written and the response is 400 naming the offending key.
+    With ``NETMAPPER_SETTINGS_ENV_LOCK`` on, a key its environment variable
+    sets is refused the same way. That stops a form save from applying half
+    of itself.
 
-    A value equal to the default deletes the stored row, so "reset to default"
-    and "never changed" are one state rather than two.
+    A saved value wins over the environment variable. ``null`` deletes the
+    stored row, so the setting goes back to the environment value or the
+    default. A value equal to that base value deletes the row too, so "set
+    back" and "never changed" are one state rather than two.
 
     Admin-only, CSRF-gated, and audited in the same transaction as the write.
-    The audit row carries the old and the new value of each key. A secret
-    (the metrics token) is recorded only as "set" or "not set", before and
-    after, so its value never reaches the audit log.
+    The audit row carries, for each key, the value in force before and
+    after the write, and lists the keys whose stored value was cleared. A
+    secret (the metrics token) is recorded only as "set" or "not set",
+    before and after, so its value never reaches the audit log.
     """
     # Snapshot before the write. audit_value never returns a secret's value.
     old_values = {
@@ -12451,6 +12564,12 @@ def put_admin_settings(
         # The registry raises for a bad key, a bad value or an env-pinned key.
         # None of those are server faults, so they are 400, not 500.
         raise HTTPException(status_code=400, detail=str(exc))
+    # A null (or, for a secret, an empty value) asks to clear the stored row.
+    cleared = sorted(
+        k
+        for k, v in (body.values or {}).items()
+        if v is None or (isinstance(v, str) and not v.strip())
+    )
 
     write_audit(
         db,
@@ -12472,6 +12591,7 @@ def put_admin_settings(
                 }
                 for k in sorted(written)
             ],
+            "cleared": cleared,
         },
         request_ip=_request_ip(request) if request else None,
     )
