@@ -26,6 +26,11 @@ version number means and how deprecations work.
   so it showed one table more and counted those rows twice. The data and
   the copy check were not affected.
 
+### Changed
+- Release notes no longer repeat the install steps. They link to the
+  install and upgrade guides on netmapper.nx1xlab.dev, and keep the
+  release's image values, signatures and checksums.
+
 ## [0.2.0] - 2026-12-24
 
 Database and SSH release. The database image moves from PostgreSQL 16 to
