@@ -10,6 +10,35 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a value saved in Settings now wins over `.env`. The `.env`
+  value is the start value. The order is: the saved value, then `.env`,
+  then the default. This holds for every setting in **Settings >
+  Advanced**, the telemetry switch and audit log retention.
+  - Who is affected: deployments that set a knob in `.env` and expect it to
+    override the UI. A value saved in the UI before the variable was added
+    to `.env` now wins again. Check **Settings > Advanced** and **Settings >
+    Telemetry** after the upgrade.
+  - A field that `.env` sets stays editable. It says "Set in .env as
+    NETMAPPER_X. A value saved here wins." **Use .env value** deletes the
+    saved value. The API takes `null` for the same thing.
+  - To keep the old behaviour, set `NETMAPPER_SETTINGS_ENV_LOCK=true` and
+    restart the backend. `.env` then wins, and those fields are read-only.
+  - Audit retention: only a value saved from this release on wins over
+    `NETMAPPER_AUDIT_RETENTION_DAYS`. The seeded value of older installs
+    does not, so the upgrade does not shorten retention.
+  - The metrics token: a saved token wins over `NETMAPPER_METRICS_TOKEN`,
+    so you can replace a leaked `.env` token from the UI. A saved token
+    that cannot be read still refuses every request.
+  - Saving the `.env` value itself deletes the saved value. With `.env` at
+    72, you can still save the default of 24.
+  - The audit row of each change records the value that was in force
+    before and after, and which saved values were cleared.
+  - The JWT secret, the encryption key and the database URL stay
+    `.env`-only. No credential rotation is needed. See
+    [docs/operations/upgrade.md](docs/operations/upgrade.md).
+
 ## [0.2.1] - 2026-12-24
 
 Bug fix and security release for 0.2.0. Nothing breaks, and no step is

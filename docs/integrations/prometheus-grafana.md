@@ -46,7 +46,9 @@ one of two places:
    "set" or "not set". Each change writes an audit row that records only
    "set" or "not set".
 
-The `.env` value wins over the stored one. When a token is set, the endpoint
+The stored token wins over the `.env` value, so you can replace a leaked
+`.env` token from the UI. With `NETMAPPER_SETTINGS_ENV_LOCK` on, the `.env`
+value wins instead. When a token is set, the endpoint
 requires:
 
 ```
