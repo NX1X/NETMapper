@@ -26,7 +26,6 @@ version number means and how deprecations work.
   shows them. The API shape and the status values do not change.
 - The Switches page help now explains SSH host keys and links to the SSH
   host keys guide.
-
 - The "last used" time of an API token is now saved. Before, it stayed
   empty, so you could not see which tokens were still in use. The time is
   written at most once a minute per token, on its own connection.
