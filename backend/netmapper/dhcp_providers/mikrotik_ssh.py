@@ -195,6 +195,7 @@ class MikrotikSshProvider(DhcpProvider):
     """
 
     kind = "mikrotik_ssh"
+    uses_ssh = True
 
     async def fetch_leases(self, source: Any) -> List[LeaseDict]:
         import paramiko  # noqa: PLC0415  (local import keeps module import-clean)

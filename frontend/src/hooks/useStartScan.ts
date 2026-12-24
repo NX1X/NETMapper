@@ -25,7 +25,7 @@ import { scanApi, ApiError } from '../services/api';
 export type SnackbarState = {
   open: boolean;
   message: string;
-  severity: 'success' | 'error' | 'info';
+  severity: 'success' | 'error' | 'info' | 'warning';
 };
 
 /** Minimal progress shape surfaced to callers and the AppBar chip. */
@@ -149,11 +149,20 @@ export function useStartScan(onScanStarted?: () => void): UseStartScanResult {
             setScanId(null);
             setScanning(false);
             setProgress(null);
-            setSnackbar({
-              open: true,
-              message: `Scan complete: ${data.device_count ?? 0} devices found.`,
-              severity: 'success',
-            });
+            // A success with an error_message: some switches failed.
+            setSnackbar(
+              data.error_message
+                ? {
+                    open: true,
+                    message: `Scan complete: ${data.device_count ?? 0} devices found. ${data.error_message}`,
+                    severity: 'warning',
+                  }
+                : {
+                    open: true,
+                    message: `Scan complete: ${data.device_count ?? 0} devices found.`,
+                    severity: 'success',
+                  },
+            );
             onScanStartedRef.current?.();
           } else if (data.status === 'failure') {
             stopPolling();

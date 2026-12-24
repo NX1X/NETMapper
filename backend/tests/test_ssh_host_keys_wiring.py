@@ -191,6 +191,66 @@ class TestScanLoop:
 
 
 @pytest.mark.integration
+class TestScanStatus:
+    """The scan's own status says when switches failed."""
+
+    def _scan(self, client, test_db, auth_headers, scan_side_effect):
+        with (
+            patch("netmapper.main.ScannerFactory") as factory,
+            patch("netmapper.main.SessionLocal", return_value=test_db),
+        ):
+            scanner = factory.create.return_value
+            scanner.get_device_info.return_value = {}
+            scanner.scan.side_effect = scan_side_effect
+            scanner._last_neighbors = []
+            resp = client.post("/scan", headers=auth_headers)
+            assert resp.status_code == 202
+        scan_id = resp.json()["scan_id"]
+        progress = client.get(f"/scans/{scan_id}", headers=auth_headers)
+        assert progress.status_code == 200
+        return progress.json()
+
+    def test_only_switch_refused_is_a_failure(self, client, test_db, auth_headers):
+        _add_switch(test_db)
+        body = self._scan(client, test_db, auth_headers, _changed_error("10.20.0.7"))
+        assert body["status"] == "failure"
+        assert body["switches_done"] == body["switches_total"] == 1
+        assert body["error_message"] == (
+            "The scan failed for the only switch: sw-hostkey (ssh_host_key_changed)."
+        )
+
+    def test_some_switches_failed_is_a_success_that_names_them(
+        self, client, test_db, auth_headers
+    ):
+        _add_switch(test_db)
+        _add_switch(test_db, name="sw-ok", ip_address="10.20.0.8")
+        body = self._scan(
+            client, test_db, auth_headers, [_changed_error("10.20.0.7"), []]
+        )
+        assert body["status"] == "success"
+        assert body["error_message"] == (
+            "1 of 2 switches failed: sw-hostkey (ssh_host_key_changed)."
+        )
+
+    def test_no_failure_has_no_error_message(self, client, test_db, auth_headers):
+        _add_switch(test_db)
+        body = self._scan(client, test_db, auth_headers, [[]])
+        assert body["status"] == "success"
+        assert body["error_message"] is None
+
+
+def test_scan_failure_message_caps_the_names():
+    from netmapper.main import _scan_failure_message
+
+    assert _scan_failure_message([], 3) is None
+    names = [f"sw{i}" for i in range(12)]
+    message = _scan_failure_message(names, 12)
+    assert message.startswith("The scan failed for all 12 switches: sw0, ")
+    assert message.endswith("sw9 and 2 more.")
+    assert _scan_failure_message(["a"], 1) == "The scan failed for the only switch: a."
+
+
+@pytest.mark.integration
 class TestAddSwitchAutoDetect:
     def test_refused_key_returns_409_with_fingerprints(
         self, client, test_db, auth_headers

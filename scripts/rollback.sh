@@ -4,6 +4,7 @@
 # Usage:
 #   scripts/rollback.sh <pre-upgrade-backup.dump.gz>
 #   scripts/rollback.sh --db-only <backup.dump.gz>
+#   scripts/rollback.sh --allow-empty [--db-only] <backup.dump.gz>
 #
 # Arguments:
 #   <pre-upgrade-backup.dump.gz>  The backup that upgrade.sh printed. Next
@@ -16,6 +17,14 @@
 #   --db-only                     Restore the database only and keep the
 #                                 current .env. Use it for a backup made by
 #                                 backup.sh alone, which has no .env copy.
+#   --allow-empty                 Restore a backup with no users. Without
+#                                 it, the script stops before any change
+#                                 when the users table of the backup is
+#                                 empty or missing: that backup would
+#                                 replace the data with an empty database.
+#
+# Before step 1 the script reads the row count of every table in the
+# backup (pg_restore --data-only, no server needed) and prints it.
 #
 # Steps performed, in this order:
 #   1. Stop backend and frontend. The db keeps running.
@@ -39,10 +48,12 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/netmapper-lib.sh"
 
 DB_ONLY=0
+ALLOW_EMPTY=0
 BACKUP_FILE=""
 for _arg in "$@"; do
   case "$_arg" in
     --db-only) DB_ONLY=1 ;;
+    --allow-empty) ALLOW_EMPTY=1 ;;
     -*)
       nm_err rollback.sh "Unknown option: $_arg"
       exit 1
@@ -53,7 +64,7 @@ done
 
 if [ -z "$BACKUP_FILE" ]; then
   nm_err rollback.sh "No backup file specified."
-  echo "Usage: $0 [--db-only] <pre-upgrade-backup.dump.gz>" >&2
+  echo "Usage: $0 [--allow-empty] [--db-only] <pre-upgrade-backup.dump.gz>" >&2
   exit 1
 fi
 
@@ -160,6 +171,67 @@ if [ "$DB_ONLY" -eq 0 ] && [ -n "$(nm_env_get "$ENV_BACKUP" NETMAPPER_POSTGRES_D
     echo "  Its data volume is still there: upgrade.sh kept it unchanged." >&2
     echo "  Nothing was changed. See docs/operations/upgrade.md." >&2
     exit 1
+  fi
+fi
+
+# Row counts of the backup, before anything stops. pg_restore --data-only
+# writes the data as COPY blocks, one line per row (a row never spans two
+# lines), so counting needs no server. pg_restore runs in the running db
+# container, else in a throwaway container with no network: of the previous
+# db image, or of the stopped db container. Prints "schema.table|rows".
+backup_counts() {
+  _bc_id="$(docker compose ps -q --status running db 2>/dev/null | head -1)"
+  if [ -n "$_bc_id" ]; then
+    gunzip -c "$BACKUP_FILE" | docker exec -i "$_bc_id" pg_restore --data-only -f - 2>/dev/null | count_copy_rows
+    return 0
+  fi
+  _bc_img=""
+  if [ "$DB_ONLY" -eq 0 ] && [ -n "$(nm_env_get "$ENV_BACKUP" NETMAPPER_POSTGRES_DIGEST)" ]; then
+    _bc_img="nx1x/netmapper-postgres:$(nm_env_get "$ENV_BACKUP" NETMAPPER_VERSION)@$(nm_env_get "$ENV_BACKUP" NETMAPPER_POSTGRES_DIGEST)"
+  else
+    _bc_id="$(docker compose ps -a -q db 2>/dev/null | head -1)"
+    if [ -n "$_bc_id" ]; then
+      _bc_img="$(docker inspect -f '{{.Config.Image}}' "$_bc_id" 2>/dev/null)" || _bc_img=""
+    fi
+  fi
+  [ -n "$_bc_img" ] || return 0
+  gunzip -c "$BACKUP_FILE" | docker run --rm -i --network none --user 999:999 \
+    --entrypoint pg_restore "$_bc_img" --data-only -f - 2>/dev/null | count_copy_rows
+}
+count_copy_rows() {
+  awk '
+    /^COPY .* FROM stdin;$/ { t = $2; n = 0; inb = 1; next }
+    inb && $0 == "\\." { print t "|" n; inb = 0; next }
+    inb { n++ }'
+}
+
+_counts="$(backup_counts)" || _counts=""
+if [ -z "$_counts" ]; then
+  if [ "$ALLOW_EMPTY" -eq 0 ]; then
+    nm_err rollback.sh "Cannot read the tables of $BACKUP_FILE with pg_restore."
+    echo "  Start the db service first (docker compose up -d db), or check the file." >&2
+    echo "  To restore it without this check, run this again with --allow-empty." >&2
+    echo "  Nothing was changed." >&2
+    exit 1
+  fi
+  nm_log rollback.sh "WARNING: cannot read the row counts of the backup (--allow-empty: going on)."
+else
+  _tables="$(printf '%s\n' "$_counts" | wc -l | tr -d ' ')"
+  _rows="$(printf '%s\n' "$_counts" | awk -F'|' '{ s += $2 } END { print s + 0 }')"
+  _users="$(printf '%s\n' "$_counts" | sed -n 's/^public\.users|//p' | head -1)"
+  _switches="$(printf '%s\n' "$_counts" | sed -n 's/^public\.switches|//p' | head -1)"
+  nm_log rollback.sh "The backup holds $_tables tables, $_rows rows: users ${_users:-none}, switches ${_switches:-none}."
+  nm_log rollback.sh "Tables with rows: $(printf '%s\n' "$_counts" | awk -F'|' '$2 > 0 { sub(/^public\./, "", $1); printf "%s%s %s", sep, $1, $2; sep = ", " }')"
+  if [ "${_users:-0}" = "0" ]; then
+    if [ "$ALLOW_EMPTY" -eq 0 ]; then
+      nm_err rollback.sh "The backup has no users. Restoring it would replace the data with an empty database."
+      echo "  It may be a backup of an empty database that ran by mistake. Look for" >&2
+      echo "  an older backup in $(dirname "$BACKUP_FILE"), and check its row counts first." >&2
+      echo "  To restore this backup anyway, run this again with --allow-empty." >&2
+      echo "  Nothing was changed." >&2
+      exit 1
+    fi
+    nm_log rollback.sh "WARNING: the backup has no users (--allow-empty: going on)."
   fi
 fi
 

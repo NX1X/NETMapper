@@ -143,6 +143,7 @@ from netmapper import network_tools
 from netmapper.scanners import ScannerFactory  # plugin-based scanner factory
 from netmapper import ssh_host_keys as _ssh_host_keys  # SSH host key store
 from netmapper.ssh_host_keys import HostKeyError
+from netmapper import ssh_host_keys_api as _ssh_host_keys_api  # host key routes
 from netmapper.scanners.snmp_scanner import SNMPScanner
 from netmapper.scanners.mock_snmp_scanner import (
     MockSNMPScanner,
@@ -226,7 +227,7 @@ _API_DOCS_ENABLED = security.api_docs_enabled()
 app = FastAPI(
     title="NETMapper",
     description="Network Device Scanner for Managed Switches",
-    version="0.1.3",
+    version="0.2.1",
     docs_url="/docs" if _API_DOCS_ENABLED else None,
     redoc_url="/redoc" if _API_DOCS_ENABLED else None,
     openapi_url="/openapi.json" if _API_DOCS_ENABLED else None,
@@ -717,6 +718,8 @@ async def shutdown_event():
 # Each protected mutation audit-logs the acting username (who-did-what); the
 # auth router still logs login success/failure.
 app.include_router(auth_router)
+# SSH host keys: view, trust, forget and probe (ssh_host_keys_api.py).
+app.include_router(_ssh_host_keys_api.router)
 
 
 # ============================================
@@ -844,6 +847,10 @@ class SwitchResponse(BaseModel):
     # Machine-readable reason of the last failure, for example
     # "ssh_host_key_changed" (see ssh_host_keys.ERROR_CODES). NULL otherwise.
     last_scan_error_code: Optional[str] = None
+    # SSH host key status of the switch's endpoint: none, trusted, changed,
+    # unknown or not_applicable (SNMP and mock). Set by GET /switches only;
+    # null in the other switch responses.
+    ssh_host_key_status: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -1380,6 +1387,7 @@ async def readiness_check():
 def _switch_response(
     switch: "Switch",
     vlan_device_counts: Optional[Dict[str, int]] = None,
+    ssh_host_key_status: Optional[str] = None,
 ) -> "SwitchResponse":
     """Build a SwitchResponse with has_ssh_key computed from the ORM row.
 
@@ -1423,6 +1431,7 @@ def _switch_response(
         last_scan_status=getattr(switch, "last_scan_status", None),
         last_scan_error=getattr(switch, "last_scan_error", None),
         last_scan_error_code=getattr(switch, "last_scan_error_code", None),
+        ssh_host_key_status=ssh_host_key_status,
     )
 
 
@@ -1824,8 +1833,15 @@ async def list_switches(
         bucket = _vlan_counts.setdefault(row_switch_id, {})
         bucket[str(row_vlan)] = bucket.get(str(row_vlan), 0) + 1
 
+    # Host key status of every switch from one query (no query per switch).
+    _key_status = _ssh_host_keys_api.statuses_for_switches(db, switches)
+
     return [
-        _switch_response(s, vlan_device_counts=_vlan_counts.get(s.id, {}))
+        _switch_response(
+            s,
+            vlan_device_counts=_vlan_counts.get(s.id, {}),
+            ssh_host_key_status=_key_status.get(s.id),
+        )
         for s in switches
     ]
 
@@ -2059,6 +2075,9 @@ def _run_scan_inner(
     # was not part of this scan) tells us nothing about its devices.
     scanned_ok_switch_ids: set[int] = set()
     any_switch_failed = False
+    # Switches that failed in this run, as "name (code)" or "name", for the
+    # scan status and error message at the end.
+    failed_switches: list[str] = []
     # Count change-events emitted, for the audit log line at the end.
     events_emitted = 0
 
@@ -2089,6 +2108,7 @@ def _run_scan_inner(
             switch.last_scan_error_code = None
             switch.last_scan = datetime.now(timezone.utc)
             any_switch_failed = True
+            failed_switches.append(switch.name)
             # Still count as "done" for progress tracking.
             history.switches_done += 1
             db.commit()
@@ -2139,6 +2159,11 @@ def _run_scan_inner(
             )
             switch.last_scan = datetime.now(timezone.utc)
             any_switch_failed = True
+            failed_switches.append(
+                f"{switch.name} ({switch.last_scan_error_code})"
+                if switch.last_scan_error_code
+                else switch.name
+            )
             history.switches_done += 1
             db.commit()
             continue
@@ -2392,7 +2417,14 @@ def _run_scan_inner(
 
     # Mark the ScanHistory row finished. The row stays in the same
     # session and is committed together with the rest of the scan below.
-    history.status = "success"
+    # The status is honest about failed switches. There is no "partial"
+    # value (clients know pending, running, success and failure only):
+    # - every switch failed: "failure", error_message names them;
+    # - some switches failed: "success", error_message names the failed ones;
+    # - none failed: "success", error_message NULL.
+    all_failed = bool(switches) and len(failed_switches) == len(switches)
+    history.status = "failure" if all_failed else "success"
+    history.error_message = _scan_failure_message(failed_switches, len(switches))
     history.completed_at = datetime.now(timezone.utc)
     history.switch_count = len(switches)
     history.device_count = len(all_devices)
@@ -2414,6 +2446,8 @@ def _run_scan_inner(
             "devices_found": len(all_devices),
             "events_emitted": events_emitted,
             "trigger": trigger,
+            "switches_failed": len(failed_switches),
+            "status": history.status,
         },
         request_ip=request_ip,
     )
@@ -2434,12 +2468,34 @@ def _run_scan_inner(
     )
 
     return ScanResult(
-        success=True,
-        message="Scan completed successfully",
+        success=not all_failed,
+        message=history.error_message or "Scan completed successfully",
         devices_found=len(all_devices),
         devices=[DeviceResponse.model_validate(d) for d in all_devices],
         scan_id=scan_id,
     )
+
+
+# At most this many switch names in a scan's error message.
+_SCAN_FAILURE_NAMES_MAX = 10
+
+
+def _scan_failure_message(failed: List[str], total: int) -> Optional[str]:
+    """``error_message`` of a finished scan: which switches failed, or None.
+
+    The per-switch reason is on each switch (``last_scan_error``); this
+    message only names them, with the host key code where there is one.
+    """
+    if not failed:
+        return None
+    shown = ", ".join(failed[:_SCAN_FAILURE_NAMES_MAX])
+    more = len(failed) - _SCAN_FAILURE_NAMES_MAX
+    if more > 0:
+        shown += f" and {more} more"
+    if len(failed) == total:
+        noun = "the only switch" if total == 1 else f"all {total} switches"
+        return f"The scan failed for {noun}: {shown}."
+    return f"{len(failed)} of {total} switches failed: {shown}."
 
 
 def _run_scan(
@@ -6910,6 +6966,7 @@ ROLES: Dict[str, List[str]] = {
     "admin": [
         "switches:read",
         "switches:write",
+        "ssh_host_keys:manage",
         "devices:read",
         "devices:write",
         "scan:trigger",
@@ -6955,6 +7012,12 @@ ROUTE_PERMISSIONS: Dict[str, str] = {
     "POST /switches": "switches:write",
     "PUT /switches/{id}": "switches:write",
     "DELETE /switches/{id}": "switches:write",
+    "GET /switches/{id}/ssh-host-key": "switches:read",
+    "POST /switches/{id}/ssh-host-key/probe": "ssh_host_keys:manage",
+    "POST /dhcp/sources/{id}/ssh-host-key/probe": "ssh_host_keys:manage",
+    "GET /ssh-host-keys": "ssh_host_keys:manage",
+    "POST /ssh-host-keys/{id}/trust": "ssh_host_keys:manage",
+    "DELETE /ssh-host-keys/{id}": "ssh_host_keys:manage",
     "GET /devices": "devices:read",
     "GET /devices.csv": "devices:read",
     "GET /history": "devices:read",
@@ -8056,7 +8119,7 @@ def get_admin_system(
         pass
 
     return {
-        "version": "0.1.0",
+        "version": app.version,
         "python_version": sys.version,
         "db_url_kind": db_url_kind,
         "db_size_mb": db_size_mb,
@@ -8570,6 +8633,9 @@ class DhcpSourceResponse(BaseModel):
     # Machine-readable reason of last_error, for example
     # "ssh_host_key_changed". NULL when there is none.
     last_error_code: Optional[str] = None
+    # True when this source connects over SSH, so it has an SSH host key
+    # (GET /dhcp/sources/{id}/ssh-host-key).
+    uses_ssh: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -8596,6 +8662,7 @@ def _serialise_source(row: DhcpSource) -> DhcpSourceResponse:
         last_seen=row.last_seen,
         last_error=row.last_error,
         last_error_code=row.last_error_code,
+        uses_ssh=_ssh_host_keys_api.dhcp_source_uses_ssh(row),
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -9063,7 +9130,8 @@ async def test_ai_config(
         # server log and to last_error, which the provider card shows.
         logger.warning(
             "AI config %d probe failed: %s",
-            config_id,
+            # The stored row id, not the path parameter (py/log-injection).
+            cfg.id,
             log_safe(cfg.last_error),
         )
         return {
@@ -10130,7 +10198,7 @@ def export_ai_conversation_html(
     org_row = db.query(OrganizationSettings).filter_by(id=1).first()
     org_name = (org_row.name if org_row and org_row.name else None) or "NETMapper"
 
-    _app_version = "0.1.0"
+    _app_version = app.version
     export_date = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     conv_title = _html_module.escape(conv.title or "(untitled)")
     provider_str = _html_module.escape(conv.provider)

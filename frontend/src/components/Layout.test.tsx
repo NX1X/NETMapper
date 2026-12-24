@@ -129,17 +129,19 @@ describe('<Layout />', () => {
 // a tooltip appears within ~1 second.
 
 describe('<Layout /> - logo and nav tooltips', () => {
-  it('renders the logo img with alt="NETMapper"', () => {
+  it('renders the inline NETMapper mark when no org logo is set', () => {
     render(
       <Layout currentPage="dashboard" onNavigate={() => {}}>
         <div>content</div>
       </Layout>
     );
-    // The logo appears in both the permanent and temporary drawers.
-    const logos = screen.getAllByAltText('NETMapper');
+    // The logo appears in both the permanent and temporary drawers. With no
+    // org logo it is the inline BrandMark SVG, not an <img> to /logo.svg.
+    const logos = screen.getAllByTestId('drawer-logo');
     expect(logos.length).toBeGreaterThan(0);
-    logos.forEach((img) => {
-      expect(img).toHaveAttribute('src', '/logo.svg');
+    logos.forEach((logo) => {
+      expect(logo.tagName.toLowerCase()).toBe('svg');
+      expect(logo).toHaveAttribute('aria-hidden', 'true');
     });
   });
 

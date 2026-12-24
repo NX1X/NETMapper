@@ -151,6 +151,34 @@ class TestDiffSchema:
         drift = diff_schema(eng, orm_meta)
         assert drift == [], f"Expected no drift (alembic_version skipped), got: {drift}"
 
+    def test_reserved_migration_tables_not_reported(self):
+        """Migration 0029 creates two reserved tables with no Core model.
+
+        A clean database has them, so they must not give a warning.
+        """
+        live_meta = MetaData()
+        for name in ("license_records", "license_check_attempts"):
+            Table(name, live_meta, Column("id", Integer, primary_key=True))
+        eng = _fresh_engine()
+        live_meta.create_all(eng)
+
+        drift = diff_schema(eng, MetaData())
+        assert drift == [], f"Reserved tables should not be reported, got: {drift}"
+
+    def test_reserved_table_checked_when_mapped(self):
+        """If the metadata maps a reserved table, its columns are checked."""
+        live_meta = MetaData()
+        Table("license_records", live_meta, Column("id", Integer, primary_key=True))
+        eng = _fresh_engine()
+        live_meta.create_all(eng)
+
+        orm_meta = _meta_with_table("license_records", Column("key", String(64)))
+        drift = diff_schema(eng, orm_meta)
+        assert any(
+            d.severity == "error" and d.table == "license_records" and d.column == "key"
+            for d in drift
+        ), f"Expected a missing-column error, got: {drift}"
+
     def test_partition_children_skipped(self):
         """Postgres partition-child tables are skipped (avoids a false positive).
 

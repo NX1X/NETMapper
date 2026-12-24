@@ -11,7 +11,9 @@
 //   - Navigation requests (Accept: text/html) that fail offline ->
 //     serve cached /offline.html.
 
-const CACHE_NAME = 'netmapper-v1';
+// Bump the version when a precached file changes (v2: the new logo), so
+// installed apps drop the old cache on activate.
+const CACHE_NAME = 'netmapper-v2';
 
 // Resources pre-cached on install.
 const PRECACHE_URLS = [

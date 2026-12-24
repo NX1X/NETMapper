@@ -34,7 +34,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from netmapper.ssh_host_keys import HostKeyError, apply_host_key_policy
 
@@ -165,6 +165,13 @@ class WindowsServerProvider(DhcpProvider):
     """Windows Server DHCP provider with ssh/winrm transport."""
 
     kind = "windows"
+    # Only the ssh transport (the default) uses SSH; WinRM does not.
+    uses_ssh = True
+
+    def ssh_endpoint(self, source: Any) -> Optional[Tuple[str, int]]:
+        if (source.transport or "ssh").lower() != "ssh":
+            return None
+        return source.hostname, int(source.port or 22)
 
     async def fetch_leases(self, source: Any) -> List[LeaseDict]:
         transport = (source.transport or "ssh").lower()

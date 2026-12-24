@@ -145,6 +145,35 @@ describe("useStartScan", () => {
     expect(result.current.scanning).toBe(false);
   });
 
+  it("success with failed switches: shows a warning that names them", async () => {
+    mockGetStatus.mockResolvedValue(
+      makeProgress({
+        status: 'success',
+        device_count: 7,
+        percent: 100,
+        error_message: '1 of 2 switches failed: core-1 (ssh_host_key_changed).',
+      })
+    );
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      result.current.handleScan();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.snackbar.severity).toBe("warning");
+    expect(result.current.snackbar.message).toContain("7 devices");
+    expect(result.current.snackbar.message).toContain("core-1 (ssh_host_key_changed)");
+    expect(result.current.scanning).toBe(false);
+  });
+
   it("409 path: joins existing scan, shows info snackbar, starts polling", async () => {
     mockStart.mockRejectedValue(
       new ApiError('Scan in progress', 409, { detail: 'Scan in progress', scan_id: 99 })

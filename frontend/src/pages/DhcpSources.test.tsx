@@ -26,6 +26,12 @@ vi.mock('../services/api', () => ({
     test: vi.fn(),
     refresh: vi.fn(),
   },
+  sshHostKeyApi: {
+    getForDhcpSource: vi.fn(),
+    trust: vi.fn(),
+    forget: vi.fn(),
+    probeDhcpSource: vi.fn(),
+  },
 }));
 
 vi.mock('date-fns', async () => {
@@ -34,7 +40,7 @@ vi.mock('date-fns', async () => {
 });
 
 import { DhcpSources } from './DhcpSources';
-import { dhcpSourceApi } from '../services/api';
+import { dhcpSourceApi, sshHostKeyApi } from '../services/api';
 
 const mockedList = vi.mocked(dhcpSourceApi.list);
 const mockedKinds = vi.mocked(dhcpSourceApi.kinds);
@@ -250,5 +256,76 @@ describe('<DhcpSources /> - Settings sub-tab', () => {
     expect(confirmStub).toHaveBeenCalled();
     await waitFor(() => expect(mockedRemove).toHaveBeenCalledWith(1));
     confirmStub.mockRestore();
+  });
+});
+
+describe('<DhcpSources /> - SSH host key', () => {
+  const HOST_KEY = {
+    id: 3,
+    host: 'dhcp.example.test',
+    port: 22,
+    status: 'trusted' as const,
+    key_type: 'ssh-ed25519',
+    fingerprint_sha256: 'SHA256:dhcpKey',
+    public_key_openssh: 'ssh-ed25519 AAAA',
+    trust_source: 'first_use' as const,
+    trusted_at: null,
+    trusted_by: 'system',
+    first_seen_at: null,
+    last_seen_at: null,
+    pending: null,
+  };
+
+  it('offers the Host key button only for sources that use SSH', async () => {
+    mockedList.mockResolvedValueOnce([
+      _row({ id: 1, name: 'core-kea', uses_ssh: false }),
+      _row({ id: 2, name: 'isc-dhcpd', kind: 'dhcpd', hostname: 'dhcp.example.test', port: 22, uses_ssh: true }),
+    ]);
+    vi.mocked(sshHostKeyApi.getForDhcpSource).mockResolvedValue(HOST_KEY);
+    render(<DhcpSources />);
+    await screen.findByText('isc-dhcpd');
+    expect(screen.queryByRole('button', { name: 'SSH host key of core-kea' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'SSH host key of isc-dhcpd' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/SSH host key: isc-dhcpd/)).toBeInTheDocument();
+    expect(await within(dialog).findByTestId('ssh-host-key-fingerprint')).toHaveTextContent(
+      'SHA256:dhcpKey',
+    );
+    expect(sshHostKeyApi.getForDhcpSource).toHaveBeenCalledWith(2);
+  });
+
+  it('a host key error code gets its own chip that opens the key dialog', async () => {
+    mockedList.mockResolvedValueOnce([
+      _row({
+        id: 2,
+        name: 'isc-dhcpd',
+        kind: 'dhcpd',
+        uses_ssh: true,
+        last_error: 'SSH host key changed',
+        last_error_code: 'ssh_host_key_changed',
+      }),
+    ]);
+    vi.mocked(sshHostKeyApi.getForDhcpSource).mockResolvedValue({
+      ...HOST_KEY,
+      status: 'changed',
+      pending: {
+        key_type: 'ssh-rsa',
+        fingerprint_sha256: 'SHA256:newKey',
+        reason: 'changed',
+        first_seen_at: null,
+        last_seen_at: null,
+        seen_count: 2,
+        public_key_openssh: 'ssh-rsa BBBB',
+      },
+    });
+    render(<DhcpSources />);
+    const chip = await screen.findByTestId('dhcp-host-key-error-2');
+    expect(chip).toHaveTextContent('Host key');
+    await userEvent.click(chip);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByTestId('ssh-host-key-presented-fp')).toHaveTextContent(
+      'SHA256:newKey',
+    );
   });
 });
