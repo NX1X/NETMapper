@@ -27,6 +27,25 @@ version number means and how deprecations work.
 - The Switches page help now explains SSH host keys and links to the SSH
   host keys guide.
 
+- The "last used" time of an API token is now saved. Before, it stayed
+  empty, so you could not see which tokens were still in use. The time is
+  written at most once a minute per token, on its own connection.
+- The schema self-check no longer warns about `license_records` and
+  `license_check_attempts` on a clean database. Migration 0029 creates
+  these reserved tables, and Core has no model for them. The tables stay.
+- A re-run of `install.sh` on a host that already has an admin user now
+  exits 0 and says that an admin exists. Before, it exited 1 after the
+  stack had started. The checks before the start are unchanged.
+- `upgrade.sh` now counts the same tables as `rollback.sh` reads from a
+  backup. It counted the partitioned parent `device_observation` as well,
+  so it showed one table more and counted those rows twice. The data and
+  the copy check were not affected.
+
+### Changed
+- Release notes no longer repeat the install steps. They link to the
+  install and upgrade guides on netmapper.nx1xlab.dev, and keep the
+  release's image values, signatures and checksums.
+
 ## [0.2.0] - 2026-12-24
 
 Database and SSH release. The database image moves from PostgreSQL 16 to

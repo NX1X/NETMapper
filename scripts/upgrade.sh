@@ -520,9 +520,13 @@ pg_wait() {
 
 # pg_counts CONTAINER : print "schema.table|rows" for every table of the
 # NETMapper database, sorted. Uses psql's \gexec, so it needs no extension
-# and no XML function.
+# and no XML function. Only tables that hold rows (relkind 'r', partitions
+# included) are counted, the same set as the COPY blocks of a pg_dump. A
+# partitioned parent such as device_observation holds no rows itself:
+# counting it too gave one table more than rollback.sh reads from a backup,
+# and counted its rows twice.
 pg_counts() {
-  printf '%s\n' "SELECT format('SELECT %L, count(*) FROM %I.%I', table_schema || '.' || table_name, table_schema, table_name) FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY table_schema, table_name \\gexec" \
+  printf '%s\n' "SELECT format('SELECT %L, count(*) FROM ONLY %I.%I', n.nspname || '.' || c.relname, n.nspname, c.relname) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' ORDER BY n.nspname, c.relname \\gexec" \
     | docker exec -i "$1" psql -X -q -A -t -v ON_ERROR_STOP=1 \
         -h /var/run/postgresql -U "$PG_SU" -d "$PG_DB"
 }

@@ -320,6 +320,75 @@ class TestApiTokenEndpoints:
         test_db.refresh(row)
         assert row.last_used_at is not None
 
+    def test_last_used_at_is_committed_and_throttled(self, client, test_db):
+        """The stamp survives a rollback of the request session, and a
+        second use within a minute does not write it again."""
+        from netmapper.auth import API_TOKEN_LAST_USED_INTERVAL
+        from netmapper.database import ApiToken
+
+        _, headers = _make_admin_and_headers(client, test_db)
+        body = client.post(
+            "/admin/api-tokens",
+            json={"name": "persist-test", "scope": "read"},
+            headers=headers,
+        ).json()
+        token_id = body["id"]
+        client.cookies.clear()
+        api_headers = {"Authorization": f"Bearer {body['plaintext_token']}"}
+
+        assert client.get("/auth/me", headers=api_headers).status_code == 200
+        # A GET request never commits. A rollback drops anything that was
+        # only flushed, so the stamp must already be committed.
+        test_db.rollback()
+        test_db.expire_all()
+        first = test_db.get(ApiToken, token_id).last_used_at
+        assert first is not None
+
+        # Second use within the interval: no new write.
+        assert client.get("/auth/me", headers=api_headers).status_code == 200
+        test_db.rollback()
+        test_db.expire_all()
+        assert test_db.get(ApiToken, token_id).last_used_at == first
+
+        # Move the stamp back past the interval: the next use writes again.
+        old = first - API_TOKEN_LAST_USED_INTERVAL - timedelta(seconds=5)
+        test_db.get(ApiToken, token_id).last_used_at = old
+        test_db.commit()
+        assert client.get("/auth/me", headers=api_headers).status_code == 200
+        test_db.rollback()
+        test_db.expire_all()
+        assert test_db.get(ApiToken, token_id).last_used_at > old
+
+    def test_last_used_at_write_failure_does_not_refuse_token(
+        self, client, test_db, monkeypatch
+    ):
+        """A failed stamp write is logged; the valid token still works."""
+        from sqlalchemy.exc import OperationalError
+
+        import netmapper.auth as auth_mod
+        from netmapper.database import ApiToken
+
+        _, headers = _make_admin_and_headers(client, test_db)
+        body = client.post(
+            "/admin/api-tokens",
+            json={"name": "stamp-fail", "scope": "read"},
+            headers=headers,
+        ).json()
+        client.cookies.clear()
+
+        def _boom(*_a, **_kw):
+            raise OperationalError("UPDATE api_tokens", {}, Exception("db down"))
+
+        monkeypatch.setattr(auth_mod, "update", _boom)
+        resp = client.get(
+            "/auth/me",
+            headers={"Authorization": f"Bearer {body['plaintext_token']}"},
+        )
+        assert resp.status_code == 200
+        test_db.rollback()
+        test_db.expire_all()
+        assert test_db.get(ApiToken, body["id"]).last_used_at is None
+
     def test_rotate_issues_new_plaintext_old_rejected(self, client, test_db):
         """POST .../rotate returns new plaintext; old token is rejected immediately."""
         _, headers = _make_admin_and_headers(client, test_db)
