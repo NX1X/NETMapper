@@ -15,6 +15,12 @@ version number means and how deprecations work.
   install and upgrade guides on netmapper.nx1xlab.dev, and keep the
   release's image values, signatures and checksums.
 
+### Fixed
+- The log line for a failed AI provider connection test writes the stored
+  config id, not the id from the request path (code scanning,
+  log injection). The path id is already checked as an integer, so no log
+  line could be forged before. No credential rotation or re-deploy needed.
+
 ## [0.2.0] - 2026-12-24
 
 Database and SSH release. The database image moves from PostgreSQL 16 to

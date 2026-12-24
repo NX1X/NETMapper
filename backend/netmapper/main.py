@@ -9090,7 +9090,8 @@ async def test_ai_config(
         # server log and to last_error, which the provider card shows.
         logger.warning(
             "AI config %d probe failed: %s",
-            config_id,
+            # The stored row id, not the path parameter (py/log-injection).
+            cfg.id,
             log_safe(cfg.last_error),
         )
         return {
