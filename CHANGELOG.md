@@ -25,7 +25,6 @@ version number means and how deprecations work.
   ring (pale navy in dark mode), never the accent colour. Button ripples are
   off. KPI numbers on the Dashboard and Admin tiles are now in the body text
   colour; the tile colour stays on the icon.
-
 - **New palette and fonts, the same as the website.** The web app uses the
   Field Notebook colours: navy (`#1f3a5f`, pale navy `#a9c1e0` in dark
   mode) on a warm paper ground (`#f7f4ee`, ink `#14181e` in dark mode), and
@@ -44,6 +43,20 @@ version number means and how deprecations work.
   "not set". A colour with less than 3:1 contrast on the page ground is
   darkened (light mode) or lightened (dark mode) until it reaches 3:1; the
   settings page says when that happens.
+
+### Added
+
+- **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
+  check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
+  and the dark theme. It also covers Statistics, DHCP Sources, Admin and the
+  login screen. Critical and serious findings still fail the job. The new
+  `frontend/e2e/95-visual-snapshots.spec.ts` takes full-page screenshots of
+  ten screens in both themes. The E2E workflow uploads them as the
+  `visual-snapshots` artifact for 14 days. The screenshots are for review
+  by eye; no pixel comparison fails the job. The chart tooltips on
+  Statistics and the Dashboard now use the theme's text and paper colours:
+  the series colours on a white panel failed the text contrast check, and
+  in dark mode the label was light text on white.
 
 ## [0.2.1] - 2026-12-24
 
