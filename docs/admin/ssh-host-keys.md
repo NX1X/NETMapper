@@ -102,6 +102,16 @@ A scan or poll that the key check refused fails with one of these codes:
   key store, so it did not connect. Check the database and the backend
   log.
 
+When an admin trusts or forgets the key of an endpoint, NETMapper clears
+these codes on every switch and DHCP source that connects to that host and
+port. The "key refused" alert then goes away. The switch keeps the status
+of its last scan until the next scan.
+
+A scan whose switches all failed has the status `failure`. A scan where
+only some switches failed has the status `success`. In both cases the
+`error_message` of the scan (`GET /scans/{scan_id}`) names the failed
+switches, with the host key code when there is one.
+
 ## Check a fingerprint on the device
 
 NETMapper shows the SHA256 fingerprint of a key, for example
@@ -153,7 +163,9 @@ and run `ssh-keygen -E md5 -lf <file>` to print its MD5 fingerprint.
    on the device](#check-a-fingerprint-on-the-device)).
 6. If the two values match, click **Trust this key**.
 7. Read the fingerprint in the dialog again, then click **Trust this key**.
-8. Run a scan. The next scan uses the new key.
+8. Click **Scan now** in the panel, or run a scan later. The next scan uses
+   the new key. **Scan now** starts a scan of all active switches. If a
+   scan already runs, NETMapper shows the progress of that scan instead.
 
 If the values do not match, do not trust the key. Treat it as a possible
 attack, and check the network path to the device.

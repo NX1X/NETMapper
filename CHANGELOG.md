@@ -12,6 +12,20 @@ version number means and how deprecations work.
 
 ### Fixed
 
+- After an admin trusts or forgets an SSH host key, the "key refused"
+  alert goes away at once. NETMapper clears the host key error code on
+  every switch and DHCP source with that host and port. It does this in
+  the same transaction as the audit row, and the audit row lists them.
+- After **Trust this key**, the SSH host key panel on the switch page
+  offers **Scan now**. It uses the normal scan button flow: if a scan
+  already runs, it shows the progress of that scan.
+- A scan whose switches all failed now has the status `failure`, not
+  `success`. A scan where only some switches failed keeps the status
+  `success`. In both cases `error_message` names the failed switches, with
+  the host key code when there is one, and the scan message in the app
+  shows them. The API shape and the status values do not change.
+- The Switches page help now explains SSH host keys and links to the SSH
+  host keys guide.
 - The "last used" time of an API token is now saved. Before, it stayed
   empty, so you could not see which tokens were still in use. The time is
   written at most once a minute per token, on its own connection.

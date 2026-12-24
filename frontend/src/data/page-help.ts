@@ -1,6 +1,8 @@
 // Per-page help content for the ContextHelpDrawer.
 // Add a new entry here whenever a new page is added to the app.
 
+import { REPO_DOCS_URL } from '../branding';
+
 export interface PageHelp {
   /** Display title used as the drawer heading. */
   title: string;
@@ -10,7 +12,20 @@ export interface PageHelp {
   commonTasks: string[];
   /** The slug used to build the docs URL: https://netmapper.nx1xlab.dev/docs/<slug> */
   docsSlug: string;
+  /** Optional extra topics, each a short paragraph with an optional docs link. */
+  sections?: PageHelpSection[];
 }
+
+export interface PageHelpSection {
+  title: string;
+  body: string;
+  /** Full URL of a docs page about this topic. */
+  linkUrl?: string;
+  linkLabel?: string;
+}
+
+/** The SSH host keys guide in the public repository. */
+export const SSH_HOST_KEYS_DOCS_URL = `${REPO_DOCS_URL}/admin/ssh-host-keys.md`;
 
 export const PAGE_HELP: Record<string, PageHelp> = {
   dashboard: {
@@ -51,6 +66,15 @@ export const PAGE_HELP: Record<string, PageHelp> = {
       'Download the switch list as a CSV export',
     ],
     docsSlug: 'switches',
+    sections: [
+      {
+        title: 'SSH host keys',
+        body:
+          'NETMapper checks the SSH host key of each switch before it logs in. If the key changed, or no key is trusted under the strict policy, the scan of that switch is refused and no credentials are sent. The switch then shows a "Key changed" or "Key untrusted" chip. Open the switch, compare the fingerprint in the SSH host key panel with the device, and trust the key only if they match.',
+        linkUrl: SSH_HOST_KEYS_DOCS_URL,
+        linkLabel: 'Read the SSH host keys guide',
+      },
+    ],
   },
   topology: {
     title: 'Topology',

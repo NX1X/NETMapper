@@ -1278,7 +1278,9 @@ class ScanHistory(Base):
 
     ``trigger`` is the string discriminator ``"manual"`` or ``"scheduled"``.
     ``status`` walks ``pending`` -> ``running`` -> (``success`` | ``failure``).
-    ``error_message`` is populated only on failure. The internal scan worker
+    ``failure`` means the scan crashed or every switch failed.
+    ``error_message`` is set on failure, and on a ``success`` where some
+    switches failed (it names them); NULL otherwise. The internal scan worker
     writes the row at start and updates it at end - all in the same
     SQLAlchemy session as the scan side-effects so a session rollback
     rolls the history row back with it.

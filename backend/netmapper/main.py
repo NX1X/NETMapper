@@ -2075,6 +2075,9 @@ def _run_scan_inner(
     # was not part of this scan) tells us nothing about its devices.
     scanned_ok_switch_ids: set[int] = set()
     any_switch_failed = False
+    # Switches that failed in this run, as "name (code)" or "name", for the
+    # scan status and error message at the end.
+    failed_switches: list[str] = []
     # Count change-events emitted, for the audit log line at the end.
     events_emitted = 0
 
@@ -2105,6 +2108,7 @@ def _run_scan_inner(
             switch.last_scan_error_code = None
             switch.last_scan = datetime.now(timezone.utc)
             any_switch_failed = True
+            failed_switches.append(switch.name)
             # Still count as "done" for progress tracking.
             history.switches_done += 1
             db.commit()
@@ -2155,6 +2159,11 @@ def _run_scan_inner(
             )
             switch.last_scan = datetime.now(timezone.utc)
             any_switch_failed = True
+            failed_switches.append(
+                f"{switch.name} ({switch.last_scan_error_code})"
+                if switch.last_scan_error_code
+                else switch.name
+            )
             history.switches_done += 1
             db.commit()
             continue
@@ -2408,7 +2417,14 @@ def _run_scan_inner(
 
     # Mark the ScanHistory row finished. The row stays in the same
     # session and is committed together with the rest of the scan below.
-    history.status = "success"
+    # The status is honest about failed switches. There is no "partial"
+    # value (clients know pending, running, success and failure only):
+    # - every switch failed: "failure", error_message names them;
+    # - some switches failed: "success", error_message names the failed ones;
+    # - none failed: "success", error_message NULL.
+    all_failed = bool(switches) and len(failed_switches) == len(switches)
+    history.status = "failure" if all_failed else "success"
+    history.error_message = _scan_failure_message(failed_switches, len(switches))
     history.completed_at = datetime.now(timezone.utc)
     history.switch_count = len(switches)
     history.device_count = len(all_devices)
@@ -2430,6 +2446,8 @@ def _run_scan_inner(
             "devices_found": len(all_devices),
             "events_emitted": events_emitted,
             "trigger": trigger,
+            "switches_failed": len(failed_switches),
+            "status": history.status,
         },
         request_ip=request_ip,
     )
@@ -2450,12 +2468,34 @@ def _run_scan_inner(
     )
 
     return ScanResult(
-        success=True,
-        message="Scan completed successfully",
+        success=not all_failed,
+        message=history.error_message or "Scan completed successfully",
         devices_found=len(all_devices),
         devices=[DeviceResponse.model_validate(d) for d in all_devices],
         scan_id=scan_id,
     )
+
+
+# At most this many switch names in a scan's error message.
+_SCAN_FAILURE_NAMES_MAX = 10
+
+
+def _scan_failure_message(failed: List[str], total: int) -> Optional[str]:
+    """``error_message`` of a finished scan: which switches failed, or None.
+
+    The per-switch reason is on each switch (``last_scan_error``); this
+    message only names them, with the host key code where there is one.
+    """
+    if not failed:
+        return None
+    shown = ", ".join(failed[:_SCAN_FAILURE_NAMES_MAX])
+    more = len(failed) - _SCAN_FAILURE_NAMES_MAX
+    if more > 0:
+        shown += f" and {more} more"
+    if len(failed) == total:
+        noun = "the only switch" if total == 1 else f"all {total} switches"
+        return f"The scan failed for {noun}: {shown}."
+    return f"{len(failed)} of {total} switches failed: {shown}."
 
 
 def _run_scan(

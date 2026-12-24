@@ -9,6 +9,8 @@ export const WEBSITE_URL = 'https://netmapper.nx1xlab.dev';
 export const CONTACT_URL = 'https://nx1xlab.dev/contact';
 export const ISSUES_URL = 'https://github.com/NX1X/NETMapper/issues';
 export const NEW_ISSUE_URL = `${ISSUES_URL}/new`;
+/** The docs/ folder of the public repository, for guides the website does not host. */
+export const REPO_DOCS_URL = 'https://github.com/NX1X/NETMapper/blob/main/docs';
 
 export const CONTACT_LABEL = 'Contact NX1X LAB';
 
