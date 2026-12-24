@@ -1,133 +1,168 @@
-// Material-UI Theme Configuration
+// Material-UI theme: the Field Notebook look.
+//
+// Token values come from theme/tokens.ts (the brand kit's style language,
+// the same values the website uses). This file maps them onto the MUI
+// palette, typography, shape and shadows.
 
 export { Z_INDEX } from './zIndex';
+export {
+  DEFAULT_ACCENT,
+  DEFAULT_ACCENT_DARK,
+  isUnsetAccent,
+  resolveAccent,
+  type ResolvedAccent,
+} from './accent';
+export { DARK, FONT, LIGHT, RADIUS, SOFT_SHADOW, tokensFor, type NmTokens } from './tokens';
 
-import { createTheme, type PaletteMode } from '@mui/material';
+import { createTheme, type PaletteMode, type Shadows } from '@mui/material';
+import { resolveAccent } from './accent';
+import { contrast, mix } from './contrast';
+import { cssVariables, FONT, RADIUS, SOFT_SHADOW, tokensFor } from './tokens';
 
-// Default light-mode primary. #1565c0 clears WCAG AA (4.5:1) for small
-// text on both #ffffff (5.75:1) and #f5f5f5 (5.27:1); the old #1976d2
-// only reached 4.22:1 on #f5f5f5, which axe flags on outlined buttons
-// and chips rendered on the page background.
-export const DEFAULT_LIGHT_PRIMARY = '#1565c0';
+// Navy. The admin accent no longer replaces it.
+export const DEFAULT_LIGHT_PRIMARY = '#1f3a5f';
+export const DEFAULT_DARK_PRIMARY = '#a9c1e0';
 
-// Secondary is the deeper brand blue, not the MUI default crimson/pink.
-// Red means "down" in the brand kit, so a crimson scan chip read as an
-// alarm. One hue keeps scanning and the avatar on-brand.
-export const DEFAULT_LIGHT_SECONDARY = '#0d4f9e';
-export const DEFAULT_DARK_SECONDARY = '#bbdefb';
+// Secondary is the deeper navy (kit token --nm-brand-hover), not the MUI
+// default crimson or pink. White on #0f2440 is 15.59:1; #0f2440 on the
+// ground #f7f4ee is 14.20:1. Dark: #c7d7ec on #14181e is 12.18:1.
+export const DEFAULT_LIGHT_SECONDARY = '#0f2440';
+export const DEFAULT_DARK_SECONDARY = '#c7d7ec';
 
-// accentColor overrides the primary.main color when set.
-// Light/dark variants are derived from the custom color by MUI's
-// color utility when not specified, so we only override `main`.
-export const getTheme = (mode: PaletteMode, accentColor?: string) =>
-  createTheme({
+// Shadows: none, except the levels MUI uses for floating layers (Snackbar 6,
+// Menu, Popover and Select 8, Dialog 24), which get the one soft shadow.
+const FLOATING_ELEVATIONS = new Set([6, 8, 24]);
+
+function shadowsFor(mode: PaletteMode): Shadows {
+  return Array.from({ length: 25 }, (_, i) =>
+    FLOATING_ELEVATIONS.has(i) ? SOFT_SHADOW[mode] : 'none',
+  ) as Shadows;
+}
+
+// Text colour for a fill: whichever of the two inks reads better on it.
+function inkOn(fill: string): string {
+  return contrast('#ffffff', fill) >= contrast('#14181e', fill) ? '#ffffff' : '#14181e';
+}
+
+// accentColor is the admin's stored accent (Settings > Organization). It now
+// sets palette.accent only; navy stays the primary colour. A legacy blue or
+// an empty value gives the brand amber; a colour below 3:1 on the ground is
+// adjusted (see accent.ts).
+export const getTheme = (mode: PaletteMode, accentColor?: string) => {
+  const t = tokensFor(mode);
+  const accent = resolveAccent(mode, accentColor).color;
+  const nm = {
+    ...t,
+    accent,
+    mode,
+    radius: RADIUS,
+    font: FONT,
+    softShadow: SOFT_SHADOW[mode],
+  };
+
+  return createTheme({
+    nm,
     palette: {
       mode,
-      ...(mode === 'light'
-        ? {
-            // Light mode colors
-            primary: {
-              main: accentColor || DEFAULT_LIGHT_PRIMARY,
-              light: '#42a5f5',
-              dark: '#0d47a1',
-            },
-            // Brand blue, deeper (kit token --nm-brand-hover). White text
-            // on #0d4f9e is 7.99:1; #0d4f9e on #f5f5f5 is 7.33:1.
-            secondary: {
-              main: DEFAULT_LIGHT_SECONDARY,
-              light: '#1565c0',
-              dark: '#0a3d7a',
-              contrastText: '#ffffff',
-            },
-            background: {
-              default: '#f5f5f5',
-              paper: '#ffffff',
-            },
-            success: {
-              main: '#2e7d32',
-            },
-            error: {
-              main: '#d32f2f',
-            },
-            warning: {
-              main: '#ed6c02',
-            },
-            info: {
-              main: '#0288d1',
-            },
-          }
-        : {
-            // Dark mode colors
-            primary: {
-              main: accentColor || '#90caf9',
-              light: '#a6d4fa',
-              dark: '#648dae',
-            },
-            // Pale brand blue. #bbdefb on #121212 is 13.34:1 and on
-            // #1e1e1e is 11.87:1; dark text on it is 14.95:1.
-            secondary: {
-              main: DEFAULT_DARK_SECONDARY,
-              light: '#e3f2fd',
-              dark: '#90caf9',
-              contrastText: 'rgba(0, 0, 0, 0.87)',
-            },
-            background: {
-              default: '#121212',
-              paper: '#1e1e1e',
-            },
-            success: {
-              main: '#66bb6a',
-            },
-            error: {
-              main: '#f44336',
-            },
-            warning: {
-              main: '#ffa726',
-            },
-            info: {
-              main: '#29b6f6',
-            },
-          }),
+      primary: {
+        main: t.brand,
+        dark: t.brandHover,
+        contrastText: t.onBrand,
+      },
+      secondary: {
+        main: mode === 'dark' ? DEFAULT_DARK_SECONDARY : DEFAULT_LIGHT_SECONDARY,
+        contrastText: t.onBrand,
+      },
+      accent: {
+        main: accent,
+        light: mix(accent, '#ffffff', 0.3),
+        dark: mix(accent, '#000000', 0.3),
+        contrastText: inkOn(accent),
+      },
+      background: {
+        default: t.surface,
+        paper: t.surfaceRaised,
+      },
+      text: {
+        primary: t.text,
+        secondary: t.textMuted,
+      },
+      divider: t.border,
+      // `light` is the chip fill and `main` the chip text, so a status
+      // chip can use light as background and main as foreground.
+      success: { main: t.ok, light: t.okBg, contrastText: t.onDown },
+      warning: { main: t.warn, light: t.warnBg, contrastText: t.onDown },
+      error: { main: t.down, light: t.downBg, contrastText: t.onDown },
+      info: { main: t.new, light: t.newBg, contrastText: t.onBrand },
     },
     typography: {
-      fontFamily: [
-        '-apple-system',
-        'BlinkMacSystemFont',
-        '"Segoe UI"',
-        'Roboto',
-        '"Helvetica Neue"',
-        'Arial',
-        'sans-serif',
-      ].join(','),
-      h1: {
-        fontSize: '2.5rem',
+      fontFamily: FONT.sans,
+      fontSize: 14,
+      h1: { fontFamily: FONT.sans, fontSize: '2.25rem', fontWeight: 600, lineHeight: 1.2 },
+      h2: { fontFamily: FONT.sans, fontSize: '1.875rem', fontWeight: 600, lineHeight: 1.25 },
+      h3: { fontFamily: FONT.sans, fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.3 },
+      // Page titles: Source Serif 4 600, 30px, in navy.
+      h4: {
+        fontFamily: FONT.serif,
+        fontSize: '1.875rem',
         fontWeight: 600,
+        lineHeight: 1.2,
+        letterSpacing: 0,
+        color: t.brand,
       },
-      h2: {
+      // Section and card headings: Source Sans 3 600.
+      h5: { fontFamily: FONT.sans, fontSize: '1.125rem', fontWeight: 600, lineHeight: 1.35 },
+      h6: { fontFamily: FONT.sans, fontSize: '1rem', fontWeight: 600, lineHeight: 1.35 },
+      subtitle1: { fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.4 },
+      subtitle2: { fontSize: '0.8125rem', fontWeight: 600, lineHeight: 1.3 },
+      body1: { fontSize: '0.9375rem', lineHeight: 1.5 },
+      body2: { fontSize: '0.875rem', lineHeight: 1.4 },
+      caption: { fontSize: '0.8125rem', lineHeight: 1.4 },
+      // Labels and table headers: 13px 600, no uppercase.
+      overline: {
+        fontSize: '0.8125rem',
+        fontWeight: 600,
+        lineHeight: 1.3,
+        letterSpacing: 0,
+        textTransform: 'none',
+      },
+      button: { fontSize: '0.875rem', fontWeight: 600, textTransform: 'none' },
+      kpi: {
+        fontFamily: FONT.serif,
         fontSize: '2rem',
         fontWeight: 600,
+        lineHeight: 1.1,
+        fontVariantNumeric: 'tabular-nums',
       },
-      h3: {
-        fontSize: '1.75rem',
-        fontWeight: 600,
-      },
-      h4: {
-        fontSize: '1.5rem',
-        fontWeight: 600,
-      },
-      h5: {
-        fontSize: '1.25rem',
-        fontWeight: 600,
-      },
-      h6: {
-        fontSize: '1rem',
-        fontWeight: 600,
+      mono: {
+        fontFamily: FONT.mono,
+        fontSize: '0.8125rem',
+        fontWeight: 400,
+        lineHeight: 1.4,
+        fontVariantLigatures: 'none',
+        fontVariantNumeric: 'tabular-nums',
       },
     },
     shape: {
-      borderRadius: 8,
+      borderRadius: RADIUS.card,
     },
+    shadows: shadowsFor(mode),
     components: {
+      MuiCssBaseline: {
+        styleOverrides: {
+          // The tokens of the active mode as --nm-* variables, for plain
+          // CSS (src/index.css) and the few sx values that need them.
+          ':root': {
+            ...cssVariables(nm),
+            colorScheme: mode,
+          },
+        },
+      },
+      MuiTypography: {
+        defaultProps: {
+          variantMapping: { kpi: 'div', mono: 'span' },
+        },
+      },
       MuiButton: {
         styleOverrides: {
           root: {
@@ -136,19 +171,6 @@ export const getTheme = (mode: PaletteMode, accentColor?: string) =>
           },
         },
       },
-      MuiCard: {
-        styleOverrides: {
-          root: {
-            boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
-          },
-        },
-      },
-      MuiAppBar: {
-        styleOverrides: {
-          root: {
-            boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
-          },
-        },
-      },
     },
   });
+};

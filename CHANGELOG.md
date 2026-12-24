@@ -10,6 +10,27 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+
+- **New palette and fonts, the same as the website.** The web app uses the
+  Field Notebook colours: navy (`#1f3a5f`, pale navy `#a9c1e0` in dark
+  mode) on a warm paper ground (`#f7f4ee`, ink `#14181e` in dark mode), and
+  earthy status colours for online, warning and offline. Text is Source
+  Sans 3, page titles are Source Serif 4, and data can use IBM Plex Mono.
+  The three font files are vendored unmodified from Adobe and IBM (SIL OFL
+  1.1) in `frontend/public/fonts/`, with their licences and checksums; see
+  `docs/fonts.md`. No font CDN, so air-gapped installs keep working. Corners
+  are rounder (12px) and only menus and dialogs keep a shadow. The global
+  focus ring is now 2px in navy (pale navy in dark mode).
+- **The organization accent colour now only marks things.** In
+  **Settings > Organization**, "Accent colour" marks the active page and
+  items that need attention. It no longer replaces the navy of buttons,
+  links and the top bar. The default is amber (`#c77700`, `#e29a2f` in dark
+  mode). A stored `#1565c0` or `#1976d2`, the old default blue, counts as
+  "not set". A colour with less than 3:1 contrast on the page ground is
+  darkened (light mode) or lightened (dark mode) until it reaches 3:1; the
+  settings page says when that happens.
+
 ### Added
 
 - **E2E: accessibility checks in dark mode, and visual snapshots.** The axe

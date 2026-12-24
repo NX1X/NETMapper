@@ -48,6 +48,10 @@
     -->
     <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self';" />
+    <!-- The two faces above the fold (docs/fonts.md). Font preloads need
+         crossorigin even on the same origin. -->
+    <link rel="preload" href="/fonts/source-sans-3/SourceSans3VF-Upright.ttf.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/source-serif-4/SourceSerif4Display-Semibold.ttf.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <div id="root"></div>
