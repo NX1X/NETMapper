@@ -198,6 +198,37 @@ The script:
 
 If any step fails, it prints the step number and the rollback command.
 
+### 0.3.0: a value saved in the UI wins over .env
+
+**Breaking in 0.3.0:** a value saved in the UI or through the API now
+wins over the same setting in `.env`. The `.env` value is the start value.
+Up to 0.2.x, `.env` won and the UI showed the field read-only.
+
+The new order, highest first:
+
+1. A value saved in **Settings > Advanced**, **Settings > Telemetry** or
+   **Settings > Logs** (audit retention).
+2. The variable in `.env`.
+3. The built-in default.
+
+Who is affected: deployments that set a knob in `.env` and expect it to
+override the UI. A value saved in the UI before the variable was added to
+`.env` now wins again. Audit retention is the exception: only a value
+saved from 0.3.0 on wins over `NETMAPPER_AUDIT_RETENTION_DAYS`.
+
+Before or after the upgrade:
+
+1. Open **Settings > Advanced** and **Settings > Telemetry**.
+2. Look for fields that say "Overrides .env value".
+3. Click **Use .env value** on each one that `.env` must control.
+
+To keep the old order, set `NETMAPPER_SETTINGS_ENV_LOCK=true` in `.env`
+and restart the backend. With the lock on, `.env` wins and the UI shows
+those fields read-only, as in 0.2.x.
+
+The JWT secret, the encryption key and the database URL stay in `.env`
+only. No credential rotation is needed.
+
 ### 0.2.0: PostgreSQL 18
 
 **Breaking in 0.2.0:** the database is PostgreSQL 18. 0.1.x ran

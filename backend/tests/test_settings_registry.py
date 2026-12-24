@@ -2,12 +2,15 @@
 
 The contract under test:
 
-* precedence is environment variable, then stored row, then default;
+* precedence is stored row, then environment variable, then default;
+* NETMAPPER_SETTINGS_ENV_LOCK restores environment, then stored row, then
+  default, and makes an env-set setting read-only;
 * a bad value in the environment degrades to the next source instead of
   breaking the caller;
-* the API refuses to write a setting the environment pins, and refuses a whole
-  request if any one value is invalid;
-* writing the default removes the stored row;
+* the API refuses to write a setting the environment sets only under the
+  lock, and refuses a whole request if any one value is invalid;
+* writing the base value (env value, else the default) removes the stored
+  row, and so does null;
 * the readers that used to call ``os.environ`` directly still honour their
   environment variables, so no existing deployment changes behaviour.
 """
@@ -28,11 +31,21 @@ def _csrf_headers(client, auth_headers):
 
 
 @pytest.fixture(autouse=True)
-def _clear_cache():
-    """The registry caches stored values in process; start each test clean."""
+def _clear_cache(monkeypatch):
+    """The registry caches stored values in process; start each test clean.
+
+    The lock is off unless a test turns it on.
+    """
+    monkeypatch.delenv(sr.SETTINGS_ENV_LOCK_VAR, raising=False)
     sr.invalidate_cache()
     yield
     sr.invalidate_cache()
+
+
+def _row_count(db, key):
+    from netmapper.database import SystemSettings
+
+    return db.query(SystemSettings).filter(SystemSettings.key == key).count()
 
 
 # ---------------------------------------------------------------------------
@@ -79,10 +92,26 @@ class TestPrecedence:
         assert value == 30
         assert source == "default"
 
-    def test_env_wins(self, monkeypatch):
+    def test_env_beats_default(self, monkeypatch):
         monkeypatch.setenv("NETMAPPER_SCAN_COOLDOWN_SECONDS", "90")
         assert sr.resolve("scan_cooldown_seconds") == (90, "env")
+        # Without the lock, an env value is a start value, not a pin.
+        assert sr.is_pinned_by_env("scan_cooldown_seconds") is False
+
+    def test_env_pins_only_under_the_lock(self, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_SCAN_COOLDOWN_SECONDS", "90")
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "true")
         assert sr.is_pinned_by_env("scan_cooldown_seconds") is True
+
+    @pytest.mark.parametrize("raw", ["1", "true", "TRUE", "yes", "On", " on "])
+    def test_lock_truthy_values(self, monkeypatch, raw):
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, raw)
+        assert sr.env_lock_enabled() is True
+
+    @pytest.mark.parametrize("raw", ["", "0", "false", "no", "off", "enabled"])
+    def test_lock_other_values_mean_off(self, monkeypatch, raw):
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, raw)
+        assert sr.env_lock_enabled() is False
 
     def test_empty_env_does_not_pin(self, monkeypatch):
         """compose passes an unset .env key through as an empty string."""
@@ -117,12 +146,42 @@ class TestPrecedence:
         test_db.commit()
         assert sr.resolve("scan_cooldown_seconds", test_db) == (45, "database")
 
-    def test_env_beats_stored_value(self, test_db, monkeypatch):
-        monkeypatch.delenv("NETMAPPER_SCAN_COOLDOWN_SECONDS", raising=False)
+    def test_stored_value_beats_env(self, test_db, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_SCAN_COOLDOWN_SECONDS", "90")
         sr.set_values(test_db, {"scan_cooldown_seconds": 45})
         test_db.commit()
+        assert sr.resolve("scan_cooldown_seconds", test_db) == (45, "database")
+
+    def test_lock_makes_env_beat_stored_value(self, test_db, monkeypatch):
         monkeypatch.setenv("NETMAPPER_SCAN_COOLDOWN_SECONDS", "90")
+        sr.set_values(test_db, {"scan_cooldown_seconds": 45})
+        test_db.commit()
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "yes")
         assert sr.resolve("scan_cooldown_seconds", test_db) == (90, "env")
+
+    def test_lock_without_env_uses_stored_value(self, test_db, monkeypatch):
+        monkeypatch.delenv("NETMAPPER_SCAN_COOLDOWN_SECONDS", raising=False)
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "1")
+        sr.set_values(test_db, {"scan_cooldown_seconds": 45})
+        test_db.commit()
+        assert sr.resolve("scan_cooldown_seconds", test_db) == (45, "database")
+
+    def test_invalid_stored_value_falls_back_to_env(self, test_db, monkeypatch):
+        from netmapper.database import SystemSettings
+
+        monkeypatch.setenv("NETMAPPER_SCAN_COOLDOWN_SECONDS", "90")
+        test_db.add(SystemSettings(key="scan_cooldown_seconds", value="soon"))
+        test_db.commit()
+        assert sr.resolve("scan_cooldown_seconds", test_db) == (90, "env")
+
+    def test_stored_value_helper(self, test_db, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_SCAN_COOLDOWN_SECONDS", "90")
+        assert sr.stored_value("scan_cooldown_seconds", test_db) is None
+        sr.set_values(test_db, {"scan_cooldown_seconds": 45})
+        test_db.commit()
+        assert sr.stored_value("scan_cooldown_seconds", test_db) == 45
+        with pytest.raises(sr.SettingError):
+            sr.stored_value("metrics_token", test_db)
 
     def test_unknown_key_raises(self):
         with pytest.raises(sr.SettingError):
@@ -237,10 +296,87 @@ class TestSetValues:
         )
         assert sr.resolve("device_stale_hours", test_db) == (24, "default")
 
-    def test_env_pinned_key_is_refused(self, test_db, monkeypatch):
+    def test_env_set_key_is_writable_without_the_lock(self, test_db, monkeypatch):
         monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
-        with pytest.raises(sr.SettingError, match="NETMAPPER_DEVICE_STALE_HOURS"):
+        written = sr.set_values(test_db, {"device_stale_hours": 48})
+        test_db.commit()
+        assert written == {"device_stale_hours": 48}
+        assert sr.resolve("device_stale_hours", test_db) == (48, "database")
+
+    def test_env_pinned_key_is_refused_under_the_lock(self, test_db, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "true")
+        with pytest.raises(sr.SettingError, match="NETMAPPER_DEVICE_STALE_HOURS") as e:
             sr.set_values(test_db, {"device_stale_hours": 48})
+        assert sr.SETTINGS_ENV_LOCK_VAR in str(e.value)
+        # A clear is a write too, and is refused the same way.
+        with pytest.raises(sr.SettingError, match=sr.SETTINGS_ENV_LOCK_VAR):
+            sr.set_values(test_db, {"device_stale_hours": None})
+        assert _row_count(test_db, "device_stale_hours") == 0
+
+    def test_lock_still_allows_a_key_the_env_does_not_set(self, test_db, monkeypatch):
+        monkeypatch.delenv("NETMAPPER_DEVICE_STALE_HOURS", raising=False)
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "true")
+        sr.set_values(test_db, {"device_stale_hours": 48})
+        test_db.commit()
+        assert sr.resolve("device_stale_hours", test_db) == (48, "database")
+
+    def test_writing_the_env_value_removes_the_row(self, test_db, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
+        sr.set_values(test_db, {"device_stale_hours": 48})
+        test_db.commit()
+        assert _row_count(test_db, "device_stale_hours") == 1
+
+        written = sr.set_values(test_db, {"device_stale_hours": 72})
+        test_db.commit()
+        assert written == {"device_stale_hours": 72}
+        assert _row_count(test_db, "device_stale_hours") == 0
+        assert sr.resolve("device_stale_hours", test_db) == (72, "env")
+
+    def test_default_is_stored_when_env_differs(self, test_db, monkeypatch):
+        """With env=72 an admin must still be able to choose the default 24."""
+        monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
+        sr.set_values(test_db, {"device_stale_hours": 24})
+        test_db.commit()
+        assert _row_count(test_db, "device_stale_hours") == 1
+        assert sr.resolve("device_stale_hours", test_db) == (24, "database")
+
+    def test_null_clears_back_to_env(self, test_db, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
+        sr.set_values(test_db, {"device_stale_hours": 48})
+        test_db.commit()
+        written = sr.set_values(test_db, {"device_stale_hours": None})
+        test_db.commit()
+        # The returned value is the one in force after the clear.
+        assert written == {"device_stale_hours": 72}
+        assert _row_count(test_db, "device_stale_hours") == 0
+        assert sr.resolve("device_stale_hours", test_db) == (72, "env")
+
+    def test_null_clears_back_to_default(self, test_db, monkeypatch):
+        monkeypatch.delenv("NETMAPPER_DEVICE_STALE_HOURS", raising=False)
+        sr.set_values(test_db, {"device_stale_hours": 48})
+        test_db.commit()
+        written = sr.set_values(test_db, {"device_stale_hours": None})
+        test_db.commit()
+        assert written == {"device_stale_hours": 24}
+        assert sr.resolve("device_stale_hours", test_db) == (24, "default")
+
+    def test_null_without_a_row_is_harmless(self, test_db, monkeypatch):
+        monkeypatch.delenv("NETMAPPER_DEVICE_STALE_HOURS", raising=False)
+        assert sr.set_values(test_db, {"device_stale_hours": None}) == {
+            "device_stale_hours": 24
+        }
+
+    def test_unparseable_env_never_deletes_a_write(self, test_db, monkeypatch):
+        """With an invalid env value the base is unknown, so the write is kept."""
+        monkeypatch.setenv("NETMAPPER_SSH_HOST_KEY_POLICY", "bogus")
+        sr.set_values(test_db, {"ssh_host_key_policy": "accept-new"})
+        test_db.commit()
+        assert _row_count(test_db, "ssh_host_key_policy") == 1
+        # A clear reports the default, which is what resolve() then gives.
+        assert sr.set_values(test_db, {"ssh_host_key_policy": None}) == {
+            "ssh_host_key_policy": "accept-new"
+        }
 
     def test_nothing_is_written_when_one_value_is_bad(self, test_db, monkeypatch):
         from netmapper.database import SystemSettings
@@ -281,14 +417,47 @@ class TestDescribeAll:
     def test_covers_every_setting(self):
         assert len(sr.describe_all()) == len(sr.SETTINGS)
 
-    def test_marks_env_pinned_rows(self, monkeypatch):
+    def test_reports_env_set_rows_as_editable(self, monkeypatch):
         monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
+        monkeypatch.delenv("NETMAPPER_SWITCH_STALE_HOURS", raising=False)
+        rows = {r["key"]: r for r in sr.describe_all()}
+        row = rows["device_stale_hours"]
+        assert row["pinned_by_env"] is False
+        assert row["env_set"] is True
+        assert row["env_locked"] is False
+        assert row["env_value"] == 72
+        assert row["source"] == "env"
+        assert row["value"] == 72
+        assert row["env_var"] == "NETMAPPER_DEVICE_STALE_HOURS"
+        other = rows["switch_stale_hours"]
+        assert other["env_set"] is False
+        assert other["env_value"] is None
+
+    def test_marks_env_pinned_rows_under_the_lock(self, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
+        monkeypatch.delenv("NETMAPPER_SWITCH_STALE_HOURS", raising=False)
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "on")
         rows = {r["key"]: r for r in sr.describe_all()}
         assert rows["device_stale_hours"]["pinned_by_env"] is True
-        assert rows["device_stale_hours"]["source"] == "env"
-        assert rows["device_stale_hours"]["value"] == 72
-        assert rows["device_stale_hours"]["env_var"] == "NETMAPPER_DEVICE_STALE_HOURS"
+        assert rows["device_stale_hours"]["env_locked"] is True
         assert rows["switch_stale_hours"]["pinned_by_env"] is False
+        assert rows["switch_stale_hours"]["env_locked"] is True
+
+    def test_stored_value_overrides_env_in_the_listing(self, test_db, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
+        sr.set_values(test_db, {"device_stale_hours": 48})
+        test_db.commit()
+        row = {r["key"]: r for r in sr.describe_all(test_db)}["device_stale_hours"]
+        assert (row["value"], row["source"]) == (48, "database")
+        assert row["env_value"] == 72
+
+    def test_never_exposes_a_secret_env_value(self, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", "env-token-abcdefghijkl")
+        row = {r["key"]: r for r in sr.describe_all()}["metrics_token"]
+        assert row["env_set"] is True
+        assert row["env_value"] is None
+        assert row["value"] is None
+        assert "env-token-abcdefghijkl" not in repr(row)
 
 
 # ---------------------------------------------------------------------------
@@ -397,7 +566,10 @@ class TestAdminSettingsApi:
         res = client.get("/admin/settings", headers=auth_headers)
         rows = {r["key"]: r for r in res.json()["settings"]}
         assert rows["scan_cooldown_seconds"]["source"] == "env"
-        assert rows["scan_cooldown_seconds"]["pinned_by_env"] is True
+        assert rows["scan_cooldown_seconds"]["env_set"] is True
+        assert rows["scan_cooldown_seconds"]["env_value"] == 0
+        assert rows["scan_cooldown_seconds"]["pinned_by_env"] is False
+        assert rows["scan_cooldown_seconds"]["env_locked"] is False
 
     def test_put_stores_and_returns_the_new_value(
         self, client, auth_headers, monkeypatch
@@ -471,8 +643,11 @@ class TestAdminSettingsApi:
         assert res.status_code == 400
         assert "unknown setting" in res.json()["detail"]
 
-    def test_put_refuses_an_env_pinned_key(self, client, auth_headers, monkeypatch):
+    def test_put_refuses_an_env_pinned_key_under_the_lock(
+        self, client, auth_headers, monkeypatch
+    ):
         monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "true")
         res = client.put(
             "/admin/settings",
             json={"values": {"device_stale_hours": 48}},
@@ -480,6 +655,69 @@ class TestAdminSettingsApi:
         )
         assert res.status_code == 400
         assert "NETMAPPER_DEVICE_STALE_HOURS" in res.json()["detail"]
+        assert sr.SETTINGS_ENV_LOCK_VAR in res.json()["detail"]
+
+    def test_put_overrides_env_and_clears_back(self, client, auth_headers, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
+        res = client.put(
+            "/admin/settings",
+            json={"values": {"device_stale_hours": 48}},
+            headers=_csrf_headers(client, auth_headers),
+        )
+        assert res.status_code == 200, res.text
+        row = {r["key"]: r for r in res.json()["settings"]}["device_stale_hours"]
+        assert (row["value"], row["source"], row["env_value"]) == (48, "database", 72)
+        assert row["pinned_by_env"] is False
+
+        res = client.put(
+            "/admin/settings",
+            json={"values": {"device_stale_hours": None}},
+            headers=_csrf_headers(client, auth_headers),
+        )
+        assert res.status_code == 200, res.text
+        row = {r["key"]: r for r in res.json()["settings"]}["device_stale_hours"]
+        assert (row["value"], row["source"]) == (72, "env")
+
+    def test_audit_records_the_value_in_force_and_the_clear(
+        self, client, auth_headers, monkeypatch, test_db
+    ):
+        from netmapper.database import AuditLog
+
+        monkeypatch.setenv("NETMAPPER_DEVICE_STALE_HOURS", "72")
+        headers = _csrf_headers(client, auth_headers)
+        assert (
+            client.put(
+                "/admin/settings",
+                json={"values": {"device_stale_hours": 48}},
+                headers=headers,
+            ).status_code
+            == 200
+        )
+        assert (
+            client.put(
+                "/admin/settings",
+                json={"values": {"device_stale_hours": None}},
+                headers=headers,
+            ).status_code
+            == 200
+        )
+        rows = (
+            test_db.query(AuditLog)
+            .filter(AuditLog.action == "settings.update")
+            .order_by(AuditLog.id.asc())
+            .all()
+        )
+        assert len(rows) >= 2
+        first, second = rows[-2].context, rows[-1].context
+        # Old value is what was in force: the env value 72, not the default 24.
+        assert first["changes"] == [
+            {"setting": "device_stale_hours", "old": "72", "new": "48"}
+        ]
+        assert first["cleared"] == []
+        assert second["changes"] == [
+            {"setting": "device_stale_hours", "old": "48", "new": "72"}
+        ]
+        assert second["cleared"] == ["device_stale_hours"]
 
     def test_put_writes_an_audit_row(self, client, auth_headers, monkeypatch):
         monkeypatch.delenv("NETMAPPER_SWITCH_STALE_HOURS", raising=False)

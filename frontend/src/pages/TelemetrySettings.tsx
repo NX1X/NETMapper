@@ -2,15 +2,18 @@
 //
 // Two layers:
 //   * Installation-wide anonymous usage statistics (admin only). On by
-//     default with a clear opt-out; NETMAPPER_TELEMETRY_ENABLED in the
-//     environment locks the switch.
+//     default with a clear opt-out. NETMAPPER_TELEMETRY_ENABLED in the
+//     environment is the start value and a value saved here wins; with
+//     NETMAPPER_SETTINGS_ENV_LOCK on, the env var locks the switch.
 //   * Per-user toggle for anonymous stats. Default OFF, explicit opt-in.
 //     The crash-report toggle is hidden in 0.1.0 (Sentry is not active).
 //
 // Endpoint contracts:
 //   GET  /admin/telemetry         -> {telemetry_enabled, source, env_locked,
+//                                     env_set, env_value,
 //                                     destination_configured}  (admin)
-//   PUT  /admin/telemetry         -> same shape; 409 when env-locked  (admin + CSRF)
+//   PUT  /admin/telemetry         -> same shape; null clears the saved value;
+//                                     409 when env-locked  (admin + CSRF)
 //   GET  /me/telemetry-status     -> {anon_stats_enabled, crash_reporting_enabled}
 //   POST /me/telemetry-status     -> same shape (partial update body)  (CSRF)
 //   POST /admin/telemetry/send    -> {sent: bool}   (admin + CSRF)
@@ -140,16 +143,20 @@ const TelemetrySettingsPage: React.FC<TelemetrySettingsPageProps> = ({
     }
   }, [isAdmin, loadInstallStats]);
 
-  const handleInstallStatsToggle = useCallback(async (value: boolean) => {
+  // null clears the saved value, so NETMAPPER_TELEMETRY_ENABLED applies again.
+  const handleInstallStatsToggle = useCallback(async (value: boolean | null) => {
     setInstallStatsBusy(true);
     try {
       const updated = await telemetryApi.adminSet(value);
       setInstallStats(updated);
       setSnackbar({
         open: true,
-        message: value
-          ? 'Anonymous usage statistics enabled for this installation.'
-          : 'Anonymous usage statistics disabled for this installation.',
+        message:
+          value === null
+            ? 'Now using the .env value for this installation.'
+            : value
+              ? 'Anonymous usage statistics enabled for this installation.'
+              : 'Anonymous usage statistics disabled for this installation.',
         severity: 'success',
       });
     } catch (err) {
@@ -376,8 +383,9 @@ const TelemetrySettingsPage: React.FC<TelemetrySettingsPageProps> = ({
               <Typography variant="caption" sx={{
                 color: "text.secondary"
               }}>
-                Turn it off here or set NETMAPPER_TELEMETRY_ENABLED=false in
-                .env. Details in the{' '}
+                Turn it off here, or set NETMAPPER_TELEMETRY_ENABLED=false in
+                .env as the start value. A value saved here wins over .env.
+                Details in the{' '}
                 <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">
                   privacy policy
                 </a>
@@ -385,11 +393,36 @@ const TelemetrySettingsPage: React.FC<TelemetrySettingsPageProps> = ({
               </Typography>
               {installStats?.env_locked && (
                 <Alert severity="info" sx={{ mt: 1.5 }} data-testid="install-stats-env-locked">
-                  This switch is locked by the NETMAPPER_TELEMETRY_ENABLED
+                  This switch is set by the NETMAPPER_TELEMETRY_ENABLED
                   environment variable (currently{' '}
-                  {installStats.telemetry_enabled ? 'true' : 'false'}). Change or
-                  unset it in .env and restart the backend to control it here.
+                  {installStats.telemetry_enabled ? 'true' : 'false'}) and locked by
+                  NETMAPPER_SETTINGS_ENV_LOCK. Change or unset it in .env and
+                  restart the backend to control it here.
                 </Alert>
+              )}
+              {installStats && installStats.env_set && !installStats.env_locked && (
+                <Box
+                  sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}
+                  data-testid="install-stats-env-note"
+                >
+                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                    Set in .env as NETMAPPER_TELEMETRY_ENABLED. A value saved here wins.
+                    {installStats.source === 'setting' &&
+                      installStats.env_value !== null &&
+                      installStats.env_value !== undefined &&
+                      ` Overrides .env value ${installStats.env_value ? 'true' : 'false'}.`}
+                  </Typography>
+                  {installStats.source === 'setting' && (
+                    <Button
+                      size="small"
+                      sx={{ py: 0 }}
+                      disabled={installStatsBusy}
+                      onClick={() => handleInstallStatsToggle(null)}
+                    >
+                      Use .env value
+                    </Button>
+                  )}
+                </Box>
               )}
               {installStatsError && (
                 <Alert

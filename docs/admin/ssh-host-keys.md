@@ -42,8 +42,9 @@ a key that the device presented but that nobody trusted yet.
 ## The two policies
 
 Set the policy in **Settings > Advanced** (**SSH host key policy**), or
-with `NETMAPPER_SSH_HOST_KEY_POLICY` in `.env`. The environment variable
-wins over the value in the web app. See
+with `NETMAPPER_SSH_HOST_KEY_POLICY` in `.env`. The value saved in the web
+app wins over the environment variable, which is the start value. With
+`NETMAPPER_SETTINGS_ENV_LOCK` on, the environment variable wins. See
 [configuration.md](../configuration.md#ssh-host-keys).
 
 | Policy | First connection to an endpoint | Key differs from the trusted key |

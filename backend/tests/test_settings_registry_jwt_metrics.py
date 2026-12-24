@@ -2,12 +2,14 @@
 
 The contract under test:
 
-* ``jwt_expire_minutes`` resolves env, then stored, then 60; the UI accepts
-  5 to 1440 only; a new token uses the resolved value.
+* ``jwt_expire_minutes`` resolves stored, then env, then 60 (env first under
+  NETMAPPER_SETTINGS_ENV_LOCK); the UI accepts 5 to 1440 only; a new token
+  uses the resolved value.
 * ``metrics_token`` is a secret: stored encrypted, never returned by the API,
   never written to the audit log, and cleared by an empty value.
-* ``/metrics`` compares against the effective token (env first, then the
-  stored value) and fails closed when a stored token cannot be decrypted.
+* ``/metrics`` compares against the effective token (the stored value first,
+  then env; env first under the lock) and fails closed when a stored token
+  cannot be decrypted, even when env also sets one.
 * Every change is audited with old and new values; a secret only as
   "set" / "not set".
 """
@@ -36,6 +38,7 @@ def _csrf_headers(client, auth_headers):
 def _clean(monkeypatch):
     monkeypatch.delenv("NETMAPPER_JWT_EXPIRE_MINUTES", raising=False)
     monkeypatch.delenv("NETMAPPER_METRICS_TOKEN", raising=False)
+    monkeypatch.delenv(sr.SETTINGS_ENV_LOCK_VAR, raising=False)
     sr.invalidate_cache()
     yield
     sr.invalidate_cache()
@@ -77,11 +80,18 @@ class TestJwtExpireRegistry:
     def test_default_is_60(self):
         assert sr.resolve("jwt_expire_minutes") == (60, "default")
 
-    def test_env_wins_over_stored(self, test_db, monkeypatch):
+    def test_stored_wins_over_env(self, test_db, monkeypatch):
         sr.set_values(test_db, {"jwt_expire_minutes": 30})
         test_db.commit()
         assert sr.resolve("jwt_expire_minutes", test_db) == (30, "database")
         monkeypatch.setenv("NETMAPPER_JWT_EXPIRE_MINUTES", "120")
+        assert sr.resolve("jwt_expire_minutes", test_db) == (30, "database")
+
+    def test_env_wins_over_stored_under_the_lock(self, test_db, monkeypatch):
+        sr.set_values(test_db, {"jwt_expire_minutes": 30})
+        test_db.commit()
+        monkeypatch.setenv("NETMAPPER_JWT_EXPIRE_MINUTES", "120")
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "true")
         assert sr.resolve("jwt_expire_minutes", test_db) == (120, "env")
 
     @pytest.mark.parametrize("bad", [4, 0, -1, 1441, 100000])
@@ -135,8 +145,24 @@ class TestJwtExpireApi:
         assert res.status_code == 400
         assert "jwt_expire_minutes" in res.json()["detail"]
 
-    def test_env_pinned_is_refused(self, client, auth_headers, monkeypatch):
+    def test_env_set_is_writable(self, client, auth_headers, monkeypatch, test_db):
         monkeypatch.setenv("NETMAPPER_JWT_EXPIRE_MINUTES", "90")
+        res = _put(client, auth_headers, {"jwt_expire_minutes": 30})
+        assert res.status_code == 200, res.text
+        row = next(
+            r for r in res.json()["settings"] if r["key"] == "jwt_expire_minutes"
+        )
+        assert (row["value"], row["source"], row["env_value"]) == (30, "database", 90)
+        # The audit row's old value is the env value that was in force.
+        assert _audit_rows(test_db)[-1].context["changes"] == [
+            {"setting": "jwt_expire_minutes", "old": "90", "new": "30"}
+        ]
+
+    def test_env_pinned_is_refused_under_the_lock(
+        self, client, auth_headers, monkeypatch
+    ):
+        monkeypatch.setenv("NETMAPPER_JWT_EXPIRE_MINUTES", "90")
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "true")
         res = _put(client, auth_headers, {"jwt_expire_minutes": 30})
         assert res.status_code == 400
         assert "NETMAPPER_JWT_EXPIRE_MINUTES" in res.json()["detail"]
@@ -177,10 +203,54 @@ class TestMetricsTokenStorage:
         assert row.value and _TOKEN not in row.value
         assert sr.resolve_secret("metrics_token", test_db) == (_TOKEN, "database")
 
-    def test_env_wins_over_stored(self, test_db, monkeypatch):
+    def test_stored_wins_over_env(self, test_db, monkeypatch):
         sr.set_values(test_db, {"metrics_token": _TOKEN})
         test_db.commit()
         monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        assert sr.resolve_secret("metrics_token", test_db) == (_TOKEN, "database")
+
+    def test_env_used_when_nothing_is_stored(self, test_db, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        assert sr.resolve_secret("metrics_token", test_db) == (_ENV_TOKEN, "env")
+
+    def test_env_wins_over_stored_under_the_lock(self, test_db, monkeypatch):
+        sr.set_values(test_db, {"metrics_token": _TOKEN})
+        test_db.commit()
+        monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "true")
+        assert sr.resolve_secret("metrics_token", test_db) == (_ENV_TOKEN, "env")
+
+    def test_undecryptable_row_fails_closed_even_with_env_set(
+        self, test_db, monkeypatch
+    ):
+        """A stored token may exist to replace a leaked env token: never fall back."""
+        from netmapper.database import SystemSettings
+
+        monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        test_db.add(SystemSettings(key="metrics_token", value="not-a-fernet-token"))
+        test_db.commit()
+        assert sr.resolve_secret("metrics_token", test_db) == (None, "unreadable")
+
+    def test_unreadable_store_fails_closed_even_with_env_set(self, monkeypatch):
+        class _Broken:
+            def query(self, *_a, **_k):
+                raise RuntimeError("database is down")
+
+            def rollback(self):
+                pass
+
+        monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        assert sr.resolve_secret("metrics_token", _Broken()) == (None, "unreadable")
+
+    def test_clear_with_env_set_reports_set(self, test_db, monkeypatch):
+        """After a clear the env token is in force, so the audit value is "set"."""
+        sr.set_values(test_db, {"metrics_token": _TOKEN})
+        test_db.commit()
+        monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        assert sr.set_values(test_db, {"metrics_token": None}) == {
+            "metrics_token": "set"
+        }
+        test_db.commit()
         assert sr.resolve_secret("metrics_token", test_db) == (_ENV_TOKEN, "env")
 
     def test_short_env_token_still_honoured(self, monkeypatch):
@@ -268,8 +338,21 @@ class TestMetricsTokenApi:
         assert res.status_code == 400
         assert "short-one" not in res.text
 
-    def test_env_pinned_is_refused(self, client, auth_headers, monkeypatch):
+    def test_env_set_can_be_replaced(self, client, auth_headers, monkeypatch):
         monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        res = _put(client, auth_headers, {"metrics_token": _TOKEN})
+        assert res.status_code == 200, res.text
+        assert _ENV_TOKEN not in res.text and _TOKEN not in res.text
+        row = next(r for r in res.json()["settings"] if r["key"] == "metrics_token")
+        assert row["pinned_by_env"] is False and row["is_set"] is True
+        assert row["env_set"] is True and row["env_value"] is None
+        assert row["source"] == "database"
+
+    def test_env_pinned_is_refused_under_the_lock(
+        self, client, auth_headers, monkeypatch
+    ):
+        monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "true")
         res = _put(client, auth_headers, {"metrics_token": _TOKEN})
         assert res.status_code == 400
         assert _ENV_TOKEN not in res.text
@@ -310,13 +393,34 @@ class TestMetricsGateWithStoredToken:
         ok = client.get("/metrics", headers={"Authorization": f"Bearer {_TOKEN}"})
         assert ok.status_code == 200
 
-    def test_env_token_beats_stored(self, client, test_db, monkeypatch):
+    def test_stored_token_beats_env(self, client, test_db, monkeypatch):
+        """A token saved in the UI replaces the env token, for example a leaked one."""
         self._store(test_db)
         monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        env = client.get("/metrics", headers={"Authorization": f"Bearer {_ENV_TOKEN}"})
+        assert env.status_code == 401
+        stored = client.get("/metrics", headers={"Authorization": f"Bearer {_TOKEN}"})
+        assert stored.status_code == 200
+
+    def test_env_token_beats_stored_under_the_lock(self, client, test_db, monkeypatch):
+        self._store(test_db)
+        monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "true")
         stored = client.get("/metrics", headers={"Authorization": f"Bearer {_TOKEN}"})
         assert stored.status_code == 401
         env = client.get("/metrics", headers={"Authorization": f"Bearer {_ENV_TOKEN}"})
         assert env.status_code == 200
+
+    def test_undecryptable_token_fails_closed_with_env_set(
+        self, client, test_db, monkeypatch
+    ):
+        from netmapper.database import SystemSettings
+
+        monkeypatch.setenv("NETMAPPER_METRICS_TOKEN", _ENV_TOKEN)
+        test_db.add(SystemSettings(key="metrics_token", value="garbage-not-fernet"))
+        test_db.commit()
+        env = client.get("/metrics", headers={"Authorization": f"Bearer {_ENV_TOKEN}"})
+        assert env.status_code == 401
 
     def test_cleared_token_opens_again(self, client, test_db):
         self._store(test_db)

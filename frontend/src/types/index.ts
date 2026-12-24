@@ -910,7 +910,8 @@ export interface LogSettings {
 
 export interface LogSettingsInput {
   level?: LogLevel;
-  retention_days?: number;
+  // null clears the saved value, so NETMAPPER_AUDIT_RETENTION_DAYS applies again.
+  retention_days?: number | null;
 }
 
 // Alert rule test-fire response shape
@@ -1166,13 +1167,19 @@ export interface TelemetrySendResult {
 
 /**
  * Response from GET /admin/telemetry and PUT /admin/telemetry.
- * `source` says where the effective value came from; `env_locked` is true
- * when NETMAPPER_TELEMETRY_ENABLED overrides the stored setting.
+ * `source` says where the effective value came from. A saved value wins over
+ * NETMAPPER_TELEMETRY_ENABLED. `env_locked` is true only when
+ * NETMAPPER_SETTINGS_ENV_LOCK is on and the env var is set: the switch is
+ * then read-only.
  */
 export interface AdminTelemetryStatus {
   telemetry_enabled: boolean;
   source: 'env' | 'setting' | 'default';
   env_locked: boolean;
+  /** NETMAPPER_TELEMETRY_ENABLED has a valid value. */
+  env_set?: boolean;
+  /** The NETMAPPER_TELEMETRY_ENABLED value, null when unset. */
+  env_value?: boolean | null;
   /** False when neither a PostHog key and host nor a collector URL is set: nothing is ever sent. */
   destination_configured: boolean;
 }
@@ -1211,6 +1218,13 @@ export interface LegalAcceptanceRecord {
 export interface AuditRetentionInfo {
   retention_days: number;
   source: 'env' | 'db' | 'default';
+  // NETMAPPER_AUDIT_RETENTION_DAYS has a valid value, and that value.
+  env_set?: boolean;
+  env_value?: number | null;
+  // NETMAPPER_SETTINGS_ENV_LOCK is on and the env var is set: read-only.
+  env_locked?: boolean;
+  // A value saved on the Logs page wins over the env var.
+  saved?: boolean;
   last_prune_at: string | null;
   last_prune_count: number | null;
   // Legal hold flag surfaced so admin UI can show the banner.

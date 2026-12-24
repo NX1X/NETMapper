@@ -916,8 +916,9 @@ export const logSettingsApi = {
 };
 
 // Operator-tunable settings (/admin/settings). Admin only. Every value
-// resolves env > database > default; a row with pinned_by_env is read-only
-// because the environment variable wins over anything stored.
+// resolves database > env > default: a value saved here wins, and the env
+// var is the start value. With NETMAPPER_SETTINGS_ENV_LOCK on (env_locked),
+// env wins instead and a row with pinned_by_env is read-only.
 export interface AdminSetting {
   key: string;
   group: string;
@@ -928,7 +929,14 @@ export interface AdminSetting {
   value: number | boolean | string | null;
   default: number | boolean | string | null;
   source: 'env' | 'database' | 'default';
+  // True only when the lock is on and env_var is set.
   pinned_by_env: boolean;
+  // env_var has a value (the start value).
+  env_set?: boolean;
+  // NETMAPPER_SETTINGS_ENV_LOCK is on.
+  env_locked?: boolean;
+  // Parsed env value of a plain setting; always null for a secret.
+  env_value?: number | boolean | string | null;
   env_var: string;
   minimum: number | null;
   maximum: number | null;
@@ -946,7 +954,8 @@ export const adminSettingsApi = {
     request<{ settings: AdminSetting[] }>('/admin/settings'),
 
   // PUT /admin/settings (admin+CSRF). Partial map of key to new value;
-  // all or nothing, so a 400 means nothing was written.
+  // all or nothing, so a 400 means nothing was written. null clears the
+  // stored value (back to the .env value or the default).
   update: (
     values: Record<string, number | boolean | string | null>,
   ): Promise<{ settings: AdminSetting[] }> =>
@@ -1351,9 +1360,11 @@ export const telemetryApi = {
 
   /**
    * PUT /admin/telemetry - turn installation-wide anonymous statistics on or off.
-   * Admin + CSRF. Throws ApiError 409 when NETMAPPER_TELEMETRY_ENABLED locks it.
+   * null clears the saved value, so NETMAPPER_TELEMETRY_ENABLED or the default
+   * applies again. Admin + CSRF. Throws ApiError 409 when
+   * NETMAPPER_SETTINGS_ENV_LOCK is on and NETMAPPER_TELEMETRY_ENABLED is set.
    */
-  adminSet: (enabled: boolean): Promise<AdminTelemetryStatus> =>
+  adminSet: (enabled: boolean | null): Promise<AdminTelemetryStatus> =>
     request<AdminTelemetryStatus>('/admin/telemetry', {
       method: 'PUT',
       body: { telemetry_enabled: enabled },

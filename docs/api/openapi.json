@@ -415,6 +415,15 @@
           "default": {
             "title": "Default"
           },
+          "env_locked": {
+            "title": "Env Locked"
+          },
+          "env_set": {
+            "title": "Env Set"
+          },
+          "env_value": {
+            "title": "Env Value"
+          },
           "env_var": {
             "title": "Env Var"
           },
@@ -488,7 +497,7 @@
         "type": "object"
       },
       "AdminSettingsUpdateRequest": {
-        "description": "Request body for PUT /admin/settings.\n\nA partial map of setting key to new value. Keys absent from the map are\nleft alone, so the UI can save one field without resending the form.",
+        "description": "Request body for PUT /admin/settings.\n\nA partial map of setting key to new value. Keys absent from the map are\nleft alone, so the UI can save one field without resending the form.\nA value of ``null`` deletes the stored value, so the setting goes back\nto its environment variable or the default.",
         "properties": {
           "values": {
             "additionalProperties": true,
@@ -503,11 +512,18 @@
         "type": "object"
       },
       "AdminTelemetryToggleRequest": {
-        "description": "Request body for PUT /admin/telemetry.",
+        "description": "Request body for PUT /admin/telemetry.\n\n``null`` deletes the stored value, so the switch goes back to\n``NETMAPPER_TELEMETRY_ENABLED`` or the default.",
         "properties": {
           "telemetry_enabled": {
-            "title": "Telemetry Enabled",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telemetry Enabled"
           }
         },
         "required": [
@@ -517,13 +533,19 @@
         "type": "object"
       },
       "AdminTelemetryToggleResponse": {
-        "description": "Response for GET /admin/telemetry and PUT /admin/telemetry.\n\n``source`` says where the effective value came from and ``env_locked``\nis True when ``NETMAPPER_TELEMETRY_ENABLED`` overrides the stored row.\n``destination_configured`` is False when neither a PostHog key and host\nnor a collector URL is set; the ping is then never sent, even when\nenabled.",
+        "description": "Response for GET /admin/telemetry and PUT /admin/telemetry.\n\n``source`` says where the effective value came from. ``env_set`` is True\nwhen ``NETMAPPER_TELEMETRY_ENABLED`` has a valid value, and ``env_value``\nis that value (null when unset). ``env_locked`` is True only when\n``NETMAPPER_SETTINGS_ENV_LOCK`` is on and the env var is set: the switch\nis then read-only. Without the lock a saved value wins over the env var.\n``destination_configured`` is False when neither a PostHog key and host\nnor a collector URL is set; the ping is then never sent, even when\nenabled.",
         "properties": {
           "destination_configured": {
             "title": "Destination Configured"
           },
           "env_locked": {
             "title": "Env Locked"
+          },
+          "env_set": {
+            "title": "Env Set"
+          },
+          "env_value": {
+            "title": "Env Value"
           },
           "source": {
             "title": "Source"
@@ -1604,6 +1626,15 @@
       "AuditRetentionResponse": {
         "description": "Response body for GET /admin/audit-log/retention.",
         "properties": {
+          "env_locked": {
+            "title": "Env Locked"
+          },
+          "env_set": {
+            "title": "Env Set"
+          },
+          "env_value": {
+            "title": "Env Value"
+          },
           "last_prune_at": {
             "title": "Last Prune At"
           },
@@ -1615,6 +1646,9 @@
           },
           "retention_days": {
             "title": "Retention Days"
+          },
+          "saved": {
+            "title": "Saved"
           },
           "source": {
             "title": "Source"
@@ -6321,7 +6355,7 @@
     },
     "/admin/audit-log/prune": {
       "post": {
-        "description": "Trigger an immediate AuditLog prune using the configured retention_days.\n\nReads the effective retention_days at call time (env -> LogSetting ->\ndefault; not cached). Deletes in batches of 10K to avoid long-running\ntransactions on Postgres. The prune itself is audit-logged (meta-audit)\nfor traceability. Admin-only + CSRF-protected.\n\nReturns ``{deleted: int, retention_days: int}``.",
+        "description": "Trigger an immediate AuditLog prune using the configured retention_days.\n\nReads the effective retention_days at call time (saved LogSetting ->\nenv -> LogSetting -> default; not cached). Deletes in batches of 10K to\navoid long-running transactions on Postgres. The prune itself is\naudit-logged (meta-audit) for traceability. Admin-only + CSRF-protected.\n\nReturns ``{deleted: int, retention_days: int}``.",
         "operationId": "prune_admin_audit_log_admin_audit_log_prune_post",
         "parameters": [
           {
@@ -6408,7 +6442,7 @@
     },
     "/admin/audit-log/prune-now": {
       "post": {
-        "description": "Trigger an immediate AuditLog prune using the configured retention_days.\n\nThis is the canonical endpoint name. It works like\n``POST /admin/audit-log/prune`` and both are kept for\nbackward compatibility, but only this one checks the legal hold.\n\nReads the effective retention_days at call time (env -> LogSetting ->\ndefault; not cached).  Deletes in batches of 10K.  Admin-only + CSRF.\n\nReturns HTTP 423 when legal_hold_active is True.\n\nReturns ``{deleted: int, retention_days: int}``.",
+        "description": "Trigger an immediate AuditLog prune using the configured retention_days.\n\nThis is the canonical endpoint name. It works like\n``POST /admin/audit-log/prune`` and both are kept for\nbackward compatibility, but only this one checks the legal hold.\n\nReads the effective retention_days at call time (saved LogSetting ->\nenv -> LogSetting -> default; not cached).  Deletes in batches of 10K.\nAdmin-only + CSRF.\n\nReturns HTTP 423 when legal_hold_active is True.\n\nReturns ``{deleted: int, retention_days: int}``.",
         "operationId": "prune_now_admin_audit_log_admin_audit_log_prune_now_post",
         "parameters": [
           {
@@ -6495,7 +6529,7 @@
     },
     "/admin/audit-log/retention": {
       "get": {
-        "description": "Return the current audit-log retention settings and last-prune metadata.\n\n``retention_days`` is the effective value (resolved from env ->\nLogSetting -> default).  ``source`` reports where the value came from:\n``\"env\"`` if ``NETMAPPER_AUDIT_RETENTION_DAYS`` is set, ``\"db\"`` if the\n``log_settings`` singleton row is present, or ``\"default\"`` (90 days).\n\n``last_prune_at`` / ``last_prune_count`` are derived from the most recent\n``audit_log.prune`` row written by the prune job itself.  Both are null\nif no prune has ever run.\n\nAdmin-only.  No CSRF required (read-only GET).",
+        "description": "Return the current audit-log retention settings and last-prune metadata.\n\n``retention_days`` is the effective value: a value saved on the Logs\npage, then ``NETMAPPER_AUDIT_RETENTION_DAYS``, then the seeded\n``log_settings`` row, then the default (90 days).  With\n``NETMAPPER_SETTINGS_ENV_LOCK`` on, the env var comes first.\n``source`` reports where the value came from: ``\"db\"``, ``\"env\"`` or\n``\"default\"``.  ``env_set``, ``env_value``, ``env_locked`` and ``saved``\nlet the UI explain the order.\n\n``last_prune_at`` / ``last_prune_count`` are derived from the most recent\n``audit_log.prune`` row written by the prune job itself.  Both are null\nif no prune has ever run.\n\nAdmin-only.  No CSRF required (read-only GET).",
         "operationId": "get_audit_log_retention_admin_audit_log_retention_get",
         "parameters": [
           {
@@ -7055,7 +7089,7 @@
         ]
       },
       "patch": {
-        "description": "Update log level and/or retention_days. Admin-only.\n\nNOTE: level changes require a process restart to take full effect in a\nmulti-worker deployment. In a single-worker setup the Python root logger\nlevel is updated immediately by the startup hook and this PATCH; a restart\nis still recommended for Gunicorn / multi-worker uvicorn deployments.",
+        "description": "Update log level and/or retention_days. Admin-only.\n\nNOTE: level changes require a process restart to take full effect in a\nmulti-worker deployment. In a single-worker setup the Python root logger\nlevel is updated immediately by the startup hook and this PATCH; a restart\nis still recommended for Gunicorn / multi-worker uvicorn deployments.\n\nA saved ``retention_days`` wins over ``NETMAPPER_AUDIT_RETENTION_DAYS``.\n``\"retention_days\": null`` removes the saved mark, so retention follows\nthe env var again (or this row when the env var is unset). Saving the env\nvalue itself removes the mark too. With ``NETMAPPER_SETTINGS_ENV_LOCK``\non and the env var set, a retention change is refused with 409. The\naudit row records the retention in force before and after.",
         "operationId": "patch_log_settings_admin_log_settings_patch",
         "parameters": [
           {
@@ -8028,7 +8062,7 @@
     },
     "/admin/settings": {
       "get": {
-        "description": "Return all settings, each with where its current value came from.\n\n``source`` is \"env\", \"database\" or \"default\". A setting with\n``pinned_by_env`` is read-only here: the environment variable named in\n``env_var`` wins, and the UI greys the field out rather than letting an\nadmin make a change that would have no effect.",
+        "description": "Return all settings, each with where its current value came from.\n\n``source`` is \"database\", \"env\" or \"default\". A value saved here wins\nover the environment variable named in ``env_var``, which is the start\nvalue. ``env_set`` and ``env_value`` let the UI say which value a saved\none overrides (``env_value`` is never sent for a secret).\n\nWith ``NETMAPPER_SETTINGS_ENV_LOCK`` on (``env_locked``), the\nenvironment wins instead. A setting its env var sets is then\n``pinned_by_env`` and read-only, and the UI greys the field out rather\nthan letting an admin make a change that would have no effect.",
         "operationId": "get_admin_settings_admin_settings_get",
         "parameters": [
           {
@@ -8081,7 +8115,7 @@
         ]
       },
       "put": {
-        "description": "Validate and store the supplied settings, then return the full list.\n\nAll or nothing: if any value is unknown, the wrong type, out of range or\npinned by an environment variable, nothing is written and the response is\n400 naming the offending key. That stops a form save from applying half of\nitself.\n\nA value equal to the default deletes the stored row, so \"reset to default\"\nand \"never changed\" are one state rather than two.\n\nAdmin-only, CSRF-gated, and audited in the same transaction as the write.\nThe audit row carries the old and the new value of each key. A secret\n(the metrics token) is recorded only as \"set\" or \"not set\", before and\nafter, so its value never reaches the audit log.",
+        "description": "Validate and store the supplied settings, then return the full list.\n\nAll or nothing: if any value is unknown, the wrong type or out of range,\nnothing is written and the response is 400 naming the offending key.\nWith ``NETMAPPER_SETTINGS_ENV_LOCK`` on, a key its environment variable\nsets is refused the same way. That stops a form save from applying half\nof itself.\n\nA saved value wins over the environment variable. ``null`` deletes the\nstored row, so the setting goes back to the environment value or the\ndefault. A value equal to that base value deletes the row too, so \"set\nback\" and \"never changed\" are one state rather than two.\n\nAdmin-only, CSRF-gated, and audited in the same transaction as the write.\nThe audit row carries, for each key, the value in force before and\nafter the write, and lists the keys whose stored value was cleared. A\nsecret (the metrics token) is recorded only as \"set\" or \"not set\",\nbefore and after, so its value never reaches the audit log.",
         "operationId": "put_admin_settings_admin_settings_put",
         "parameters": [
           {
@@ -8231,7 +8265,7 @@
     },
     "/admin/telemetry": {
       "get": {
-        "description": "Return the effective anonymous-statistics switch for this installation.\n\nResolution order: ``NETMAPPER_TELEMETRY_ENABLED`` env var, then the\nSystemSettings key ``telemetry_enabled``, then the default (on).",
+        "description": "Return the effective anonymous-statistics switch for this installation.\n\nResolution order: the SystemSettings key ``telemetry_enabled``, then the\n``NETMAPPER_TELEMETRY_ENABLED`` env var, then the default (on). With\n``NETMAPPER_SETTINGS_ENV_LOCK`` on, the env var comes first.",
         "operationId": "get_admin_telemetry_admin_telemetry_get",
         "parameters": [
           {
@@ -8284,7 +8318,7 @@
         ]
       },
       "put": {
-        "description": "Write the anonymous-statistics switch to SystemSettings.\n\nStores ``telemetry_enabled`` = \"true\" or \"false\" in the system_settings\ntable.  The daily 05:30 ping job reads this value before sending.\nReturns 409 when ``NETMAPPER_TELEMETRY_ENABLED`` is set, because the\nenvironment wins over the stored row and the write would have no effect.\nAdmin-only + CSRF-gated.  Writes an audit row in the same transaction.",
+        "description": "Write the anonymous-statistics switch to SystemSettings.\n\nStores ``telemetry_enabled`` = \"true\" or \"false\" in the system_settings\ntable.  The daily 05:30 ping job reads this value before sending.  A\nsaved value wins over ``NETMAPPER_TELEMETRY_ENABLED``.  ``null``, or a\nvalue equal to the env var, deletes the stored row, so the switch\nfollows the env var (or the default) again.\n\nReturns 409 only when ``NETMAPPER_SETTINGS_ENV_LOCK`` is on and the env\nvar is set, because the environment then wins and the write would have\nno effect.  Admin-only + CSRF-gated.  Writes an audit row with the old\nand the new effective value in the same transaction.",
         "operationId": "put_admin_telemetry_admin_telemetry_put",
         "parameters": [
           {

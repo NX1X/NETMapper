@@ -1,8 +1,10 @@
 // Tests for the Advanced settings tab.
 //
 // What matters here is the contract with the backend, not the layout:
-// a setting the API reports as pinned_by_env must be read-only, saving must
-// send only the fields that changed, and a rejected save must not look saved.
+// a setting the API reports as pinned_by_env (the lock is on) must be
+// read-only, a setting .env only starts must stay editable and offer "Use
+// .env value" (null) once a stored value overrides it, saving must send only
+// the fields that changed, and a rejected save must not look saved.
 
 import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -66,17 +68,98 @@ describe('AdvancedSettings', () => {
     expect(await screen.findByText('Inventory')).toBeTruthy();
   });
 
-  it('disables a setting the environment pins and says so', async () => {
+  it('disables a setting the lock pins and says so', async () => {
     vi.mocked(adminSettingsApi.list).mockResolvedValue({
-      settings: [setting({ pinned_by_env: true, source: 'env', value: 72 })],
+      settings: [
+        setting({
+          pinned_by_env: true,
+          env_set: true,
+          env_locked: true,
+          env_value: 72,
+          source: 'env',
+          value: 72,
+        }),
+      ],
     });
     render(<AdvancedSettings />);
     const input = await screen.findByLabelText('Device considered stale after');
     expect((input as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText('set in .env')).toBeTruthy();
+    expect(screen.getByTestId('env-note-device_stale_hours').textContent).toMatch(
+      /Locked by NETMAPPER_SETTINGS_ENV_LOCK/,
+    );
+    expect(screen.getByText(/1 setting is locked by/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /use \.env value/i })).toBeNull();
+  });
+
+  it('keeps a setting .env starts editable and does not count it as locked', async () => {
+    vi.mocked(adminSettingsApi.list).mockResolvedValue({
+      settings: [setting({ env_set: true, env_value: 72, source: 'env', value: 72 })],
+    });
+    render(<AdvancedSettings />);
+    const input = await screen.findByLabelText('Device considered stale after');
+    expect((input as HTMLInputElement).disabled).toBe(false);
+    expect(screen.queryByText('set in .env')).toBeNull();
+    expect(screen.getByTestId('env-note-device_stale_hours').textContent).toBe(
+      'Set in .env as NETMAPPER_DEVICE_STALE_HOURS. A value saved here wins.',
+    );
+    expect(screen.queryByText(/locked by/i)).toBeNull();
+    // Nothing stored yet, so there is nothing to clear.
+    expect(screen.queryByRole('button', { name: /use \.env value/i })).toBeNull();
+  });
+
+  it('says a stored value overrides .env and "Use .env value" sends null', async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminSettingsApi.list).mockResolvedValue({
+      settings: [setting({ env_set: true, env_value: 72, source: 'database', value: 48 })],
+    });
+    vi.mocked(adminSettingsApi.update).mockResolvedValue({
+      settings: [setting({ env_set: true, env_value: 72, source: 'env', value: 72 })],
+    });
+    render(<AdvancedSettings />);
+    const note = await screen.findByTestId('env-note-device_stale_hours');
+    expect(note.textContent).toMatch(/Overrides \.env value 72\./);
+    // "Use .env value" replaces the reset-to-default icon here.
+    expect(screen.queryByRole('button', { name: /Reset .* to the default/i })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /use \.env value/i }));
+    const input = screen.getByLabelText('Device considered stale after') as HTMLInputElement;
+    expect(input.value).toBe('72');
+    expect(screen.getByText('will use .env value')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /save 1 change/i }));
+    await waitFor(() =>
+      expect(adminSettingsApi.update).toHaveBeenCalledWith({ device_stale_hours: null }),
+    );
+  });
+
+  it('"Keep saved value" undoes a pending "Use .env value"', async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminSettingsApi.list).mockResolvedValue({
+      settings: [setting({ env_set: true, env_value: 72, source: 'database', value: 48 })],
+    });
+    render(<AdvancedSettings />);
+    await user.click(await screen.findByRole('button', { name: /use \.env value/i }));
+    await user.click(screen.getByRole('button', { name: /keep saved value/i }));
+    const input = screen.getByLabelText('Device considered stale after') as HTMLInputElement;
+    expect(input.value).toBe('48');
     expect(
-      screen.getByText(/pinned by\s+environment variables/i),
-    ).toBeTruthy();
+      (screen.getByRole('button', { name: /^save$/i }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('saves a new value over the .env value', async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminSettingsApi.list).mockResolvedValue({
+      settings: [setting({ env_set: true, env_value: 72, source: 'env', value: 72 })],
+    });
+    render(<AdvancedSettings />);
+    const input = await screen.findByLabelText('Device considered stale after');
+    await user.clear(input);
+    await user.type(input, '24');
+    await user.click(await screen.findByRole('button', { name: /save 1 change/i }));
+    await waitFor(() =>
+      expect(adminSettingsApi.update).toHaveBeenCalledWith({ device_stale_hours: '24' }),
+    );
   });
 
   it('keeps Save disabled until something changes', async () => {

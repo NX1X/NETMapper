@@ -102,9 +102,10 @@ How to turn it off:
   "Anonymous usage statistics (this installation)". The choice is stored in
   the database and takes effect immediately.
 - In the environment: set `NETMAPPER_TELEMETRY_ENABLED=false` in `.env` and
-  restart the backend. The environment variable always wins over the UI
-  switch, so this is the right choice for automated or fleet deployments;
-  the UI then shows the switch as locked.
+  restart the backend. From 0.3.0 this is the start value: a choice saved
+  with the UI switch wins over it. For automated or fleet deployments, also
+  set `NETMAPPER_SETTINGS_ENV_LOCK=true`. The environment variable then
+  always wins, and the UI shows the switch as locked.
 
 Crash reporting (Sentry) is a separate mechanism and is not active in
 0.1.0 (see above).

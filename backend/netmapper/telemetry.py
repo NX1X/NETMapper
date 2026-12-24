@@ -4,9 +4,11 @@ Architecture
 ------------
 * Anonymous usage statistics are **on by default** for the installation,
   with a clear opt-out.  ``is_enabled`` resolves the switch in this order:
-  the ``NETMAPPER_TELEMETRY_ENABLED`` environment variable when set, then
   the ``telemetry_enabled`` row in ``system_settings`` (written by
-  ``PUT /admin/telemetry``), then the default of True.
+  ``PUT /admin/telemetry``), then the ``NETMAPPER_TELEMETRY_ENABLED``
+  environment variable (the start value), then the default of True.
+  With ``NETMAPPER_SETTINGS_ENV_LOCK`` on, the environment variable comes
+  first and the switch is read-only, as in releases before 0.3.0.
 * The User model additionally carries two per-user booleans:
   ``telemetry_anon_stats_enabled`` and ``telemetry_crash_reporting_enabled``
   (both default False; added by migration 0028).
@@ -155,13 +157,15 @@ def env_override() -> Optional[bool]:
 def resolve_enabled(db) -> Tuple[bool, EnabledSource]:
     """Return ``(enabled, source)`` for the installation-wide statistics switch.
 
-    Precedence: environment variable, then the ``telemetry_enabled``
-    SystemSettings row, then the default (True).
+    Precedence: the ``telemetry_enabled`` SystemSettings row, then the
+    environment variable, then the default (True). With
+    ``NETMAPPER_SETTINGS_ENV_LOCK`` on (see :func:`env_locked`), the
+    environment variable comes first.
     """
     from netmapper.database import SystemSettings  # noqa: PLC0415
 
     env_value = env_override()
-    if env_value is not None:
+    if env_value is not None and env_locked():
         return env_value, "env"
 
     row = (
@@ -172,7 +176,17 @@ def resolve_enabled(db) -> Tuple[bool, EnabledSource]:
     if row is not None and row.value in ("true", "false"):
         return row.value == "true", "setting"
 
+    if env_value is not None:
+        return env_value, "env"
+
     return True, "default"
+
+
+def env_locked() -> bool:
+    """True when ``NETMAPPER_SETTINGS_ENV_LOCK`` makes the environment win."""
+    from netmapper import settings_registry  # noqa: PLC0415
+
+    return settings_registry.env_lock_enabled()
 
 
 def is_enabled(db) -> bool:
