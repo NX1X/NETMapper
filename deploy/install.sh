@@ -325,21 +325,31 @@ Data written since then is only in $old_vol. To copy it again:
     || fail "The stack did not become ready. Check: docker compose logs backend"
 
   # --- 6. first admin and next steps ---------------------------------------
-  say "Create the first admin user"
-  local code
-  # Only the code itself: letters, digits, - and _ after the prefix.
-  code="$(docker compose logs --no-log-prefix backend 2>/dev/null \
-    | grep -o 'NETMAPPER SETUP CODE: [A-Za-z0-9_-]*' | tail -n 1 | sed 's/^NETMAPPER SETUP CODE: //')"
-  if [ -n "$code" ]; then
-    echo "One-time setup code: $code"
+  local status
+  status="$(curl -fsS -m 5 "http://$probe_host:$port/auth/bootstrap-status" 2>/dev/null || true)"
+  if printf '%s' "$status" | grep -q '"needs_bootstrap": *false'; then
+    # A re-run on a host that is already set up: no setup code exists.
+    say "An admin user already exists"
+    echo "There is no setup code to show. Log in with an existing admin account."
   else
-    echo "Read the one-time setup code from the backend log:"
-    echo "  cd $DIR && docker compose logs backend | grep \"SETUP CODE\""
-    echo "(No code in the log means an admin user already exists.)"
+    say "Create the first admin user"
+    local code
+    # Only the code itself: letters, digits, - and _ after the prefix.
+    # "|| true": no match is not an error here (set -o pipefail).
+    code="$(docker compose logs --no-log-prefix backend 2>/dev/null \
+      | grep -o 'NETMAPPER SETUP CODE: [A-Za-z0-9_-]*' | tail -n 1 \
+      | sed 's/^NETMAPPER SETUP CODE: //' || true)"
+    if [ -n "$code" ]; then
+      echo "One-time setup code: $code"
+    else
+      echo "Read the one-time setup code from the backend log:"
+      echo "  cd $DIR && docker compose logs backend | grep \"SETUP CODE\""
+      echo "(No code in the log means an admin user already exists.)"
+    fi
+    echo "Open the app and enter the code on the first-setup page."
+    echo "Alternative, from the command line (prompts for a password):"
+    echo "  cd $DIR && docker compose exec backend python -m netmapper.create_admin"
   fi
-  echo "Open the app and enter the code on the first-setup page."
-  echo "Alternative, from the command line (prompts for a password):"
-  echo "  cd $DIR && docker compose exec backend python -m netmapper.create_admin"
 
   local host_ip
   host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"

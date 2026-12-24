@@ -2055,10 +2055,11 @@ class ApiToken(Base):
         (the row is NOT deleted, for audit history).
       * Rotated by POST /admin/api-tokens/{id}/rotate which replaces
         token_hash + token_prefix (invalidating the old token immediately).
-      * ``last_used_at`` is updated on every successful authentication; the
-        update is committed in the same request but outside the response so
-        it does not add latency to the guarded endpoint (write happens before
-        the dependency returns, inside the auth flow).
+      * ``last_used_at`` is updated on a successful authentication, at most
+        once a minute per token. The auth flow writes it on its own
+        connection and commits only that UPDATE (see
+        ``auth._stamp_api_token_last_used``), so it never commits other work
+        of the request.
 
     Scope is a space-separated list of permission strings; see
     api_tokens.VALID_SCOPES for the allowed values. The scope is enforced by

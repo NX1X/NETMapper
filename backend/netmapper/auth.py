@@ -51,7 +51,10 @@ from netmapper.api_datetime import ApiModel as BaseModel
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from sqlalchemy import or_, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse
 
@@ -783,6 +786,54 @@ def _enforce_token_scope_method(request: Request) -> None:
     )
 
 
+# ``api_tokens.last_used_at`` is written at most once per this interval per
+# token, so a busy script does not write the row on every request.
+API_TOKEN_LAST_USED_INTERVAL = timedelta(seconds=60)
+
+
+def _stamp_api_token_last_used(db: Session, token: ApiToken, now: datetime) -> None:
+    """Persist ``token.last_used_at = now``, at most once per interval.
+
+    The write runs on its own connection and commits there. It holds only
+    this one UPDATE, so it never commits work of the request: the request
+    session keeps its own transaction for the audit-on-commit flow, and a
+    request that fails still rolls back all of its own writes. The UPDATE
+    repeats the interval check in its WHERE clause, so parallel requests
+    with the same token write the row once.
+
+    A failed write is logged and ignored: a missing "last used" stamp must
+    not refuse a valid token.
+    """
+    previous = token.last_used_at
+    if previous is not None and now - previous < API_TOKEN_LAST_USED_INTERVAL:
+        return
+    cutoff = now - API_TOKEN_LAST_USED_INTERVAL
+    try:
+        with db.get_bind().engine.connect() as conn:
+            conn.execute(
+                update(ApiToken)
+                .where(
+                    ApiToken.id == token.id,
+                    or_(
+                        ApiToken.last_used_at.is_(None),
+                        ApiToken.last_used_at < cutoff,
+                    ),
+                )
+                .values(last_used_at=now)
+            )
+            conn.commit()
+    except SQLAlchemyError:
+        logger.warning(
+            "Auth: could not store last_used_at for API token id=%d",
+            token.id,
+            exc_info=True,
+        )
+        return
+    # Show the new value in this session without marking the row dirty, so
+    # the request's own commit does not write it a second time.
+    set_committed_value(token, "last_used_at", now)
+
+
 def _try_api_token_auth(
     request: Request,
     bearer_token: str,
@@ -802,7 +853,8 @@ def _try_api_token_auth(
       2. Look up ApiToken rows by prefix (small set, typically one row).
       3. bcrypt-verify the full token against each candidate's token_hash.
       4. Check revoked_at is None AND (expires_at is None OR expires_at > now).
-      5. Stamp last_used_at on the matching row.
+      5. Stamp last_used_at on the matching row (own connection, at most
+         once per ``API_TOKEN_LAST_USED_INTERVAL``).
       6. Set request.state.token_scope to the frozenset of scopes.
       7. Return the owning User.
 
@@ -845,10 +897,9 @@ def _try_api_token_auth(
         if user is None:
             continue
 
-        # Stamp last_used_at (deferred write - will be committed by the
-        # caller's db.commit() at the end of the request, not here).
-        candidate.last_used_at = now
-        db.flush()
+        # Stamp last_used_at. A GET request never commits its session, so
+        # the stamp is written on its own connection (at most once a minute).
+        _stamp_api_token_last_used(db, candidate, now)
 
         # Attach the token's scope to the request state so require_scope()
         # can inspect it without another DB round-trip.
