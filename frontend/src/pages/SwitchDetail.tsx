@@ -453,6 +453,8 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
           target={{ kind: 'switch', id: sw.id }}
           canManage={canManageSshHostKeys}
           onChanged={() => void switchRefetch()}
+          onScanNow={handlePortScan}
+          scanning={scanBusy || scanning}
         />
       )}
       {/* Ports section */}

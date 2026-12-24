@@ -54,6 +54,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
+from netmapper import cache as _cache_mod
 from netmapper import ssh_host_keys as hk
 from netmapper.api_datetime import ApiModel
 from netmapper.audit import write_audit
@@ -341,6 +342,69 @@ def _get_key_row(db: Session, key_id: int) -> SshHostKey:
     return row
 
 
+REFUSAL_CLEARED_TRUSTED = (
+    "The SSH host key check refused the last scan. An admin has since trusted "
+    "a key for this endpoint. Scan again to update the status."
+)
+REFUSAL_CLEARED_FORGOTTEN = (
+    "The SSH host key check refused the last scan. An admin has since "
+    "forgotten the stored keys of this endpoint. Scan again to update the status."
+)
+
+
+def clear_refusals(
+    db: Session, host: str, port: int, *, message: str
+) -> Dict[str, Any]:
+    """Clear the stored host key refusal of every switch and DHCP source
+    that connects to ``host:port``.
+
+    The last scan (or poll) failed with an ``ssh_host_key_*`` code. After an
+    admin trusts or forgets the key, that code no longer describes the
+    current state, so the UI must stop showing the "key refused" alert. The
+    error code is set to NULL and the error text says what happened; the
+    status of the last scan stays as it was until the next scan.
+
+    Does not commit: the caller commits with its audit row. Returns the ids
+    of the changed rows, for the audit context.
+    """
+    switch_ids: List[int] = []
+    switches = (
+        db.query(Switch).filter(Switch.last_scan_error_code.in_(hk.ERROR_CODES)).all()
+    )
+    for switch in switches:
+        if not switch_uses_ssh(switch.device_type):
+            continue
+        try:
+            endpoint = switch_endpoint(switch)
+        except ValueError:
+            continue
+        if endpoint == (host, port):
+            switch.last_scan_error_code = None
+            switch.last_scan_error = message
+            switch_ids.append(switch.id)
+    source_ids: List[int] = []
+    sources = (
+        db.query(DhcpSource)
+        .filter(DhcpSource.last_error_code.in_(hk.ERROR_CODES))
+        .all()
+    )
+    for source in sources:
+        try:
+            source_endpoint = dhcp_ssh_endpoint(source)
+        except Exception:  # noqa: BLE001 - a broken plugin must not block trust
+            continue
+        if source_endpoint == (host, port):
+            source.last_error_code = None
+            source.last_error = message
+            source_ids.append(source.id)
+    if switch_ids or source_ids:
+        db.flush()
+    return {
+        "cleared_switch_ids": sorted(switch_ids),
+        "cleared_dhcp_source_ids": sorted(source_ids),
+    }
+
+
 def _is_timeout(exc: BaseException) -> bool:
     """Best effort: did the probe fail because the device did not answer
     in time (TCP connect, SSH banner or key exchange)?"""
@@ -597,6 +661,7 @@ def trust_host_key(
                 "pending_fingerprint": current.pending_fingerprint,
             },
         ) from exc
+    cleared = clear_refusals(db, host, port, message=REFUSAL_CLEARED_TRUSTED)
     write_audit(
         db,
         actor=current_user,
@@ -610,11 +675,13 @@ def trust_host_key(
             "old_fingerprint": old_fingerprint,
             "new_fingerprint": row.trusted_fingerprint,
             "reason": reason,
+            **cleared,
         },
         request_ip=_request_ip(request),
     )
     db.commit()
     db.refresh(row)
+    _cache_mod.invalidate_all()
     # The old and new fingerprints are in the audit row written above; the
     # log line only says that it happened.
     logger.warning(
@@ -651,6 +718,7 @@ def forget_host_key(
         "pending_fingerprint": row.pending_fingerprint,
     }
     hk.forget(db, host, port)
+    context.update(clear_refusals(db, host, port, message=REFUSAL_CLEARED_FORGOTTEN))
     write_audit(
         db,
         actor=current_user,
@@ -661,6 +729,7 @@ def forget_host_key(
         request_ip=_request_ip(request),
     )
     db.commit()
+    _cache_mod.invalidate_all()
     logger.warning(
         "ssh host keys of %s:%s forgotten by %r",
         log_safe(host),

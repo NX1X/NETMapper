@@ -4,7 +4,8 @@
 //
 // Users with ssh_host_keys:manage (admin by default) get three actions, each
 // behind a confirmation dialog: trust the pending key, forget the stored
-// record, and fetch the key now (a key exchange only, no login).
+// record, and fetch the key now (a key exchange only, no login). After a
+// trust, a caller that passes onScanNow gets a "Scan now" action.
 //
 // The API checks every action itself; canManage only hides the buttons.
 
@@ -31,6 +32,7 @@ import {
 import {
   ContentCopy as CopyIcon,
   DeleteOutlined as ForgetIcon,
+  PlayArrow as ScanIcon,
   Refresh as FetchIcon,
   VerifiedUser as TrustIcon,
 } from '@mui/icons-material';
@@ -56,6 +58,14 @@ interface SshHostKeyPanelProps {
   onChanged?: (key: SshHostKey) => void;
   /** Render no Paper frame (for use inside a dialog). */
   embedded?: boolean;
+  /**
+   * Starts a scan (the App-level useStartScan trigger, which also handles a
+   * 409 when a scan runs). When set, the panel offers "Scan now" after a
+   * trust.
+   */
+  onScanNow?: () => Promise<void>;
+  /** True while a scan runs; disables "Scan now". */
+  scanning?: boolean;
 }
 
 type DialogKind = 'trust' | 'forget' | 'fetch' | null;
@@ -105,8 +115,13 @@ export const SshHostKeyPanel: React.FC<SshHostKeyPanelProps> = ({
   canManage,
   onChanged,
   embedded = false,
+  onScanNow,
+  scanning = false,
 }) => {
   const [key, setKey] = useState<SshHostKey | null>(null);
+  // True after a trust, until the user starts a scan or closes the notice.
+  const [offerScan, setOfferScan] = useState(false);
+  const [scanStarting, setScanStarting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogKind>(null);
@@ -170,6 +185,7 @@ export const SshHostKeyPanel: React.FC<SshHostKeyPanelProps> = ({
       applyKey(updated);
       setDialog(null);
       setNotice('Key trusted. The next scan uses it.');
+      setOfferScan(Boolean(onScanNow));
     } catch (e) {
       setActionError(hostKeyActionError(e));
       // 409: the pending key changed again. Show the new one in the panel.
@@ -187,6 +203,7 @@ export const SshHostKeyPanel: React.FC<SshHostKeyPanelProps> = ({
       await sshHostKeyApi.forget(key.id);
       setDialog(null);
       setNotice('Key forgotten.');
+      setOfferScan(false);
       await reloadQuietly();
     } catch (e) {
       setActionError(hostKeyActionError(e));
@@ -215,6 +232,23 @@ export const SshHostKeyPanel: React.FC<SshHostKeyPanelProps> = ({
     } finally {
       setBusy(false);
     }
+  };
+
+  const doScanNow = async () => {
+    if (!onScanNow) return;
+    setScanStarting(true);
+    try {
+      await onScanNow();
+      setOfferScan(false);
+      setNotice('Key trusted. A scan started; its progress shows in the top bar.');
+    } finally {
+      setScanStarting(false);
+    }
+  };
+
+  const closeNotice = () => {
+    setNotice(null);
+    setOfferScan(false);
   };
 
   if (loading && !key) {
@@ -253,7 +287,31 @@ export const SshHostKeyPanel: React.FC<SshHostKeyPanelProps> = ({
       </Box>
 
       {notice && (
-        <Alert severity="info" sx={{ mb: 2 }} onClose={() => setNotice(null)}>
+        <Alert
+          severity="info"
+          sx={{ mb: 2 }}
+          onClose={closeNotice}
+          data-testid="ssh-host-key-notice"
+          action={
+            offerScan && onScanNow ? (
+              <Button
+                color="inherit"
+                size="small"
+                startIcon={
+                  scanStarting || scanning ? (
+                    <CircularProgress size={14} color="inherit" />
+                  ) : (
+                    <ScanIcon />
+                  )
+                }
+                onClick={() => void doScanNow()}
+                disabled={scanStarting || scanning}
+              >
+                Scan now
+              </Button>
+            ) : undefined
+          }
+        >
           {notice}
         </Alert>
       )}

@@ -14,6 +14,7 @@ import {
   Divider,
   Drawer,
   IconButton,
+  Link,
   List,
   ListItem,
   ListItemIcon,
@@ -104,6 +105,32 @@ export const ContextHelpDrawer: React.FC<ContextHelpDrawerProps> = ({
           </Box>
 
           <Divider />
+
+          {/* Extra topics */}
+          {help.sections?.map((section) => (
+            <React.Fragment key={section.title}>
+              <Box sx={{ px: 2, py: 2 }} data-testid="page-help-section">
+                <Typography variant="subtitle2" component="h3" gutterBottom>
+                  {section.title}
+                </Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  {section.body}
+                </Typography>
+                {section.linkUrl && (
+                  <Link
+                    href={section.linkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    variant="body2"
+                    sx={{ display: 'inline-block', mt: 1 }}
+                  >
+                    {section.linkLabel ?? 'Read more'}
+                  </Link>
+                )}
+              </Box>
+              <Divider />
+            </React.Fragment>
+          ))}
 
           {/* Common tasks */}
           <Box
