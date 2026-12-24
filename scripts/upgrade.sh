@@ -14,6 +14,13 @@
 #       The previous values are then read from the running containers, so
 #       the stack must still run on the old release.
 #
+# Option (before the other arguments):
+#   --allow-empty  Upgrade a database with no users. Without it, the script
+#                  stops before step 1 when the users table is empty: a
+#                  backup of an empty database is no way back, and an empty
+#                  database in an existing install usually means the db
+#                  started without its data.
+#
 # Run it in the directory with docker-compose.yml and .env, or set
 # NETMAPPER_DIR. For the HTTPS overlay set COMPOSE_FILE (in the shell or in
 # .env), for example COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
@@ -40,8 +47,10 @@
 #
 # Before step 1 the script checks what it can, so it stops early with no
 # change: the new docker-compose.yml is in place when the PostgreSQL major
-# version changes, the old database image can be pulled, and there is
-# clearly enough disk space for the copy.
+# version changes, the old database image can be pulled, there is clearly
+# enough disk space for the copy, the db does not run PostgreSQL 16 without
+# the old volume, an earlier copy is not out of date, and the database to
+# back up has users.
 #
 # On any step failure the script prints the step number and the rollback
 # command, then exits non-zero. scripts/rollback.sh <backup>.dump.gz puts
@@ -60,6 +69,25 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/netmapper-lib.sh
 . "$SCRIPT_DIR/netmapper-lib.sh"
+
+ALLOW_EMPTY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --allow-empty)
+      ALLOW_EMPTY=1
+      shift
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      nm_err upgrade.sh "Unknown option: $1"
+      exit 1
+      ;;
+    *) break ;;
+  esac
+done
 
 if [ -n "${DATABASE_URL:-}" ]; then
   nm_err upgrade.sh "DATABASE_URL is set. upgrade.sh is for a Docker Compose install; unset it first."
@@ -85,11 +113,17 @@ die_at_step() {
     echo "  put the docker-compose.yml of $PREV_VERSION back first (from its release," >&2
     echo "  checked against its SHA256SUMS). Then run the rollback.sh command below." >&2
     echo "  To try the upgrade again after that, put the new docker-compose.yml in place" >&2
-    echo "  and run upgrade.sh again: it removes the unfinished copy and starts anew." >&2
+    echo "  and run upgrade.sh again. It removes an unfinished copy and starts anew." >&2
+    echo "  A finished copy is out of date after the rollback: upgrade.sh then asks" >&2
+    echo "  you to remove $PG_NEW_VOL first." >&2
   fi
   if [ -n "$BACKUP_PATH" ]; then
     echo "upgrade.sh: To go back to the previous release and database, run:" >&2
-    echo "  ${SCRIPT_DIR}/rollback.sh ${BACKUP_PATH}" >&2
+    if [ "$ALLOW_EMPTY" -eq 1 ]; then
+      echo "  ${SCRIPT_DIR}/rollback.sh --allow-empty ${BACKUP_PATH}" >&2
+    else
+      echo "  ${SCRIPT_DIR}/rollback.sh ${BACKUP_PATH}" >&2
+    fi
   fi
   exit 1
 }
@@ -153,7 +187,7 @@ elif [ $# -eq 0 ]; then
     exit 1
   fi
 else
-  echo "Usage: $0 [<version> <backend-digest> <frontend-digest> [<postgres-digest>]]" >&2
+  echo "Usage: $0 [--allow-empty] [<version> <backend-digest> <frontend-digest> [<postgres-digest>]]" >&2
   exit 1
 fi
 
@@ -231,10 +265,14 @@ fi
 # way; the next run removes it and copies again. A new volume with neither
 # marker was not made by upgrade.sh (for example "docker compose up" ran
 # first and started an empty database): the script then stops and asks.
-PG16_IMAGE_DEFAULT="nx1x/netmapper-postgres:0.1.3@sha256:f3cb82145bc1e6e63ae4dbab9030e1ef5734c37d2d146d03f5d14f6abfb7a126"
-PG16_IMAGE="${NETMAPPER_PG16_IMAGE:-$PG16_IMAGE_DEFAULT}"
+#
+# The "done" marker also holds a fingerprint of the old volume at copy time
+# (nm_pg_fingerprint in netmapper-lib.sh). When PostgreSQL 16 ran on the old
+# volume after the copy (a rollback), the fingerprint differs: the copy is
+# out of date, and the script stops instead of using it.
+PG16_IMAGE="$(nm_pg16_image)"
 PG_MARK_RUNNING=".netmapper-pg-upgrade-running"
-PG_MARK_DONE=".netmapper-pg-upgrade-done"
+PG_MARK_DONE="$NM_PG_MARK_DONE"
 PG_REDO=0
 PG_NEW_VOL=""
 PG_DUMP=""
@@ -310,6 +348,32 @@ if [ -n "$NEW_POSTGRES" ]; then
     if [ -n "$_db_id" ] && docker inspect -f '{{range .Mounts}}{{println .Name}}{{end}}' "$_db_id" 2>/dev/null | grep -qx "$PG_OLD_VOL"; then
       _db_on_old=1
     fi
+    # An older PostgreSQL in the running db, but not on the old volume: the
+    # db was started with the new docker-compose.yml and the pins of the old
+    # release. The old image then runs a new, EMPTY database (in the new
+    # volume, or in an anonymous volume at its old data path). Never back
+    # up, copy or upgrade that.
+    _db_pg=""
+    if [ -n "$_db_id" ]; then
+      _db_pg="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$_db_id" 2>/dev/null | sed -n 's/^PG_MAJOR=//p' | head -1)" || _db_pg=""
+    fi
+    case "$_db_pg" in
+      '' | *[!0-9]*) ;;
+      *)
+        if [ "$_db_pg" -lt "$NEW_PG_MAJOR" ] && [ "$_db_on_old" -eq 0 ]; then
+          nm_err upgrade.sh "The db container runs PostgreSQL $_db_pg, but it does not use $PG_OLD_VOL."
+          echo "  It probably runs a new, EMPTY database: it was started with the" >&2
+          echo "  docker-compose.yml of $NEW_VERSION and the pins of an older release." >&2
+          echo "  Do not back up or upgrade this database. Your data is in $PG_OLD_VOL." >&2
+          echo "  1. Run: docker compose down        (no -v)" >&2
+          echo "  2. Put the docker-compose.yml of $PREV_VERSION back. Run: docker compose up -d" >&2
+          echo "  3. Check that the app shows your data." >&2
+          echo "  4. Put the new docker-compose.yml in place and run this again." >&2
+          echo "  Nothing was changed. See docs/operations/upgrade.md." >&2
+          exit 1
+        fi
+        ;;
+    esac
     # shellcheck disable=SC2016 # $1 is expanded by sh in the container
     if vol_exists "$PG_NEW_VOL"; then
       if vol_sh "$PG_NEW_VOL" rw 'test -e "/var/lib/postgresql/$1"' "$PG_MARK_DONE"; then
@@ -320,6 +384,37 @@ if [ -n "$NEW_POSTGRES" ]; then
           echo "    docker volume rm $PG_NEW_VOL" >&2
           echo "  Nothing was changed." >&2
           exit 1
+        fi
+        # Did PostgreSQL 16 run on the old volume after the copy? Compare
+        # its fingerprint with the one in the marker. Only when the old
+        # volume still holds PostgreSQL 16 data: else there is nothing that
+        # could be newer than the copy.
+        if [ -n "$_old_pg" ]; then
+          ensure_image "$PG16_IMAGE" || {
+            nm_err upgrade.sh "Cannot pull the PostgreSQL 16 image $PG16_IMAGE (NETMAPPER_PG16_IMAGE)."
+            exit 1
+          }
+          _copy_state="$(nm_pg_copy_state "$PG_OLD_VOL" "$PG_NEW_VOL" "$PG16_IMAGE")"
+          case "$_copy_state" in
+            current | no-old) ;;
+            stale)
+              nm_err upgrade.sh "The copy in $PG_NEW_VOL is out of date: $PG_OLD_VOL changed after the copy."
+              echo "  PostgreSQL 16 ran on $PG_OLD_VOL again, for example after a rollback." >&2
+              echo "  Data written since then is only in $PG_OLD_VOL, so this copy is not used." >&2
+              echo "  To copy the current data:" >&2
+              echo "  1. Put the docker-compose.yml of $PREV_VERSION back. Run: docker compose up -d" >&2
+              echo "  2. Check that the app shows your current data." >&2
+              echo "  3. Remove the old copy: docker volume rm $PG_NEW_VOL" >&2
+              echo "     (This also deletes data written on $NEW_VERSION before the rollback.)" >&2
+              echo "  4. Put the new docker-compose.yml in place and run this again." >&2
+              echo "  Nothing was changed. See docs/operations/upgrade.md." >&2
+              exit 1
+              ;;
+            *)
+              nm_err upgrade.sh "Cannot compare $PG_OLD_VOL with the copy in $PG_NEW_VOL ($_copy_state). Nothing was changed."
+              exit 1
+              ;;
+          esac
         fi
         nm_log upgrade.sh "The database is already in $PG_NEW_VOL (PostgreSQL $NEW_PG_MAJOR, copied by an earlier run). $PG_OLD_VOL is not used."
       elif vol_sh "$PG_NEW_VOL" rw 'test -e "/var/lib/postgresql/$1"' "$PG_MARK_RUNNING"; then
@@ -580,14 +675,56 @@ pg_migrate() {
 
   # Clean shutdown of both servers (SIGINT, the stop signal of the images).
   docker stop -t 120 "$PGM_NEW_C" "$PGM_OLD_C" >/dev/null || return 1
-  # shellcheck disable=SC2016 # $1 to $4 are expanded by sh in the container
+  # The fingerprint of the old volume after the clean stop. A later run
+  # compares it, so it notices when PostgreSQL 16 ran there again.
+  _old_fp="$(nm_pg_fingerprint "$PG_OLD_VOL" "$PG16_IMAGE")"
+  case "$_old_fp" in
+    *";shut down")
+      ;;
+    *)
+      nm_err upgrade.sh "Cannot read the fingerprint of $PG_OLD_VOL after the copy ('$_old_fp')."
+      return 1
+      ;;
+  esac
+  # shellcheck disable=SC2016 # $1 to $6 are expanded by sh in the container
   vol_sh "$PG_NEW_VOL" rw \
-    'printf "Copied from %s (PostgreSQL 16) by upgrade.sh at %s\n" "$2" "$3" > "/var/lib/postgresql/$1" && rm -f "/var/lib/postgresql/$4"' \
-    "$PG_MARK_DONE" "$PG_OLD_VOL" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PG_MARK_RUNNING" || return 1
+    'printf "Copied from %s (PostgreSQL 16) by upgrade.sh at %s\n%s %s\n" "$2" "$3" "$5" "$6" > "/var/lib/postgresql/$1" && rm -f "/var/lib/postgresql/$4"' \
+    "$PG_MARK_DONE" "$PG_OLD_VOL" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PG_MARK_RUNNING" \
+    "$NM_PG_FP_LABEL" "$_old_fp" || return 1
   pg_cleanup
   PG_DUMP=""
   return 0
 }
+
+# The database that step 1 backs up must have users. A dump of an empty
+# database is no way back: rollback.sh would restore it over the real data.
+# Checked before anything changes. With the db stopped, backup.sh stops
+# step 1 with its own message.
+if [ "$ALLOW_EMPTY" -eq 0 ] && nm_service_running db; then
+  # shellcheck disable=SC2016 # expanded by the shell in the container
+  _users="$(docker compose exec -T db sh -c \
+    'exec psql -X -q -A -t -U "${POSTGRES_OWNER_USER:-$POSTGRES_USER}" -d "$POSTGRES_DB" -c "SELECT count(*) FROM users"' \
+    2>/dev/null | tr -d '[:space:]')" || _users=""
+  case "$_users" in
+    '' | *[!0-9]*)
+      nm_err upgrade.sh "Cannot count the users in the database (no users table?)."
+      echo "  An empty or new database is no way back, so step 1 does not back it up." >&2
+      echo "  If the db started without your data, see docs/operations/upgrade.md." >&2
+      echo "  If this database is really new and empty, run this again with --allow-empty." >&2
+      echo "  Nothing was changed." >&2
+      exit 1
+      ;;
+    0)
+      nm_err upgrade.sh "The database has no users. A backup of it is no way back."
+      echo "  An existing install with no users usually means the db started without" >&2
+      echo "  its data (an empty database). Do not upgrade it. See docs/operations/upgrade.md." >&2
+      echo "  If this database is really new and empty, run this again with --allow-empty." >&2
+      echo "  Nothing was changed." >&2
+      exit 1
+      ;;
+  esac
+  nm_log upgrade.sh "The database has $_users users."
+fi
 
 # Step 1: Pre-upgrade backup.
 STEP=1

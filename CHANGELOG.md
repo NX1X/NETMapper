@@ -211,6 +211,22 @@ changes are **Breaking**:
 
 ### Fixed
 
+- **Upgrade to 0.2.0 after a rollback could lose data.** After a rollback
+  to 0.1.x, `pg18_data` still holds the old copy. With the new
+  `docker-compose.yml` and the old pins, the 0.1.x `db` could start an empty
+  database. `upgrade.sh` then used the old copy and backed up the empty
+  database, and the printed rollback restored that empty backup. Data
+  written after the rollback was then in no volume and no backup. Now
+  `install.sh` starts nothing while `pg_data` exists and `.env` holds the
+  pins of another release, or while the copy in `pg18_data` does not match
+  `pg_data`. `upgrade.sh` records a fingerprint of `pg_data` in its done
+  marker and refuses a copy when `pg_data` changed after it. It also
+  refuses when the running `db` is PostgreSQL 16 without `pg_data`.
+  `upgrade.sh` does not back up, and `rollback.sh` does not restore, a
+  database with no users unless you add `--allow-empty`. `rollback.sh`
+  prints the row counts of the backup first. Each refusal changes nothing
+  and prints the steps to go on. No credential rotation or re-deploy is
+  needed. See docs/operations/upgrade.md.
 - `GET /admin/system` and the AI chat export showed the version as `0.1.0`
   in every release. Both now show the running version.
 - The E2E workflow runs on every pull request. It is a required check, and
