@@ -10,121 +10,38 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
-### Fixed
-- **Upgrade to 0.2.0 after a rollback could lose data.** After a rollback
-  to 0.1.x, `pg18_data` still holds the old copy. With the new
-  `docker-compose.yml` and the old pins, the 0.1.x `db` could start an empty
-  database. `upgrade.sh` then used the old copy and backed up the empty
-  database, and the printed rollback restored that empty backup. Data
-  written after the rollback was then in no volume and no backup. Now
-  `install.sh` starts nothing while `pg_data` exists and `.env` holds the
-  pins of another release, or while the copy in `pg18_data` does not match
-  `pg_data`. `upgrade.sh` records a fingerprint of `pg_data` in its done
-  marker and refuses a copy when `pg_data` changed after it. It also
-  refuses when the running `db` is PostgreSQL 16 without `pg_data`.
-  `upgrade.sh` does not back up, and `rollback.sh` does not restore, a
-  database with no users unless you add `--allow-empty`. `rollback.sh`
-  prints the row counts of the backup first. Each refusal changes nothing
-  and prints the steps to go on. No credential rotation or re-deploy is
-  needed. See docs/operations/upgrade.md.
-- The E2E workflow runs on every pull request. It is a required check, and
-  its path filter left docs-only PRs waiting for a check that never ran. It
-  also runs on Renovate PRs again.
+## [0.2.0] - 2026-12-24
 
-### Security
+Database and SSH release. The database image moves from PostgreSQL 16 to
+18.7. Switch scans, switch auto-detect and the SSH DHCP sources now check
+the SSH host key of each device before they log in, with screens to review,
+trust and forget keys. API tokens get service users, a format that secret
+scanners find, a per-token rate limit and their id in the audit log. Five
+changes are **Breaking**:
 
-- **Switch scans now check the SSH host key.** Before, netmiko accepted any
-  key from a switch, so a device that took over a switch's address got the
-  stored switch password. Switch scans, switch auto-detect (add switch and
-  the batch import) and the SSH DHCP sources now check the key against a
-  store in the database (new table `ssh_host_keys`, migration 0059; one key
-  per host and port). With the default policy `accept-new`, the first key
-  of each device is trusted and a changed key is refused. A refused device
-  receives no password or SSH key: the check runs after the key exchange
-  and before login. The scan fails with `last_scan_error_code`
-  `ssh_host_key_changed` (`ssh_host_key_unknown` under `strict`,
-  `ssh_host_key_store_unavailable` when the store cannot be read). Changed
-  and refused keys are written to the audit log once per new fingerprint.
-  The first scan after the upgrade trusts the key it sees. No credential
-  rotation or re-deploy is needed. To accept a changed key, an admin checks
-  it and then trusts or forgets it on the switch page or in the host key
-  dialog of the DHCP source.
-
-### Changed
-
-- **SSH DHCP sources: default host key policy `auto-add` is now
-  `accept-new`, and `auto-add` is removed.** `NETMAPPER_SSH_HOST_KEY_POLICY`
-  now applies to switch scans too, accepts `accept-new` (default) or
-  `strict`, and is also in **Settings > Advanced** (`ssh_host_key_policy`).
-  If `.env` still sets `auto-add`, NETMapper logs a warning at startup and
-  uses `accept-new`; any other unknown value means `strict`. New fields:
-  `last_scan_error_code` on switches (`GET /switches`), `last_error_code`
-  on DHCP sources (`GET /dhcp/sources`), `code` in a failed DHCP source
-  test, and `error_code` on batch import rows. Adding a switch without a
-  device type answers 409 with the code and the key fingerprints when the
-  key is refused. New permission `ssh_host_keys:manage`, given to the
-  admin role only (migration 0059).
-- **The app uses the same NETMapper mark and icons as the website.** The
-  favicon (`logo.svg`), the PWA icons and the link preview image now show
-  the navy radar mark with the amber sweep. New icons: `favicon.ico` (16, 32
-  and 48 px), `apple-touch-icon.png` (180 px) and a maskable 512 px manifest
-  icon. The sidebar, the login, password reset and About screens draw the
-  mark inline (`BrandMark`), so it follows the theme. An organization logo
-  still has priority, and the mark shows if that image fails to load. The
-  manifest and `theme-color` use `#1f3a5f`. The service worker cache is now
-  `netmapper-v2`, so installed apps drop the old logo.
-
-### Fixed
-- `scripts/check-core-boundary.sh` no longer fails inside a git worktree or
-  submodule, where `.git` is a file that holds an absolute path.
-
-### Security
-- Database image: two new HIGH findings in the Kerberos client libraries
-  (krb5 1.21.3-5+deb13u2), CVE-2026-144713 and CVE-2026-144715, are
-  accepted until 2027-01-23 in `deploy/postgres/.trivyignore`. Neither can be
-  reached: logins never use Kerberos (only `peer` and `scram-sha-256`), and
-  the image has no Kerberos server (`kadmind`, `krb5kdc`). Debian has no fix
-  yet; a later image rebuild takes the fixed packages. No action needed.
-
-### Changed
-- **Breaking: network probes need a `write` token.** `GET /tools/dns`,
-  `/tools/ping`, `/tools/traceroute`, `/tools/port-scan` and `/tools/mtu`
-  now return 403 to an API token with only the `read` scope. These probes
-  send traffic from the NETMapper host, so a read-only token must not
-  start them. Scripts that call them with a `read` token need a `write`
-  token. The web app is not affected: the routes stay GET, and a session
-  needs only the `tools:run` permission, as before. No credential
-  rotation or re-deploy is needed.
-
-- **API rate limit now applies to API tokens, per token.**
-  `NETMAPPER_API_RATELIMIT` (default `120/minute`) was documented for all
-  API requests, but the backend did not apply it to any request. It now
-  applies to every request made with an API token. Each verified token has
-  its own budget (counted by token id), so one agent cannot use up the
-  budget of another token or of the people who work from the same host.
-  The first request of a token after a start, and bearer values that are
-  not valid tokens, count per client IP. A script that sends more than the
-  limit with one token now gets 429 with `Retry-After`. Web sessions are
-  not limited by it, as before. No credential rotation or re-deploy is
-  needed.
-
-- **Switch edit form shows the login name and port:** `GET /switches` (and
-  the switch returned by `POST /switches` and `PUT /switches/{id}`) now
-  includes `username` and `port`, and the Edit Switch dialog fills them in.
-  Every user with `switches:read` now sees the login user name of each
-  switch (for SNMPv3, the SNMPv3 user). Passwords, SNMP communities, SSH
-  keys and key passphrases are still never returned, and a blank password
-  or key on edit still keeps the stored one. The change is additive, so
-  `api_version` stays 1.
-
-- **API token format:** new and rotated API tokens start with `nmt_` and
-  end with a checksum (42 characters). Secret scanners such as gitleaks
-  and GitHub secret scanning can now find leaked tokens with few false
-  positives; the repository's `.gitleaks.toml` has the rule. A token with
-  the `nmt_` marker and a wrong checksum is rejected before any database
-  lookup. Existing tokens keep working; you do not need to rotate them.
-  Migration 0057 widens the stored token prefix to 12 characters. See
-  docs/api/getting-started.md for the format and the regular expression.
+- **PostgreSQL 16 to 18.7.** Put the `docker-compose.yml` of 0.2.0 in
+  place, then run `scripts/upgrade.sh` of 0.2.0 with all four values from
+  these notes. It copies the database with a dump and restore and keeps
+  the old volume `pg_data` as the way back (`scripts/rollback.sh`). Do not
+  run `docker compose up` with the new file first. Steps and rollback:
+  [docs/operations/upgrade.md](docs/operations/upgrade.md#020-postgresql-18).
+- **The `/tools/*` probes need a `write` API token.** A token with only the
+  `read` scope now gets 403. Give scripts that call them a `write` token.
+  The web app is not affected.
+- **The API rate limit is now enforced, per API token.**
+  `NETMAPPER_API_RATELIMIT` (default `120/minute`) was documented but not
+  applied. A script above it now gets 429 with `Retry-After`. Slow the
+  script down, or raise the limit in `.env`.
+- **SSH host keys are checked, and the policy `auto-add` is removed.** The
+  default is `accept-new`, and it now applies to switch scans too. The
+  first scan after the upgrade trusts the key it sees. If `.env` sets
+  `NETMAPPER_SSH_HOST_KEY_POLICY=auto-add`, set `accept-new` or `strict`,
+  or remove the line (NETMapper uses `accept-new` and logs a warning).
+  With `strict`, trust each key before the first scan.
+- **Extension builds only:** the frontend extension hook is renamed
+  (`@netmapper/pro` to `@netmapper/extension-ui`, `frontend/src/pro/` to
+  `frontend/src/extension-ui/`, `NETMAPPER_PRO_UI` to
+  `NETMAPPER_EXTENSION_UI`). Core users do nothing.
 
 ### Added
 
@@ -142,7 +59,6 @@ version number means and how deprecations work.
   audit log. A read-only API token cannot call them. `GET /switches` now
   has `ssh_host_key_status`, and DHCP sources have `uses_ssh`. Both fields
   are additive, so `api_version` stays 1.
-
 - **SSH host keys in the web app.** The switch page has an **SSH host key**
   panel: status, key type, SHA256 fingerprint (with a copy button), who
   trusted the key and when, and first and last seen. When the device
@@ -175,7 +91,6 @@ version number means and how deprecations work.
   (shown once), list and revoke its tokens. Every step is audited.
   `GET /admin/users` and `GET /auth/me` show `is_service_account`. Migration
   0058 adds `users.is_service_account`.
-
 - **Audit rows name the API token:** every audit row written during a
   request made with an API token stores the token id (`api_token_id`,
   migration 0058; null for web sessions and older rows).
@@ -184,7 +99,6 @@ version number means and how deprecations work.
   returns it; the CSV export has a new last column, `api_token_id`, and the
   same filter. The audit log page shows "via token <name>". `GET /auth/me` now
   returns `token_id` for a token.
-
 - **Terraform modules for Hetzner Cloud and Nutanix AHV (beta):**
   `terraform/hetzner` and `terraform/nutanix` create one server or VM that
   runs the release Docker Compose stack with all three images (see
@@ -192,41 +106,6 @@ version number means and how deprecations work.
 
 ### Changed
 
-- **Breaking (extension builds only):** the frontend extension UI hook has
-  new names. Core users are not affected. Extension builds must use the new
-  names:
-  - the import alias `@netmapper/pro` is now `@netmapper/extension-ui`
-  - the drop-in folder `frontend/src/pro/` is now
-    `frontend/src/extension-ui/`
-  - the build variable `NETMAPPER_PRO_UI` is now `NETMAPPER_EXTENSION_UI`
-
-  `.gitignore` and `frontend/.dockerignore` still ignore the old folder, so
-  an old extension checkout is never committed or copied into the image.
-  `scripts/check-core-boundary.sh` blocks the new folder and every old name.
-
-- Backend log messages and comments now say "extension" for features that
-  an extension adds, for example the active-active scheduler warning and
-  the unknown `vault` secrets provider warning.
-
-### Deprecated
-
-- `NETMAPPER_SSH_KNOWN_HOSTS_FILE` (deprecated in 0.2.0, removed in 0.3.0).
-  SSH host keys are kept in the database now. While the variable is set,
-  the keys in that known-hosts file are imported once at each startup; an
-  imported key never replaces a trusted key that differs, and hashed host
-  names are skipped.
-
-### Fixed
-
-- **Image license annotation:** the manifest and index annotations of the
-  published images now carry the same license as the image label
-  (`PostgreSQL AND AGPL-3.0-only` for the database image), not the
-  repository default `AGPL-3.0`.
-
-### Changed
-- Development moves to GitHub: every Core change is now a pull request on
-  this repository. The workflows README lists `core-boundary.yml` and its
-  optional `CORE_LEAK_PATTERNS` secret.
 - **Breaking: PostgreSQL 18.** The database image `nx1x/netmapper-postgres`
   moves from PostgreSQL 16 to 18.7 (official `postgres:18.7` base, same
   hardening; PostgreSQL 18 is supported until 2030-11-14). PostgreSQL 18
@@ -246,12 +125,144 @@ version number means and how deprecations work.
   docs/operations/upgrade.md, section "0.2.0: PostgreSQL 18". The dev
   stack, the CI database services and the Postgres test container use
   `postgres:18.7` too.
+- **Breaking: SSH DHCP sources: default host key policy `auto-add` is now
+  `accept-new`, and `auto-add` is removed.** `NETMAPPER_SSH_HOST_KEY_POLICY`
+  now applies to switch scans too, accepts `accept-new` (default) or
+  `strict`, and is also in **Settings > Advanced** (`ssh_host_key_policy`).
+  If `.env` still sets `auto-add`, NETMapper logs a warning at startup and
+  uses `accept-new`; any other unknown value means `strict`. New fields:
+  `last_scan_error_code` on switches (`GET /switches`), `last_error_code`
+  on DHCP sources (`GET /dhcp/sources`), `code` in a failed DHCP source
+  test, and `error_code` on batch import rows. Adding a switch without a
+  device type answers 409 with the code and the key fingerprints when the
+  key is refused. New permission `ssh_host_keys:manage`, given to the
+  admin role only (migration 0059).
+- **Breaking: network probes need a `write` token.** `GET /tools/dns`,
+  `/tools/ping`, `/tools/traceroute`, `/tools/port-scan` and `/tools/mtu`
+  now return 403 to an API token with only the `read` scope. These probes
+  send traffic from the NETMapper host, so a read-only token must not
+  start them. Scripts that call them with a `read` token need a `write`
+  token. The web app is not affected: the routes stay GET, and a session
+  needs only the `tools:run` permission, as before. No credential
+  rotation or re-deploy is needed.
+- **Breaking: API rate limit now applies to API tokens, per token.**
+  `NETMAPPER_API_RATELIMIT` (default `120/minute`) was documented for all
+  API requests, but the backend did not apply it to any request. It now
+  applies to every request made with an API token. Each verified token has
+  its own budget (counted by token id), so one agent cannot use up the
+  budget of another token or of the people who work from the same host.
+  The first request of a token after a start, and bearer values that are
+  not valid tokens, count per client IP. A script that sends more than the
+  limit with one token now gets 429 with `Retry-After`. Web sessions are
+  not limited by it, as before. No credential rotation or re-deploy is
+  needed.
+- **Breaking (extension builds only):** the frontend extension UI hook has
+  new names. Core users are not affected. Extension builds must use the new
+  names:
+  - the import alias `@netmapper/pro` is now `@netmapper/extension-ui`
+  - the drop-in folder `frontend/src/pro/` is now
+    `frontend/src/extension-ui/`
+  - the build variable `NETMAPPER_PRO_UI` is now `NETMAPPER_EXTENSION_UI`
 
-- CI runs the full backend test suite on PostgreSQL 16 too (new job
+  `.gitignore` and `frontend/.dockerignore` still ignore the old folder, so
+  an old extension checkout is never committed or copied into the image.
+  `scripts/check-core-boundary.sh` blocks the new folder and every old name.
+- **Switch edit form shows the login name and port:** `GET /switches` (and
+  the switch returned by `POST /switches` and `PUT /switches/{id}`) now
+  includes `username` and `port`, and the Edit Switch dialog fills them in.
+  Every user with `switches:read` now sees the login user name of each
+  switch (for SNMPv3, the SNMPv3 user). Passwords, SNMP communities, SSH
+  keys and key passphrases are still never returned, and a blank password
+  or key on edit still keeps the stored one. The change is additive, so
+  `api_version` stays 1.
+- **API token format:** new and rotated API tokens start with `nmt_` and
+  end with a checksum (42 characters). Secret scanners such as gitleaks
+  and GitHub secret scanning can now find leaked tokens with few false
+  positives; the repository's `.gitleaks.toml` has the rule. A token with
+  the `nmt_` marker and a wrong checksum is rejected before any database
+  lookup. Existing tokens keep working; you do not need to rotate them.
+  Migration 0057 widens the stored token prefix to 12 characters. See
+  docs/api/getting-started.md for the format and the regular expression.
+- **The app uses the same NETMapper mark and icons as the website.** The
+  favicon (`logo.svg`), the PWA icons and the link preview image now show
+  the navy radar mark with the amber sweep. New icons: `favicon.ico` (16, 32
+  and 48 px), `apple-touch-icon.png` (180 px) and a maskable 512 px manifest
+  icon. The sidebar, the login, password reset and About screens draw the
+  mark inline (`BrandMark`), so it follows the theme. An organization logo
+  still has priority, and the mark shows if that image fails to load. The
+  manifest and `theme-color` use `#1f3a5f`. The service worker cache is now
+  `netmapper-v2`, so installed apps drop the old logo.
+- Backend log messages and comments now say "extension" for features that
+  an extension adds, for example the active-active scheduler warning and
+  the unknown `vault` secrets provider warning.
+- Development moves to GitHub: every Core change is now a pull request on
+  this repository. The workflows README lists `core-boundary.yml` and its
+  optional `CORE_LEAK_PATTERNS` secret.
+- CI runs the full backend test suite on PostgreSQL 18 too (new job
   `Run Tests (Postgres)`), with the same 70% coverage gate.
+
+### Deprecated
+
+- `NETMAPPER_SSH_KNOWN_HOSTS_FILE` (deprecated in 0.2.0, removed in 0.3.0).
+  SSH host keys are kept in the database now. While the variable is set,
+  the keys in that known-hosts file are imported once at each startup; an
+  imported key never replaces a trusted key that differs, and hashed host
+  names are skipped.
+
+### Fixed
+
+- **Upgrade to 0.2.0 after a rollback could lose data.** After a rollback
+  to 0.1.x, `pg18_data` still holds the old copy. With the new
+  `docker-compose.yml` and the old pins, the 0.1.x `db` could start an empty
+  database. `upgrade.sh` then used the old copy and backed up the empty
+  database, and the printed rollback restored that empty backup. Data
+  written after the rollback was then in no volume and no backup. Now
+  `install.sh` starts nothing while `pg_data` exists and `.env` holds the
+  pins of another release, or while the copy in `pg18_data` does not match
+  `pg_data`. `upgrade.sh` records a fingerprint of `pg_data` in its done
+  marker and refuses a copy when `pg_data` changed after it. It also
+  refuses when the running `db` is PostgreSQL 16 without `pg_data`.
+  `upgrade.sh` does not back up, and `rollback.sh` does not restore, a
+  database with no users unless you add `--allow-empty`. `rollback.sh`
+  prints the row counts of the backup first. Each refusal changes nothing
+  and prints the steps to go on. No credential rotation or re-deploy is
+  needed. See docs/operations/upgrade.md.
+- `GET /admin/system` and the AI chat export showed the version as `0.1.0`
+  in every release. Both now show the running version.
+- The E2E workflow runs on every pull request. It is a required check, and
+  its path filter left docs-only PRs waiting for a check that never ran. It
+  also runs on Renovate PRs again.
+- `scripts/check-core-boundary.sh` no longer fails inside a git worktree or
+  submodule, where `.git` is a file that holds an absolute path.
+- **Image license annotation:** the manifest and index annotations of the
+  published images now carry the same license as the image label
+  (`PostgreSQL AND AGPL-3.0-only` for the database image), not the
+  repository default `AGPL-3.0`.
 
 ### Security
 
+- **Switch scans now check the SSH host key.** Before, netmiko accepted any
+  key from a switch, so a device that took over a switch's address got the
+  stored switch password. Switch scans, switch auto-detect (add switch and
+  the batch import) and the SSH DHCP sources now check the key against a
+  store in the database (new table `ssh_host_keys`, migration 0059; one key
+  per host and port). With the default policy `accept-new`, the first key
+  of each device is trusted and a changed key is refused. A refused device
+  receives no password or SSH key: the check runs after the key exchange
+  and before login. The scan fails with `last_scan_error_code`
+  `ssh_host_key_changed` (`ssh_host_key_unknown` under `strict`,
+  `ssh_host_key_store_unavailable` when the store cannot be read). Changed
+  and refused keys are written to the audit log once per new fingerprint.
+  The first scan after the upgrade trusts the key it sees. No credential
+  rotation or re-deploy is needed. To accept a changed key, an admin checks
+  it and then trusts or forgets it on the switch page or in the host key
+  dialog of the DHCP source.
+- Database image: two new HIGH findings in the Kerberos client libraries
+  (krb5 1.21.3-5+deb13u2), CVE-2026-144713 and CVE-2026-144715, are
+  accepted until 2027-01-23 in `deploy/postgres/.trivyignore`. Neither can be
+  reached: logins never use Kerberos (only `peer` and `scram-sha-256`), and
+  the image has no Kerberos server (`kadmind`, `krb5kdc`). Debian has no fix
+  yet; a later image rebuild takes the fixed packages. No action needed.
 - CI workflows: every job permission above `contents: read` now has a
   comment that says why the job needs it, and pinned actions carry a plain
   version comment. No permission changed. No user impact, no credential
@@ -698,16 +709,21 @@ inventory with an AI assistant.
 
 ## How to upgrade
 
-1. Copy the new release's version and its two image digests from its GitHub
-   release notes.
+1. Copy the new release's version and its image digests from its GitHub
+   release notes (three digests from 0.1.3 on: backend, frontend and
+   postgres).
 2. In the directory that holds `docker-compose.yml` and `.env`, run:
 
    ```bash
-   scripts/upgrade.sh <version> <backend-digest> <frontend-digest>
+   scripts/upgrade.sh <version> <backend-digest> <frontend-digest> <postgres-digest>
    ```
 
    It backs up, pulls, migrates, recreates and checks readiness. If a step
    fails, it prints the rollback command.
+
+From 0.1.x to 0.2.0, first put the `docker-compose.yml` and the `scripts/`
+of 0.2.0 in place: the database moves to PostgreSQL 18 and `upgrade.sh`
+copies it.
 
 The installer and the quickstart zip put the `scripts/` folder next to
 `docker-compose.yml`. Details: [docs/operations/upgrade.md](docs/operations/upgrade.md).
@@ -719,7 +735,8 @@ The installer and the quickstart zip put the `scripts/` folder next to
 
 <sub>Pre-1.0 software. Always test in a non-production environment first.</sub>
 
-[Unreleased]: https://github.com/NX1X/NETMapper/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/NX1X/NETMapper/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/NX1X/NETMapper/releases/tag/v0.2.0
 [0.1.3]: https://github.com/NX1X/NETMapper/releases/tag/v0.1.3
 [0.1.2]: https://github.com/NX1X/NETMapper/releases/tag/v0.1.2
 [0.1.1]: https://github.com/NX1X/NETMapper/releases/tag/v0.1.1

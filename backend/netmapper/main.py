@@ -227,7 +227,7 @@ _API_DOCS_ENABLED = security.api_docs_enabled()
 app = FastAPI(
     title="NETMapper",
     description="Network Device Scanner for Managed Switches",
-    version="0.1.3",
+    version="0.2.0",
     docs_url="/docs" if _API_DOCS_ENABLED else None,
     redoc_url="/redoc" if _API_DOCS_ENABLED else None,
     openapi_url="/openapi.json" if _API_DOCS_ENABLED else None,
@@ -8079,7 +8079,7 @@ def get_admin_system(
         pass
 
     return {
-        "version": "0.1.0",
+        "version": app.version,
         "python_version": sys.version,
         "db_url_kind": db_url_kind,
         "db_size_mb": db_size_mb,
@@ -10157,7 +10157,7 @@ def export_ai_conversation_html(
     org_row = db.query(OrganizationSettings).filter_by(id=1).first()
     org_name = (org_row.name if org_row and org_row.name else None) or "NETMapper"
 
-    _app_version = "0.1.0"
+    _app_version = app.version
     export_date = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     conv_title = _html_module.escape(conv.title or "(untitled)")
     provider_str = _html_module.escape(conv.provider)
