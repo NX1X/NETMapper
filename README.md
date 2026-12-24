@@ -26,7 +26,7 @@ NETMapper Core is complete on its own. Optional extensions may come later.
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/)
 [![Node](https://img.shields.io/badge/node-26.x-green.svg)](https://nodejs.org/)
-[![Release](https://img.shields.io/badge/release-v0.2.0-orange.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v0.2.1-orange.svg)](CHANGELOG.md)
 [![GitHub stars](https://img.shields.io/github/stars/NX1X/NETMapper?label=stars)](https://github.com/NX1X/NETMapper/stargazers)
 [![Docker Hub pulls: backend](https://img.shields.io/docker/pulls/nx1x/netmapper-backend?label=backend%20pulls)](https://hub.docker.com/r/nx1x/netmapper-backend)
 [![Docker Hub pulls: frontend](https://img.shields.io/docker/pulls/nx1x/netmapper-frontend?label=frontend%20pulls)](https://hub.docker.com/r/nx1x/netmapper-frontend)

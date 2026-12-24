@@ -23,7 +23,7 @@ build-backend = "setuptools.build_meta"
 # `pip install --no-deps -e .` after the locked requirements.
 [project]
 name = "netmapper"
-version = "0.2.0"
+version = "0.2.1"
 description = "Self-hosted network discovery, inventory and topology"
 requires-python = ">=3.13"
 license = "AGPL-3.0-only"
