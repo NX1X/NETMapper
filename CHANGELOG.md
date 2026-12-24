@@ -39,17 +39,15 @@ version number means and how deprecations work.
   backup. It counted the partitioned parent `device_observation` as well,
   so it showed one table more and counted those rows twice. The data and
   the copy check were not affected.
+- The log line for a failed AI provider connection test writes the stored
+  config id, not the id from the request path (code scanning,
+  log injection). The path id is already checked as an integer, so no log
+  line could be forged before. No credential rotation or re-deploy needed.
 
 ### Changed
 - Release notes no longer repeat the install steps. They link to the
   install and upgrade guides on netmapper.nx1xlab.dev, and keep the
   release's image values, signatures and checksums.
-
-### Fixed
-- The log line for a failed AI provider connection test writes the stored
-  config id, not the id from the request path (code scanning,
-  log injection). The path id is already checked as an integer, so no log
-  line could be forged before. No credential rotation or re-deploy needed.
 
 ### Security
 - CI secrets moved from the repository into GitHub environments
