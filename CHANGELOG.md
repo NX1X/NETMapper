@@ -39,6 +39,52 @@ version number means and how deprecations work.
     `.env`-only. No credential rotation is needed. See
     [docs/operations/upgrade.md](docs/operations/upgrade.md).
 
+- **New look for buttons, cards, tables and forms.** Buttons are pills with
+  no shadow, 40px tall (44px on touch screens); secondary buttons have a
+  raised fill and a strong edge. Cards, panels, the top bar and the side
+  menu are flat with a 1px border. Menus, dialogs and tooltips float on one
+  soft shadow. The active page in the side menu has navy text, bold, and a
+  2px accent bar; the active tab has a 2px accent line. Status chips and
+  alerts use the status fill with the status colour for text or the 4px
+  left edge. Inputs have a strong outline and a 2px navy outline on focus.
+  Tables and data grids have a header band, row lines, a band on hover, and
+  a navy bar on selected rows. Every control shows the same 2px navy focus
+  ring (pale navy in dark mode), never the accent colour. Button ripples are
+  off. KPI numbers on the Dashboard and Admin tiles are now in the body text
+  colour; the tile colour stays on the icon.
+- **New palette and fonts, the same as the website.** The web app uses the
+  Field Notebook colours: navy (`#1f3a5f`, pale navy `#a9c1e0` in dark
+  mode) on a warm paper ground (`#f7f4ee`, ink `#14181e` in dark mode), and
+  earthy status colours for online, warning and offline. Text is Source
+  Sans 3, page titles are Source Serif 4, and data can use IBM Plex Mono.
+  The three font files are vendored unmodified from Adobe and IBM (SIL OFL
+  1.1) in `frontend/public/fonts/`, with their licences and checksums; see
+  `docs/fonts.md`. No font CDN, so air-gapped installs keep working. Corners
+  are rounder (12px) and only menus and dialogs keep a shadow. The global
+  focus ring is now 2px in navy (pale navy in dark mode).
+- **The organization accent colour now only marks things.** In
+  **Settings > Organization**, "Accent colour" marks the active page and
+  items that need attention. It no longer replaces the navy of buttons,
+  links and the top bar. The default is amber (`#c77700`, `#e29a2f` in dark
+  mode). A stored `#1565c0` or `#1976d2`, the old default blue, counts as
+  "not set". A colour with less than 3:1 contrast on the page ground is
+  darkened (light mode) or lightened (dark mode) until it reaches 3:1; the
+  settings page says when that happens.
+
+### Added
+
+- **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
+  check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
+  and the dark theme. It also covers Statistics, DHCP Sources, Admin and the
+  login screen. Critical and serious findings still fail the job. The new
+  `frontend/e2e/95-visual-snapshots.spec.ts` takes full-page screenshots of
+  ten screens in both themes. The E2E workflow uploads them as the
+  `visual-snapshots` artifact for 14 days. The screenshots are for review
+  by eye; no pixel comparison fails the job. The chart tooltips on
+  Statistics and the Dashboard now use the theme's text and paper colours:
+  the series colours on a white panel failed the text contrast check, and
+  in dark mode the label was light text on white.
+
 ## [0.2.1] - 2026-12-24
 
 Bug fix and security release for 0.2.0. Nothing breaks, and no step is
