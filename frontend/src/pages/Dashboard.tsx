@@ -49,6 +49,7 @@ import { useDataviz } from '../theme/dataviz';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend, ResponsiveContainer } from 'recharts';
 import { StatCard } from '../components/StatCard';
 import { SetupStatusWidget } from '../components/SetupStatusWidget';
+import { NewSinceCard } from '../components/NewSinceCard';
 import { EmptyState } from '../components/EmptyState';
 import { deviceApi, auditLogApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
@@ -405,6 +406,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
           )}
         </Box>
       </Box>
+      {/* "New since your last visit" - hidden on the first visit */}
+      <NewSinceCard />
       {/* Widgets rendered in drag/drop order */}
       <Box
         sx={{

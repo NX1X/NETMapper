@@ -33,6 +33,7 @@ import { DeviceTagsChip } from '../components/DeviceTagsChip';
 import { DeviceKindChip } from '../components/DeviceKindChip';
 import type { Device } from '../types';
 import { StatusChip } from '../components/StatusChip';
+import { NewMark } from '../components/NewMark';
 import { MONO_CLASS } from '../theme/tokens';
 
 // ---------------------------------------------------------------------------
@@ -82,11 +83,32 @@ export interface DeviceColumnCallbacks {
    * (no `devices:write`). Defaults to true.
    */
   canWrite?: boolean;
+  /**
+   * True when a timestamp is after the user's previous visit. When given,
+   * the MAC column shows a "New" mark on devices first seen since then.
+   */
+  isNew?: (timestamp: string | null | undefined) => boolean;
 }
 
 export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>[] {
-  const columns = buildDeviceColumns(cb);
-  return cb.canWrite === false ? columns.filter((c) => c.field !== 'actions') : columns;
+  let columns = buildDeviceColumns(cb);
+  if (cb.canWrite === false) columns = columns.filter((c) => c.field !== 'actions');
+  const { isNew } = cb;
+  if (!isNew) return columns;
+  return columns.map((c) => {
+    const render = c.renderCell;
+    if (c.field !== 'mac_address' || !render) return c;
+    return {
+      ...c,
+      width: (c.width ?? 180) + 48,
+      renderCell: (params) => (
+        <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', minWidth: 0 }}>
+          <Box sx={{ minWidth: 0 }}>{render(params)}</Box>
+          {isNew((params.row as Device).first_seen) && <NewMark />}
+        </Box>
+      ),
+    };
+  });
 }
 
 function buildDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>[] {
