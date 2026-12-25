@@ -1262,42 +1262,43 @@ export const bootstrapApi = {
 // wizard never fails. Other errors are surfaced to the caller.
 //
 // The three starter rules below cover the most common real-world alert
-// conditions without requiring the user to know the exact condition syntax:
-//   1. switch_unreachable - fires when SSH to a switch fails during a scan.
-//   2. scan_failure       - fires when a scan completes with status=error.
-//   3. device_count_spike - fires when the active device count increases > 20%
-//      in a single scan cycle (possible rogue-device flood or data-centre move).
-//
-// condition semantics must match the backend AlertRule.conditions schema.
+// conditions without requiring the user to know the exact condition syntax.
+// Each type must be one the backend evaluator supports (see
+// pages/alertRuleTypes.ts); the API rejects other types with 422.
+//   1. switch.unreachable - fires when NETMapper cannot connect to a switch.
+//   2. scan.failed        - fires when a scan fails for every switch.
+//   3. device.new with vendor null - fires for a new device with no known vendor.
+// A sudden growth in device count is reported by anomaly detection
+// (device_count_spike), not by an alert rule.
 export const sampleAlertRulesApi = {
   createStarters: async (): Promise<{ created: number; skipped: number }> => {
     const STARTER_RULES: AlertRuleInput[] = [
       {
         name: 'Switch unreachable',
-        alert_type: 'switch_unreachable',
+        alert_type: 'switch.unreachable',
         severity: 'critical',
-        description: 'Fires when a switch fails to respond during a scan.',
-        is_active: true,
-        notification_channel_ids: [],
-        conditions: { threshold_hours: 6 },
-      },
-      {
-        name: 'Scan failure',
-        alert_type: 'scan_failure',
-        severity: 'warning',
-        description: 'Fires when a scan completes with status=error.',
+        description: 'Fires when NETMapper cannot connect to a switch during a scan.',
         is_active: true,
         notification_channel_ids: [],
         conditions: null,
       },
       {
-        name: 'Device count spike',
-        alert_type: 'device_count_spike',
+        name: 'Scan failure',
+        alert_type: 'scan.failed',
         severity: 'warning',
-        description: 'Fires when active device count increases more than 20% in one scan.',
+        description: 'Fires when a scan fails for every switch or stops with an error.',
         is_active: true,
         notification_channel_ids: [],
-        conditions: { spike_percent: 20, window_hours: 24 },
+        conditions: null,
+      },
+      {
+        name: 'New device with unknown vendor',
+        alert_type: 'device.new',
+        severity: 'warning',
+        description: 'Fires when a new device appears whose vendor is not known.',
+        is_active: true,
+        notification_channel_ids: [],
+        conditions: { vendor: null },
       },
     ];
 

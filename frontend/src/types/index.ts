@@ -472,6 +472,10 @@ export interface AlertRule {
   conditions: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
+  /** False when the evaluator does not know alert_type: the rule never fires. */
+  supported?: boolean;
+  /** The supported type alert_type maps to (aliases resolved), or null. */
+  canonical_type?: string | null;
 }
 
 // Notification channel create payload (backend NotificationChannelCreate)
@@ -959,6 +963,8 @@ export interface AlertRuleTemplate {
   severity: string;
   condition_default: string;
   description: string;
+  /** False when the evaluator cannot fire this template's type yet. */
+  supported?: boolean;
 }
 
 // Per-attempt delivery audit row (GET /alerts/{alert_id}/deliveries)
