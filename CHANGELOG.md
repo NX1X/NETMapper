@@ -177,8 +177,39 @@ version number means and how deprecations work.
   schedules are in **Settings > Schedules**. Each step links to its guide in
   `docs/`. `docs/admin/first-time-setup.md` describes the web setup step
   and uses the same button and menu names.
+- **Consistent empty states.** Every list, table and chart that can be empty
+  now shows the same placeholder: a small line drawing, one plain sentence,
+  and the one next action when the user may do it. This covers Devices,
+  Switches, Neighbors, Topology, Alerts, Schedules, notification channels,
+  alert rules, DHCP sources, Compare Scans and the Dashboard and Statistics
+  charts.
+  - The action is a real button or link, for example **Add your first
+    switch**, **Start Scan** or **Review alert rules**. Users without the
+    permission get the "Ask an administrator" sentence and no button.
+  - Schedules showed two empty messages at once; it now shows one.
+  - A filter that hides every row now says so, instead of "No switches
+    configured".
 
 ### Added
+
+- **First-run guide.** One guided path for a new user after the first
+  login. It replaces the Welcome dialog, the first-run wizard and the
+  Dashboard setup checklist.
+  - Five steps: add a switch, run the first scan, look at Devices and
+    Topology, set a scan schedule, and add an alert channel (optional).
+    Each step links to its page and its guide. **Start Scan** and **Add
+    starter alert rules** work from the guide.
+  - Steps are marked done by themselves from real data: switches, scan
+    history, schedules and notification channels. The Devices and Topology
+    step is done when the user opens one of them after a scan.
+  - The guide shows "N of M steps done" and the next step. A Dashboard card
+    shows the same progress until the required steps are done.
+  - **Close** hides it until the next login. **Don't show again** stops it.
+    The account menu entry **First-run guide** opens it at any time.
+  - The state is kept per user on the server (view preference
+    `first_run_guide`). No secrets are stored.
+  - A user whose role cannot do a step sees where to look instead, as the
+    Welcome dialog did for viewers.
 
 - **The accessibility widget in the app, and a back to top button.** Every
   screen, including sign-in, loads the Sienna accessibility widget (bottom
