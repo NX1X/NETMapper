@@ -28,6 +28,8 @@ const VALID_PAGES = new Set<string>([
   'topology',
   'alerts',
   'alerting-settings',
+  // One-page inventory report for print and PDF (Dashboard header button)
+  'inventory-report',
   // Tools, logging and DHCP pages
   'tools',
   'log-settings',
