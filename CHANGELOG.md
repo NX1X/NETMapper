@@ -193,6 +193,30 @@ version number means and how deprecations work.
 
 ### Added
 
+- **Ctrl+K search.** The command palette now searches switches (name, IP),
+  devices (MAC, IP, hostname, vendor), ports, VLANs and alerts, next to
+  pages, settings and actions such as "Run scan now" and "Add switch".
+  Ctrl+K or Cmd+K opens it on every page, and so does "/" when the focus
+  is not in a text field. Results are grouped by type, with MAC and IP
+  addresses in the mono face. Before you type, it shows your recent
+  items (kept per user in the browser). Arrow keys move, Enter opens and
+  Escape closes and returns the focus. The palette uses the ARIA combobox
+  and listbox pattern. Entries and result groups you have no permission
+  for are hidden. A switch or port opens the switch page, a VLAN opens the
+  topology map filtered to it, and a device opens its timeline. The data
+  comes from the new read-only `GET /search?q=` route. It needs a
+  signed-in user, and each group needs the read permission of its own
+  list route. `q` is 2 to 100 characters, at most 10 rows per group, and
+  the route allows 120 requests per minute per client IP. The palette
+  waits 250 ms after the last key and cancels older requests. Reverse
+  proxy users: the frontend nginx config now also forwards `/search`.
+- **Table density: Comfortable or Compact.** The account menu has a
+  "Table density" choice, and the palette has a command for it. Compact
+  shows more rows: DataGrid compact rows, small table cells and dense
+  lists. On touch screens Compact keeps rows and list items at least
+  44 px tall. Colours do not change, so contrast stays the same in light
+  and dark mode. The choice is saved per user in the browser, like the
+  theme mode. A table that sets its own density keeps it.
 - **Dev and CI: Terraform check against local cloud emulators.** The new
   `scripts/terraform-floci.sh` runs `terraform init`, `plan`, `apply` and
   `destroy` for the AWS, Azure, GCP and OCI modules against the Floci
