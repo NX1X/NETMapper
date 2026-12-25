@@ -83,6 +83,17 @@ version number means and how deprecations work.
 
 ### Added
 
+- **The accessibility widget in the app, and a back to top button.** Every
+  screen, including sign-in, loads the Sienna accessibility widget (bottom
+  left). Users can change text size, spacing, contrast and the font, among
+  other settings. It is the same widget as on the website: release
+  `v2.1.0-nx1x.2`, MIT, vendored unmodified in
+  `frontend/public/vendor/sienna/` with the OpenDyslexic font (SIL OFL
+  1.1). It is self-hosted and loads nothing from another host, so the
+  Content-Security-Policy stays as it was and air-gapped installs keep
+  working. A "back to top" button (bottom right) appears after you scroll
+  down 400 px. It moves focus to the main content and does not animate
+  when you prefer reduced motion. See `docs/sienna.md`.
 - **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
   check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
   and the dark theme. It also covers Statistics, DHCP Sources, Admin and the
