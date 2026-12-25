@@ -26,6 +26,7 @@ import {
 import { EmptyState } from '../components/EmptyState';
 import { StatCard } from '../components/StatCard';
 import { FeatureHint } from '../components/FeatureHint';
+import { PieLegend } from '../components/PieLegend';
 import {
   BarChart,
   Bar,
@@ -187,32 +188,57 @@ const InventorySection: React.FC = () => {
               action={scanAction}
             />
           ) : (
-            <ResponsiveContainer width="100%" height="90%">
-              <PieChart>
-                <Pie
-                  data={data.os_families}
-                  dataKey="count"
-                  nameKey="os_family"
-                  cx="50%"
-                  cy="45%"
-                  outerRadius={110}
-                  label={(props: unknown) => {
-                    const { os_family, count } = props as { os_family: string; count: number };
-                    return `${os_family}: ${count}`;
-                  }}
-                >
-                  {data.os_families.map((_, i) => (
-                    <Cell key={`os-${i}`} fill={dv.series[i % dv.series.length]} stroke={dv.pieStroke} strokeWidth={2} />
-                  ))}
-                </Pie>
-                <ChartTooltip {...tooltipStyle} />
-                <Legend
-                  verticalAlign="bottom"
-                  layout="horizontal"
-                  wrapperStyle={dv.legend.wrapperStyle}
+            <Box
+              data-testid="stats-os-families-chart"
+              sx={{
+                height: '90%',
+                display: 'flex',
+                flexDirection: { xs: 'column', sm: 'row' },
+                alignItems: 'center',
+                gap: 2,
+              }}
+            >
+              <Box
+                role="img"
+                aria-label="Pie chart: OS families distribution"
+                sx={{ flex: '1 1 auto', minWidth: 0, width: '100%', height: { xs: 260, sm: '100%' } }}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={data.os_families}
+                      dataKey="count"
+                      nameKey="os_family"
+                      cx="50%"
+                      cy="50%"
+                      outerRadius="80%"
+                    >
+                      {data.os_families.map((_, i) => (
+                        <Cell key={`os-${i}`} fill={dv.series[i % dv.series.length]} stroke={dv.pieStroke} strokeWidth={2} />
+                      ))}
+                    </Pie>
+                    <ChartTooltip {...tooltipStyle} formatter={(value, name) => [`${value} devices`, name]} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </Box>
+              <Box
+                sx={{
+                  flex: '0 0 auto',
+                  width: { xs: '100%', sm: 'auto' },
+                  minWidth: { sm: 180 },
+                  maxWidth: { sm: '45%' },
+                  maxHeight: '100%',
+                  overflowY: 'auto',
+                }}
+              >
+                <PieLegend
+                  label="OS families"
+                  items={data.os_families.map((o) => ({ label: o.os_family, count: o.count }))}
+                  colors={dv.series}
+                  unit="devices"
                 />
-              </PieChart>
-            </ResponsiveContainer>
+              </Box>
+            </Box>
           )}
         </Paper>
       </Stack>

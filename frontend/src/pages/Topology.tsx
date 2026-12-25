@@ -16,11 +16,12 @@
 //   - TopologyMiniMap: toggleable mini-map wrapper.
 //   - BookmarkedViewsDrawer: localStorage view bookmarks.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactFlow, {
   Background,
   Controls,
   type Node,
+  type NodeChange,
   type Edge,
   type EdgeTypes,
   type NodeTypes,
@@ -323,21 +324,47 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
   const vlanSlotMap = useMemo(() => new Map<string, number>(), []);
 
   const [initialGraph] = useState(() => buildGraph(switches, neighbors));
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialGraph.nodes);
+  const [nodes, setNodes, onNodesChangeBase] = useNodesState(initialGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<PortEdgeData>(initialGraph.edges);
 
+  // Nodes the user dragged. Only these keep their position across polls;
+  // every other node follows the tree layout. Switches and neighbours come
+  // from two separate polls: when the switches arrive first, the first
+  // layout has no links (a flat grid row), and the tree must replace it
+  // once the links arrive.
+  const pinnedRef = useRef<Set<string>>(new Set());
+  const hadLinksRef = useRef(initialGraph.edges.length > 0);
+  const onNodesChange = useCallback(
+    (changes: NodeChange[]) => {
+      changes.forEach((c) => {
+        if (c.type === 'position' && c.dragging) pinnedRef.current.add(c.id);
+        else if (c.type === 'remove') pinnedRef.current.delete(c.id);
+      });
+      onNodesChangeBase(changes);
+    },
+    [onNodesChangeBase],
+  );
+
   // Sync nodes/edges when data changes. The poll returns new arrays every
-  // 10 s; nodes already on screen keep their position (a drag survives),
-  // only new nodes take a place from the tree layout.
+  // 10 s; a dragged node keeps its position, the others take their place
+  // from the tree layout.
   useEffect(() => {
     const { nodes: n, edges: e } = buildGraph(switches, neighbors);
-    setNodes((prev) => mergePositions(prev, n));
+    setNodes((prev) => mergePositions(prev, n, pinnedRef.current));
     setEdges(e);
+    // The first links turn the grid into a tree: fit the new shape once.
+    if (!hadLinksRef.current && e.length > 0) {
+      hadLinksRef.current = true;
+      if (pinnedRef.current.size === 0) {
+        window.requestAnimationFrame(() => fitView({ padding: 0.15, duration: 300 }));
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [switches, neighbors]);
 
   // Put every node back on the tree layout (undoes manual drags).
   const handleResetLayout = useCallback(() => {
+    pinnedRef.current.clear();
     const { nodes: n } = buildGraph(switches, neighbors);
     setNodes((prev) => {
       const selected = new Set(prev.filter((p) => p.selected).map((p) => p.id));
