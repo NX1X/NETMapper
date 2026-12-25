@@ -64,6 +64,7 @@ import type {
 } from '../types';
 import { isSshHostKeyErrorCode } from '../types';
 import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
+import { FeatureHint } from '../components/FeatureHint';
 import { hostKeyErrorText } from '../utils/sshHostKey';
 
 type SnackbarState = {
@@ -291,7 +292,10 @@ export const DhcpSources: React.FC<DhcpSourcesProps> = ({ canManageSshHostKeys =
           flexWrap: "wrap",
           gap: 2
         }}>
-        <Typography variant="h5">DHCP Sources</Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h5">DHCP Sources</Typography>
+          <FeatureHint hint="dhcp-sources" label="About DHCP sources" />
+        </Box>
         <Box
           sx={{
             display: "flex",

@@ -46,6 +46,7 @@ import {
 } from '@mui/icons-material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { EmptyState } from '../components/EmptyState';
+import { FeatureHint } from '../components/FeatureHint';
 import { scanScheduleApi, switchApi, ApiError } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import type { ScanSchedule, ScanScheduleCreateInput, Switch } from '../types';
@@ -629,9 +630,12 @@ export const Schedules: React.FC = () => {
           alignItems: "center",
           mb: 3
         }}>
-        <Typography variant="h4" component="h1">
-          Schedules
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Schedules
+          </Typography>
+          <FeatureHint hint="schedules" />
+        </Box>
         <Box
           sx={{
             display: "flex",

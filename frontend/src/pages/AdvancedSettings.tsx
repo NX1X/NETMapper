@@ -44,6 +44,7 @@ import {
 } from '@mui/icons-material';
 import { adminSettingsApi, auditLogApi } from '../services/api';
 import type { AdminSetting } from '../services/api';
+import { FeatureHint } from '../components/FeatureHint';
 
 // null marks a stored value the operator asked to clear: a secret to remove,
 // or a plain setting to put back to its .env value or the default.
@@ -627,7 +628,10 @@ export const AdvancedSettings: React.FC = () => {
         }}
       >
         <Box>
-          <Typography variant="h6">Advanced</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <Typography variant="h6">Advanced</Typography>
+            <FeatureHint hint="advanced-settings" label="About Advanced settings" />
+          </Box>
           <Typography variant="body2" color="text.secondary">
             Operational settings. You do not need to edit <code>.env</code> to
             change these. A value in <code>.env</code> is the start value, and a

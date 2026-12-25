@@ -40,6 +40,7 @@ import { RelativeDate } from '../components/RelativeDate';
 import { EmptyState } from '../components/EmptyState';
 import { TruncatedCell } from '../components/TruncatedCell';
 import { PageSettingsLink } from '../components/PageSettingsLink';
+import { FeatureHint } from '../components/FeatureHint';
 
 type SeverityFilter = 'all' | (typeof ALERT_SEVERITIES)[number];
 
@@ -432,9 +433,12 @@ export const Alerts: React.FC = () => {
           alignItems: "center",
           mb: 3
         }}>
-        <Typography variant="h4" component="h1">
-          Alerts
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Alerts
+          </Typography>
+          <FeatureHint hint="alerts" />
+        </Box>
         <Box
           sx={{
             display: "flex",
