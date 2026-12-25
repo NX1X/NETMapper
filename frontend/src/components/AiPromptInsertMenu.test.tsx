@@ -1,7 +1,6 @@
 // Tests for AiPromptInsertMenu component.
 // Prompt template insert menu for the AI Chat input area.
 
-import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';

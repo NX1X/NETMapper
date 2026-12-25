@@ -17,7 +17,6 @@
 // all 5 tabs and confirm each one loads data. Log in as operator and confirm
 // the 403 message appears.
 
-import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

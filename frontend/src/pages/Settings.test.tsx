@@ -18,7 +18,6 @@
 //   7. Section headers render in correct order.
 //   8. Clicking a tab calls setPersistedTab.
 
-import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,6 +62,7 @@ import { Settings } from './Settings';
 import { useOrganization } from '../hooks/useOrganization';
 import { preferencesApi } from '../services/preferencesApi';
 import { ADMIN, VIEWER, asUser } from '../test/permissions';
+import type { OrganizationProfile } from '../types';
 
 const mockGet = preferencesApi.get as ReturnType<typeof vi.fn>;
 const mockPut = preferencesApi.put as ReturnType<typeof vi.fn>;
@@ -80,9 +80,13 @@ beforeEach(() => {
 // Helper: set up useOrganization to return a given org profile.
 const mockOrg = (name?: string) => {
   vi.mocked(useOrganization).mockReturnValue({
-    profile: name ? { name, id: 1, logo_url: null, website: null, support_email: null, contact_email: null, created_at: '', updated_at: '' } : null,
+    // Settings reads only profile.name; the other profile fields are not needed.
+    profile: name
+      ? ({ name, logo_url: null, support_email: null, updated_at: '' } as OrganizationProfile)
+      : null,
     loading: false,
     error: null,
+    refresh: vi.fn(),
   });
 };
 

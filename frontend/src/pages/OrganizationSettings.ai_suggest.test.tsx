@@ -9,7 +9,6 @@
 //   6. An error toast is shown when the API call fails.
 //   7. The switch is disabled for non-admin users.
 
-import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';

@@ -5,7 +5,6 @@
 //   - Fills and saves a rule: picks a firewall, sets vlan/priority, saves.
 //   - Delete button calls vlanArpPriorityApi.delete after confirmation.
 
-import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
