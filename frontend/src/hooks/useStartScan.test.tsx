@@ -91,6 +91,46 @@ describe("useStartScan", () => {
     expect(mockStart).toHaveBeenCalledWith();
   });
 
+  // The alert text the user sees (and e2e/07-golden-path.spec.ts matches)
+  // must say the scan started, or that one is already running, for every
+  // scope.
+  const STARTED_OR_JOINED = /scan (started|is already in progress)/i;
+
+  it.each([
+    ["no scope", undefined, "Scan started (scan #1)."],
+    ["one switch", { switchIds: [42] }, "Scan started for 1 switch (scan #1)."],
+    ["two switches", { switchIds: [3, 7] }, "Scan started for 2 switches (scan #1)."],
+  ])("202 alert text says the scan started (%s)", async (_label, options, text) => {
+    vi.useRealTimers();
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      await result.current.handleScan(options);
+    });
+
+    expect(result.current.snackbar.message).toBe(text);
+    expect(result.current.snackbar.message).toMatch(STARTED_OR_JOINED);
+    expect(result.current.snackbar.severity).toBe("info");
+  });
+
+  it.each([
+    ["no scope", undefined],
+    ["one switch", { switchIds: [42] }],
+  ])("409 alert text says a scan is already in progress (%s)", async (_label, options) => {
+    vi.useRealTimers();
+    mockStart.mockRejectedValue(
+      new ApiError('Scan in progress', 409, { detail: 'Scan in progress', scan_id: 99 })
+    );
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      await result.current.handleScan(options);
+    });
+
+    expect(result.current.snackbar.message).toMatch(STARTED_OR_JOINED);
+    expect(result.current.snackbar.message).toContain("scan #99");
+  });
+
   it("switchIds: sends the scope, names it, and polls like a full scan", async () => {
     const { result } = renderHook(() => useStartScan());
 
@@ -103,7 +143,7 @@ describe("useStartScan", () => {
     expect(mockStart).toHaveBeenCalledWith([42]);
     expect(result.current.scanning).toBe(true);
     expect(result.current.scanId).toBe(1);
-    expect(result.current.snackbar.message).toBe("Scan of 1 switch started (scan #1).");
+    expect(result.current.snackbar.message).toBe("Scan started for 1 switch (scan #1).");
 
     // The same polling loop feeds the progress chip.
     mockGetStatus.mockResolvedValue(

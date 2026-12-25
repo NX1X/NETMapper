@@ -208,10 +208,12 @@ export function useStartScan(onScanStarted?: () => void): UseStartScanResult {
       Array.isArray(options?.switchIds) && options.switchIds.length > 0
         ? options.switchIds
         : undefined;
+    // Keep "Scan started" at the front of the message for every scope: it is
+    // the phrase users (and the golden-path E2E) look for.
     const scope = switchIds
       ? switchIds.length === 1
-        ? ' of 1 switch'
-        : ` of ${switchIds.length} switches`
+        ? ' for 1 switch'
+        : ` for ${switchIds.length} switches`
       : '';
     try {
       setScanning(true);
@@ -226,7 +228,7 @@ export function useStartScan(onScanStarted?: () => void): UseStartScanResult {
       setScanId(queued.scan_id);
       setSnackbar({
         open: true,
-        message: `Scan${scope} started (scan #${queued.scan_id}).`,
+        message: `Scan started${scope} (scan #${queued.scan_id}).`,
         severity: 'info',
       });
       startPolling(queued.scan_id);
