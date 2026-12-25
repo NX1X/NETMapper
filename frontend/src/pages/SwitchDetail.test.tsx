@@ -326,8 +326,8 @@ describe('<SwitchDetail />', () => {
     await waitFor(() => {
       expect(handleScan).toHaveBeenCalledTimes(1);
     });
-    // "Run port scan" still scans all active switches: no scope.
-    expect(handleScan).toHaveBeenCalledWith();
+    // "Run port scan" scans only this switch.
+    expect(handleScan).toHaveBeenCalledWith({ switchIds: [42] });
   });
 
   it('"Scan now" in the SSH host key panel scans only this switch', async () => {

@@ -303,10 +303,9 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
     setScanBusy(true);
     setScanError(null);
     try {
-      // This button still starts a scan of all active switches (which
-      // includes this one). handleScan is the App-level hook that shows the
-      // progress chip.
-      await handleScan();
+      // Scans only this switch, as the tooltip says. handleScan is the
+      // App-level hook that shows the progress chip.
+      await handleScan({ switchIds: [switchId] });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setScanError('A scan is already in progress. Wait for it to finish.');
