@@ -65,6 +65,9 @@ import { SshHostKeyStatusChip } from '../components/SshHostKeyStatusChip';
 import { STATUS_FILTER_OPTIONS } from '../components/statusChipOptions';
 import { hostKeyActionError, hostKeyErrorText } from '../utils/sshHostKey';
 import { MONO_CLASS } from '../theme/tokens';
+import { PrintButton } from '../components/print/PrintButton';
+import { PrintTable } from '../components/print/PrintTable';
+import { SWITCH_PRINT_COLUMNS } from '../components/print/printColumns';
 
 interface SwitchesProps {
   /** Whether a scan is currently in-flight (controls button disabled state). */
@@ -418,7 +421,7 @@ export const Switches: React.FC<SwitchesProps> = ({
   }
 
   const renderMobileCards = () => (
-    <Stack spacing={1.5} data-testid="switch-card-list">
+    <Stack spacing={1.5} data-testid="switch-card-list" data-no-print="true">
       {(!filteredSwitches || filteredSwitches.length === 0) && (
         <Typography
           align="center"
@@ -596,6 +599,7 @@ export const Switches: React.FC<SwitchesProps> = ({
               </Button>
             </Tooltip>
           )}
+          <PrintButton title="Print the switches of the current filter, or save them as a PDF" />
           <Tooltip title="Refresh the switch list">
             <span>
               <Button
@@ -691,7 +695,7 @@ export const Switches: React.FC<SwitchesProps> = ({
           />
         </Paper>
       ) : (
-        <Paper sx={{ height: 600, width: '100%' }} data-tour="switches-grid">
+        <Paper sx={{ height: 600, width: '100%' }} data-tour="switches-grid" data-no-print="true">
           <DataGrid
             rows={filteredSwitches}
             columns={columns}
@@ -719,6 +723,19 @@ export const Switches: React.FC<SwitchesProps> = ({
           />
         </Paper>
       )}
+      {/* Paper and PDF: all switches of the current filter, by name. */}
+      <PrintTable
+        caption={
+          statusFilter === 'all'
+            ? 'Switches (all)'
+            : `Switches (filter: status ${statusFilter})`
+        }
+        columns={SWITCH_PRINT_COLUMNS}
+        rows={[...filteredSwitches].sort((a, b) => a.name.localeCompare(b.name))}
+        rowKey={(s) => s.id}
+        emptyText="No switches match the filter."
+        data-testid="switches-print-table"
+      />
       {/* Batch import dialog */}
       <ImportDialog
         open={importDialogOpen}

@@ -33,7 +33,7 @@ import {
   Terminal as TerminalIcon,
 } from '@mui/icons-material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
-import { switchesApi, switchApi, ApiError } from '../services/api';
+import { switchesApi, switchApi, neighborApi, ApiError } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { usePermissions } from '../hooks/usePermissions';
 import { RelativeDate } from '../components/RelativeDate';
@@ -46,8 +46,11 @@ import { HostKeyErrorAlert } from '../components/HostKeyErrorAlert';
 import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
 import { FeatureHint } from '../components/FeatureHint';
 import { SSH_HOST_KEY_PANEL_ID } from '../utils/sshHostKey';
-import type { Switch, PortEntry } from '../types';
+import type { Switch, PortEntry, Neighbor } from '../types';
 import type { StartScanOptions } from '../hooks/useStartScan';
+import { PrintButton } from '../components/print/PrintButton';
+import { PrintTable } from '../components/print/PrintTable';
+import { NEIGHBOR_PRINT_COLUMNS, PORT_PRINT_COLUMNS } from '../components/print/printColumns';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -305,6 +308,14 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
     error: portsError,
   } = usePolling<PortEntry[]>(fetchPorts, { interval: 60000 });
 
+  // LLDP/CDP neighbors, for the printed page only (the screen links to the
+  // Neighbors page). Fetched once, so the data is there when the user prints.
+  const fetchNeighbors = useCallback(
+    () => neighborApi.getBySwitch(switchId),
+    [switchId]
+  );
+  const { data: neighbors } = usePolling<Neighbor[]>(fetchNeighbors, { interval: 0 });
+
   const handlePortScan = async () => {
     setScanBusy(true);
     setScanError(null);
@@ -407,6 +418,7 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
               </Button>
             </span>
           </Tooltip>
+          <PrintButton title="Print this switch (details, host key, ports, neighbors) or save it as a PDF" />
           {canWrite && (
             <Tooltip title="Edit switch credentials and settings">
               <Button
@@ -504,10 +516,12 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
             <CircularProgress size={28} />
           </Box>
         ) : (
-          <PortCards ports={ports ?? []} />
+          <Box data-no-print="true">
+            <PortCards ports={ports ?? []} />
+          </Box>
         )
       ) : (
-        <Paper sx={{ height: 400, width: '100%', mb: 3 }} data-testid="ports-datagrid">
+        <Paper sx={{ height: 400, width: '100%', mb: 3 }} data-testid="ports-datagrid" data-no-print="true">
           <DataGrid
             rows={ports ?? []}
             columns={PORT_COLUMNS}
@@ -537,6 +551,23 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
           />
         </Paper>
       )}
+      {/* Paper and PDF: every port, then the LLDP/CDP neighbors. */}
+      <PrintTable
+        caption={`Ports of ${sw.name}`}
+        columns={PORT_PRINT_COLUMNS}
+        rows={[...(ports ?? [])].sort((a, b) => a.if_index - b.if_index)}
+        rowKey={(p) => p.if_index}
+        emptyText="No port data."
+        data-testid="ports-print-table"
+      />
+      <PrintTable
+        caption={`LLDP/CDP neighbors of ${sw.name}`}
+        columns={NEIGHBOR_PRINT_COLUMNS}
+        rows={Array.isArray(neighbors) ? neighbors : []}
+        rowKey={(n) => n.id}
+        emptyText="No neighbors found."
+        data-testid="neighbors-print-table"
+      />
       {/* Port History */}
       <Typography variant="h6" gutterBottom sx={{ mt: 3 }}>
         Port History
@@ -550,10 +581,10 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
         <PortTrafficPanel switchId={switchId} />
       </Box>
       {/* Related views */}
-      <Typography variant="h6" gutterBottom sx={{ mt: 2 }}>
+      <Typography variant="h6" gutterBottom sx={{ mt: 2 }} data-no-print="true">
         Related views
       </Typography>
-      <Paper sx={{ mb: 3 }}>
+      <Paper sx={{ mb: 3 }} data-no-print="true">
         <Tabs
           value={activeTab}
           onChange={(_e, v: number) => setActiveTab(v)}

@@ -25,6 +25,8 @@ import {
   Tooltip,
   Typography,
   Alert,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import {
   Close as CloseIcon,
@@ -58,6 +60,9 @@ import { usePolling } from '../hooks/usePolling';
 import { useDashboardLayout, type DashboardWidgetDef } from '../hooks/useDashboardLayout';
 import type { DashboardStats, AuditLogRow } from '../types';
 import { RelativeDate } from '../components/RelativeDate';
+import { ChartSummary } from '../components/ChartSummary';
+import { PrintButton } from '../components/print/PrintButton';
+import { Assignment as ReportIcon } from '@mui/icons-material';
 
 // The canonical list of Dashboard widgets, in render order.
 // Widget IDs are stable across releases - renaming an id orphans saved
@@ -200,6 +205,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
   const { can } = usePermissions();
   const canScan = can('scan:trigger');
   const dv = useDataviz();
+  // Phone width (below sm): KPI tiles in two columns, charts as short lists.
+  const theme = useTheme();
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
 
   // Activity feed - poll recent audit log entries (admin-only).
   // interval=0 means fetch once; no aggressive auto-refresh for an audit feed.
@@ -359,11 +367,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
         </Box>
         <Box
           data-no-print="true"
-          sx={{
+          sx={(t) => ({
             display: "flex",
             gap: 1,
-            alignItems: "center"
-          }}>
+            alignItems: "center",
+            // Phones: the buttons wrap, each with a 44 px target.
+            flexWrap: "wrap",
+            [t.breakpoints.down('sm')]: {
+              '& .MuiButton-root, & .MuiIconButton-root': { minHeight: 44, minWidth: 44 },
+            },
+          })}>
           <Tooltip title="Page help and tour">
             <IconButton
               onClick={() => setHelpOpen(true)}
@@ -409,6 +422,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
               </span>
             </Tooltip>
           )}
+          <PrintButton title="Print the Dashboard or save it as a PDF" />
+          {onNavigate && (
+            <Tooltip
+              title="One page for an audit or a change window: counts, switches, last scan and open alerts"
+              describeChild
+            >
+              <Button
+                variant="outlined"
+                startIcon={<ReportIcon />}
+                onClick={() => onNavigate('inventory-report')}
+              >
+                Inventory report
+              </Button>
+            </Tooltip>
+          )}
         </Box>
       </Box>
       {/* Widgets rendered in drag/drop order */}
@@ -426,7 +454,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
 
           if (widgetId === 'stat-cards') {
             content = (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3} data-tour="dashboard-stat-cards">
+              // Four tiles in a row from sm up, two columns on a phone.
+              <Box
+                data-tour="dashboard-stat-cards"
+                data-testid="dashboard-kpi-grid"
+                sx={{
+                  display: 'grid',
+                  gap: { xs: 1.5, sm: 3 },
+                  gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' },
+                }}
+              >
                 <Box sx={{ flex: 1 }}>
                   <StatCard title="Total Devices" value={stats.totalDevices} icon={<DevicesIcon />} color="primary.main" />
                 </Box>
@@ -439,7 +476,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                 <Box sx={{ flex: 1 }}>
                   <StatCard title="Switches" value={`${stats.activeSwitches}/${stats.totalSwitches}`} subtitle="Active / Total" icon={<RouterIcon />} color="primary.main" />
                 </Box>
-              </Stack>
+              </Box>
             );
           }
 
@@ -465,9 +502,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
 
           if (widgetId === 'top-vendors') {
             content = (
-              <Paper sx={{ p: 2, height: 'clamp(380px, 55vh, 720px)' }} data-tour="dashboard-vendor-chart">
+              <Paper sx={{ p: 2, height: isPhone ? 'auto' : 'clamp(380px, 55vh, 720px)' }} data-tour="dashboard-vendor-chart">
                 <Typography variant="h6" gutterBottom>Top Vendors</Typography>
-                {stats.topVendors.length > 0 ? (
+                {isPhone && stats.topVendors.length > 0 ? (
+                  <ChartSummary
+                    label="Top vendors by device count"
+                    items={stats.topVendors.map((v) => ({ label: v.vendor, count: v.count }))}
+                  />
+                ) : stats.topVendors.length > 0 ? (
                   <Box role="img" aria-label={`Bar chart: top vendors by device count. Leading vendor: ${stats.topVendors[0]?.vendor ?? 'none'}`} sx={{ height: '90%' }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={stats.topVendors}>
@@ -506,9 +548,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
 
           if (widgetId === 'os-families') {
             content = (
-              <Paper sx={{ p: 2, height: 'clamp(380px, 55vh, 720px)' }}>
+              <Paper sx={{ p: 2, height: isPhone ? 'auto' : 'clamp(380px, 55vh, 720px)' }}>
                 <Typography variant="h6" gutterBottom>OS Families</Typography>
-                {stats.osFamilies.length > 0 ? (
+                {isPhone && stats.osFamilies.length > 0 ? (
+                  <ChartSummary
+                    label="OS families by device count"
+                    items={stats.osFamilies.map((o) => ({ label: o.os_family, count: o.count }))}
+                  />
+                ) : stats.osFamilies.length > 0 ? (
                   <Box role="img" aria-label="Pie chart: OS families distribution" sx={{ height: '90%' }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
@@ -556,9 +603,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
           if (widgetId === 'devices-per-vlan') {
             const vlanData = aggregateVlanData(stats.devicesPerVlan);
             content = (
-              <Paper sx={{ p: 2, height: 'clamp(380px, 55vh, 720px)' }}>
+              <Paper sx={{ p: 2, height: isPhone ? 'auto' : 'clamp(380px, 55vh, 720px)' }}>
                 <Typography variant="h6" gutterBottom>Devices per VLAN</Typography>
-                {stats.devicesPerVlan.length > 0 ? (
+                {isPhone && stats.devicesPerVlan.length > 0 ? (
+                  <ChartSummary
+                    label="Devices per VLAN"
+                    items={stats.devicesPerVlan.map((v) => ({ label: `VLAN ${v.vlan}`, count: v.count }))}
+                  />
+                ) : stats.devicesPerVlan.length > 0 ? (
                   <Box role="img" aria-label="Pie chart: devices per VLAN distribution" sx={{ height: '90%' }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
