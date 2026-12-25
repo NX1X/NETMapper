@@ -28,6 +28,7 @@ import {
 } from '@mui/lab';
 import { formatDistanceToNow } from 'date-fns';
 import { deviceApi } from '../services/api';
+import { useDataviz } from '../theme/dataviz';
 import type { Device, DeviceEventType, DeviceObservation } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -210,6 +211,7 @@ interface PresenceSparklineProps {
 const PresenceSparkline: React.FC<PresenceSparklineProps> = ({ observations }) => {
   const [tooltip, setTooltip] = useState<{ x: number; y: number; text: string } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const dv = useDataviz();
 
   if (observations.length === 0) {
     return (
@@ -284,7 +286,8 @@ const PresenceSparkline: React.FC<PresenceSparklineProps> = ({ observations }) =
               ? 4
               : Math.max(4, Math.round((day.count / maxCount) * SPARKLINE_H));
             const y = SPARKLINE_H - barH;
-            const fill = day.count === 0 ? '#e0e0e0' : '#1976d2';
+            // Seen days are navy and tall; unseen days a short decorative bar.
+            const fill = day.count === 0 ? dv.muted : dv.primary;
             return (
               <rect
                 key={day.date}

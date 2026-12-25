@@ -44,10 +44,14 @@
                                      Future work: integrate a CSP nonce into the
                                      emotion cache (EmotionCache with nonce attr +
                                      server-side nonce injection). Not decided yet.
+                                     The Sienna widget also adds <style> elements
+                                     and style attributes at run time.
         connect-src 'self'         - API calls go to same origin via Vite proxy
 
       script-src is intentionally strict ('self' only, no 'unsafe-inline',
-      no 'unsafe-eval') - we have no inline scripts and no eval usage.
+      no 'unsafe-eval') - we have no inline scripts and no eval usage. The
+      Sienna widget is a same-origin file (/vendor/sienna/sienna.js) and
+      needs no change to this policy (docs/sienna.md).
     -->
     <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self';" />
@@ -59,5 +63,17 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <!-- Sienna accessibility widget, self-hosted from public/vendor/sienna/
+         (release v2.1.0-nx1x.2, see docs/sienna.md). It loads nothing from
+         other hosts. The dyslexia font loads from /vendor/sienna/fonts/ only
+         when that tool is on. Bottom left, so it does not cover the
+         back-to-top button at the bottom right. -->
+    <script
+      defer
+      src="/vendor/sienna/sienna.js"
+      data-asw-lang="en"
+      data-asw-position="bottom-left"
+      data-asw-offset="20,20"
+    ></script>
   </body>
 </html>

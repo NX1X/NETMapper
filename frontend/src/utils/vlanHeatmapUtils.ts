@@ -3,32 +3,20 @@
 // Extracted into a separate module so both Topology.tsx and
 // VlanHeatmapLegend.tsx can import without triggering the
 // react-refresh/only-export-components lint rule.
+//
+// The fill is the navy ramp from theme/dataviz.ts (five steps), so the
+// heatmap follows light and dark mode. The node also shows the dominant
+// VLAN id and its share in text, so the fill is never the only cue.
 
-// Colour ramp: 0% density -> light grey (#e0e0e0), 100% -> primary blue (#1565c0).
-const LOW_COLOR = '#e0e0e0';
-const HIGH_COLOR = '#1565c0';
-
-function lerpColor(a: string, b: string, t: number): string {
-  const parse = (hex: string) => [
-    parseInt(hex.slice(1, 3), 16),
-    parseInt(hex.slice(3, 5), 16),
-    parseInt(hex.slice(5, 7), 16),
-  ];
-  const [ar, ag, ab] = parse(a);
-  const [br, bg, bb] = parse(b);
-  const r = Math.round(ar + (br - ar) * t);
-  const g = Math.round(ag + (bg - ag) * t);
-  const bl = Math.round(ab + (bb - ab) * t);
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${bl.toString(16).padStart(2, '0')}`;
-}
+import type { PaletteMode } from '@mui/material';
+import { navyFillRamp } from '../theme/dataviz';
 
 /**
- * Maps a density fraction (0..1) to a colour on the grey -> primary-blue ramp.
+ * Maps a density fraction (0..1) to a step on the navy fill ramp.
  * Values outside [0,1] are clamped.
  */
-export function densityColor(density: number): string {
-  const t = Math.max(0, Math.min(1, density));
-  return lerpColor(LOW_COLOR, HIGH_COLOR, t);
+export function densityColor(density: number, mode: PaletteMode = 'light'): string {
+  return navyFillRamp(mode, density);
 }
 
 /**
@@ -46,27 +34,35 @@ export function vlanHue(vlanId: string): number {
 }
 
 /**
- * Given a switch's vlan_device_counts, compute the dominant VLAN (highest
- * count) and return the heatmap shading colour (HSL, keyed by VLAN hue).
- * Falls back to densityColor(0) (#e0e0e0) when no VLAN data is available.
+ * The VLAN with the most devices on a switch and its share of the switch's
+ * devices (0..1). Null when there is no VLAN data.
  */
-export function switchHeatmapColor(
+export function dominantVlan(
   vlanCounts: Record<string, number> | undefined
-): string {
-  if (!vlanCounts || Object.keys(vlanCounts).length === 0) {
-    return densityColor(0);
-  }
-  let dominantVlan = '';
-  let dominantCount = 0;
+): { vlan: string; density: number } | null {
+  if (!vlanCounts || Object.keys(vlanCounts).length === 0) return null;
+  let vlan = '';
+  let top = 0;
   let total = 0;
-  for (const [vlan, count] of Object.entries(vlanCounts)) {
+  for (const [id, count] of Object.entries(vlanCounts)) {
     total += count;
-    if (count > dominantCount) {
-      dominantCount = count;
-      dominantVlan = vlan;
+    if (count > top) {
+      top = count;
+      vlan = id;
     }
   }
-  const density = total > 0 ? dominantCount / total : 0;
-  const hue = vlanHue(dominantVlan);
-  return `hsl(${hue}, ${Math.round(density * 80)}%, ${Math.round(75 - density * 35)}%)`;
+  if (!vlan) return null;
+  return { vlan, density: total > 0 ? top / total : 0 };
+}
+
+/**
+ * Heatmap fill for a switch: the navy ramp step for the share of its
+ * dominant VLAN. Falls back to densityColor(0) when there is no VLAN data.
+ */
+export function switchHeatmapColor(
+  vlanCounts: Record<string, number> | undefined,
+  mode: PaletteMode = 'light'
+): string {
+  const dom = dominantVlan(vlanCounts);
+  return densityColor(dom ? dom.density : 0, mode);
 }
