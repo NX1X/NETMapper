@@ -43,23 +43,20 @@ import { formatDistanceToNow } from 'date-fns';
 import { statsApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
+import { SERIES_DASH, useDataviz, type ChartStyle } from '../theme/dataviz';
 import type {
   StatsInventory,
   StatsSwitches,
   StatsAlerts,
 } from '../types';
 
-const COLORS = [
-  '#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8',
-  '#82CA9D', '#FFC658', '#FF6B9D', '#C084FC', '#FB923C',
-];
-
-const SEVERITY_COLOR: Record<string, string> = {
-  info: '#0288d1',
-  warning: '#ed6c02',
-  critical: '#d32f2f',
-  error: '#d32f2f',
-};
+// Severity bars use the status colours; each bar is also named on the axis.
+function severityColor(dv: ChartStyle, severity: string): string {
+  if (severity === 'critical' || severity === 'error') return dv.status.down;
+  if (severity === 'warning') return dv.status.warn;
+  if (severity === 'info') return dv.status.new;
+  return dv.secondary;
+}
 
 // ---------------------------------------------------------------------------
 // Inventory section
@@ -71,6 +68,7 @@ const InventorySection: React.FC = () => {
     { interval: 30000, enabled: true },
   );
   const tooltipStyle = useChartTooltipStyle();
+  const dv = useDataviz();
 
   if (loading && !data) {
     return (
@@ -130,16 +128,17 @@ const InventorySection: React.FC = () => {
         }}>Churn (last 14 days)</Typography>
         <ResponsiveContainer width="100%" height="90%">
           <LineChart data={data.churn_by_day}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="date" angle={-30} textAnchor="end" height={60} />
-            <YAxis />
+            <CartesianGrid {...dv.grid} />
+            <XAxis dataKey="date" angle={-30} textAnchor="end" height={60} {...dv.axis} />
+            <YAxis {...dv.axis} />
             <ChartTooltip {...tooltipStyle} />
-            <Legend />
-            <Line type="monotone" dataKey="new" stroke="#4caf50" name="New" />
-            <Line type="monotone" dataKey="moved" stroke="#ff9800" name="Moved" />
-            <Line type="monotone" dataKey="ip_changed" stroke="#2196f3" name="IP changed" />
-            <Line type="monotone" dataKey="offline" stroke="#f44336" name="Offline" />
-            <Line type="monotone" dataKey="online" stroke="#9c27b0" name="Online" />
+            <Legend {...dv.legend} />
+            {/* Status lines keep their status colour; each line also has its own dash. */}
+            <Line type="monotone" dataKey="new" stroke={dv.status.new} strokeWidth={2} strokeDasharray={SERIES_DASH[0]} name="New" />
+            <Line type="monotone" dataKey="moved" stroke={dv.series[2]} strokeWidth={2} strokeDasharray={SERIES_DASH[1]} name="Moved" />
+            <Line type="monotone" dataKey="ip_changed" stroke={dv.series[4]} strokeWidth={2} strokeDasharray={SERIES_DASH[2]} name="IP changed" />
+            <Line type="monotone" dataKey="offline" stroke={dv.status.down} strokeWidth={2} strokeDasharray={SERIES_DASH[3]} name="Offline" />
+            <Line type="monotone" dataKey="online" stroke={dv.status.ok} strokeWidth={2} strokeDasharray={SERIES_DASH[4]} name="Online" />
           </LineChart>
         </ResponsiveContainer>
       </Paper>
@@ -160,11 +159,11 @@ const InventorySection: React.FC = () => {
           ) : (
             <ResponsiveContainer width="100%" height="90%">
               <BarChart data={data.top_vendors.slice(0, 15)}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="vendor" angle={-45} textAnchor="end" height={110} />
-                <YAxis />
+                <CartesianGrid {...dv.grid} />
+                <XAxis dataKey="vendor" angle={-45} textAnchor="end" height={110} {...dv.axis} />
+                <YAxis {...dv.axis} />
                 <ChartTooltip {...tooltipStyle} />
-                <Bar dataKey="count" fill="#1976d2" name="Device count" />
+                <Bar dataKey="count" fill={dv.primary} name="Device count" />
               </BarChart>
             </ResponsiveContainer>
           )}
@@ -195,14 +194,14 @@ const InventorySection: React.FC = () => {
                   }}
                 >
                   {data.os_families.map((_, i) => (
-                    <Cell key={`os-${i}`} fill={COLORS[i % COLORS.length]} />
+                    <Cell key={`os-${i}`} fill={dv.series[i % dv.series.length]} stroke={dv.pieStroke} strokeWidth={2} />
                   ))}
                 </Pie>
                 <ChartTooltip {...tooltipStyle} />
                 <Legend
                   verticalAlign="bottom"
                   layout="horizontal"
-                  wrapperStyle={{ fontSize: '0.75rem' }}
+                  wrapperStyle={dv.legend.wrapperStyle}
                 />
               </PieChart>
             </ResponsiveContainer>
@@ -315,6 +314,7 @@ const AlertsSection: React.FC = () => {
     { interval: 30000, enabled: true },
   );
   const tooltipStyle = useChartTooltipStyle();
+  const dv = useDataviz();
 
   if (loading && !data) {
     return (
@@ -364,11 +364,11 @@ const AlertsSection: React.FC = () => {
         }}>Volume per day</Typography>
         <ResponsiveContainer width="100%" height="90%">
           <BarChart data={data.alerts_by_day}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="date" angle={-30} textAnchor="end" height={60} />
-            <YAxis />
+            <CartesianGrid {...dv.grid} />
+            <XAxis dataKey="date" angle={-30} textAnchor="end" height={60} {...dv.axis} />
+            <YAxis {...dv.axis} />
             <ChartTooltip {...tooltipStyle} />
-            <Bar dataKey="count" fill="#ed6c02" name="Alerts" />
+            <Bar dataKey="count" fill={dv.primary} name="Alerts" />
           </BarChart>
         </ResponsiveContainer>
       </Paper>
@@ -384,15 +384,15 @@ const AlertsSection: React.FC = () => {
           ) : (
             <ResponsiveContainer width="100%" height="85%">
               <BarChart data={data.by_severity}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="severity" />
-                <YAxis />
+                <CartesianGrid {...dv.grid} />
+                <XAxis dataKey="severity" {...dv.axis} />
+                <YAxis {...dv.axis} />
                 <ChartTooltip {...tooltipStyle} />
                 <Bar dataKey="count" name="Count">
                   {data.by_severity.map((d, i) => (
                     <Cell
                       key={`sev-${i}`}
-                      fill={SEVERITY_COLOR[d.severity] || '#9e9e9e'}
+                      fill={severityColor(dv, d.severity)}
                     />
                   ))}
                 </Bar>
@@ -415,11 +415,11 @@ const AlertsSection: React.FC = () => {
                 layout="vertical"
                 margin={{ left: 90 }}
               >
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis type="number" />
-                <YAxis dataKey="alert_type" type="category" width={120} />
+                <CartesianGrid {...dv.grid} vertical horizontal={false} />
+                <XAxis type="number" {...dv.axis} />
+                <YAxis dataKey="alert_type" type="category" width={120} {...dv.axis} />
                 <ChartTooltip {...tooltipStyle} />
-                <Bar dataKey="count" fill="#1976d2" name="Count" />
+                <Bar dataKey="count" fill={dv.primary} name="Count" />
               </BarChart>
             </ResponsiveContainer>
           )}

@@ -7,19 +7,10 @@
 // paper and text colours instead; the legend still shows each series colour.
 //
 // Spread the result on the tooltip: <ChartTooltip {...tooltipStyle} />.
+// The values come from theme/dataviz.ts, with the other chart styles.
 
-import { useTheme } from '@mui/material';
+import { useDataviz } from '../theme/dataviz';
 
 export function useChartTooltipStyle() {
-  const theme = useTheme();
-  const text = { color: theme.palette.text.primary };
-  return {
-    contentStyle: {
-      ...text,
-      backgroundColor: theme.palette.background.paper,
-      borderColor: theme.palette.divider,
-    },
-    itemStyle: text,
-    labelStyle: text,
-  };
+  return useDataviz().tooltip;
 }
