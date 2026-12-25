@@ -17,12 +17,28 @@
 | NAT Gateways (x3) | One per AZ; reduce to 1 in non-prod to save ~$65/mo |
 | EKS 1.31 cluster | Public + private endpoint; managed node group |
 | EKS managed node group | `var.node_count` nodes of `var.node_size` (default 2x t3.medium) |
-| RDS PostgreSQL 16 | Single-AZ starter; private subnets only; gp3 encrypted storage |
+| RDS PostgreSQL 18 | Single-AZ starter; private subnets only; gp3 encrypted storage |
 | AWS Secrets Manager | Placeholder secrets for NETMAPPER_ENCRYPTION_KEY + NETMAPPER_JWT_SECRET |
 | Application Load Balancer | Public subnets; HTTP listener; optional HTTPS + ACM cert; one target group for the frontend Pods on port 8080 |
 | ECR repos (x2) | `netmapper-backend` + `netmapper-frontend`; scan on push enabled |
 | IAM OIDC provider | Registers the EKS OIDC issuer, so IRSA works |
 | IAM role (IRSA) | Lets the `netmapper` Kubernetes ServiceAccount read Secrets Manager |
+
+## PostgreSQL 18
+
+The module creates RDS PostgreSQL 18, the version that the Compose file and
+the Helm chart run. RDS offers 18 from 2025-11-14
+([release calendar](https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-release-calendar.html),
+checked on 2026-12-25).
+
+**Warning:** an instance created on PostgreSQL 16 by an older version of
+this module gets a major version upgrade on the next apply
+(`allow_major_version_upgrade = true`). RDS applies it in the next
+maintenance window, unless you set `apply_immediately = true` on
+`aws_db_instance.main`. Back up the
+database first. See [docs/operations/restore.md](../../docs/operations/restore.md)
+and the PostgreSQL 18 part of
+[docs/operations/upgrade.md](../../docs/operations/upgrade.md#020-postgresql-18).
 
 ## Cost estimate
 
@@ -181,8 +197,8 @@ Deploy in this order:
 1. Create the database roles. Generate two passwords, for example with
    `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. RDS is
    private, so run psql in a Pod inside the cluster. The image is the
-   pinned official `postgres` image that CI uses. Its psql (18) also works
-   with the PostgreSQL 16 server that this module creates.
+   pinned official `postgres` image that CI uses. Its psql (18) matches
+   the PostgreSQL 18 server that this module creates.
    ```bash
    IMG='postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579'
    CONN="host=<rds_endpoint host> port=5432 dbname=netmapper sslmode=require"
