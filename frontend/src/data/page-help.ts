@@ -1,7 +1,7 @@
 // Per-page help content for the ContextHelpDrawer.
 // Add a new entry here whenever a new page is added to the app.
 
-import { REPO_DOCS_URL } from '../branding';
+import { REPO_DOCS_URL, WEBSITE_URL } from '../branding';
 
 export interface PageHelp {
   /** Display title used as the drawer heading. */
@@ -26,6 +26,57 @@ export interface PageHelpSection {
 
 /** The SSH host keys guide in the public repository. */
 export const SSH_HOST_KEYS_DOCS_URL = `${REPO_DOCS_URL}/admin/ssh-host-keys.md`;
+
+/** Guide pages on the website. Only these pages exist today. */
+export const WEBSITE_DOCS_URL = `${WEBSITE_URL}/docs`;
+export const WEBSITE_GUIDE_PAGES = ['install', 'configuration', 'operations', 'security'] as const;
+export type WebsiteGuidePage = (typeof WEBSITE_GUIDE_PAGES)[number];
+
+/** URL of one guide page on the website. */
+export function websiteGuideUrl(page: WebsiteGuidePage): string {
+  return `${WEBSITE_DOCS_URL}/${page}`;
+}
+
+/** URL of a guide in the docs/ folder of the public repository. */
+export function repoGuideUrl(pathInDocs: string): string {
+  return `${REPO_DOCS_URL}/${pathInDocs}`;
+}
+
+/** A link to a guide: visible text and full URL. */
+export interface GuideLink {
+  label: string;
+  url: string;
+}
+
+/**
+ * Guides linked from the first-admin setup step and the Welcome dialog.
+ * Each URL must point at a website page in WEBSITE_GUIDE_PAGES, or at a
+ * file (and heading) under docs/. guide-links.test.ts checks this.
+ */
+export const WELCOME_GUIDE_LINKS = {
+  /** How to read the setup code (Docker Compose install guide, step 5). */
+  setupCode: {
+    label: 'Install guide',
+    url: repoGuideUrl('install/docker-compose.md#5-create-the-first-admin-user'),
+  },
+  addSwitch: {
+    label: 'Guide: add a switch',
+    url: repoGuideUrl('admin/first-time-setup.md#4-add-the-first-switch'),
+  },
+  scanSchedules: {
+    label: 'Guide: scan schedules',
+    url: repoGuideUrl('admin/first-time-setup.md#6-configure-scan-schedules-optional'),
+  },
+  topology: {
+    label: 'Guide: topology and inventory',
+    url: repoGuideUrl('features.md#discovery--inventory'),
+  },
+  /** The first-time setup guide, linked from the Welcome dialog footer. */
+  documentation: {
+    label: 'Documentation',
+    url: repoGuideUrl('admin/first-time-setup.md'),
+  },
+} as const satisfies Record<string, GuideLink>;
 
 export const PAGE_HELP: Record<string, PageHelp> = {
   dashboard: {

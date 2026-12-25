@@ -142,6 +142,17 @@ version number means and how deprecations work.
   the top bar colour of each mode. After the upgrade, the service worker
   renews its cache once (`netmapper-v3`), so installed apps drop the old
   look.
+- **New look for the first-admin setup step and the Welcome dialog, with
+  corrected steps and links.** The setup step on the sign-in card has a
+  serif title, a short note on where the one-time setup code is (the
+  `install.sh` output or the backend log line `NETMAPPER SETUP CODE:`), the
+  password rules under the password field, and an outlined error next to
+  the button. The Welcome dialog has a serif title and three numbered steps.
+  The steps now match the app: **Start Scan** is at the top of the
+  Dashboard and Switches pages (there is no scan icon in the top bar), and
+  schedules are in **Settings > Schedules**. Each step links to its guide in
+  `docs/`. `docs/admin/first-time-setup.md` describes the web setup step
+  and uses the same button and menu names.
 
 ### Added
 

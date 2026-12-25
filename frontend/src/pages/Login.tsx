@@ -44,6 +44,7 @@ import { BrandMark } from '../components/BrandMark';
 import { OrgLogo } from '../components/OrgLogo';
 import { signInCardSx, signInHeroColors, signInHeroSx } from '../components/signInHero';
 import { WEBSITE_URL, supportHref, supportLabel } from '../branding';
+import { WELCOME_GUIDE_LINKS } from '../data/page-help';
 import type { TotpRequiredResponse } from '../types';
 
 interface LoginProps {
@@ -236,6 +237,11 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
   // is needs_bootstrap=true this form asks for admin credentials and posts
   // to POST /auth/bootstrap. On 201 the backend has set the login cookies
   // and onAuthenticated() takes the user straight to the dashboard.
+  //
+  // Layout: a small "First-time setup" label, the serif title, one line of
+  // intro, a quiet note on where the setup code is, the fields with the
+  // password rules under the password, an outlined (calm) error, then the
+  // button. Colours come from the theme palette, so dark mode follows.
   const renderBootstrapStep = () => (
     <Box
       sx={{
@@ -247,46 +253,56 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
       }}
       data-testid="bootstrap-panel"
     >
-      <Typography
-        variant="h5"
-        component="h1"
-        sx={{
-          fontWeight: 600,
-          mb: 1
-        }}>
+      <Typography variant="overline" component="p" sx={{ color: 'text.secondary', mb: 0.5 }}>
+        First-time setup
+      </Typography>
+      {/* h4 is the theme's serif page-title style (navy, or light navy in
+          dark mode). */}
+      <Typography variant="h4" component="h1" sx={{ fontSize: '1.625rem', mb: 1 }}>
         Set up your admin account
       </Typography>
-      <Typography
-        variant="body2"
-        sx={{
-          color: "text.secondary",
-          mb: 3
-        }}>
-        This deployment is brand new. Create the first administrator to
-        get started - you can add more users afterward from Settings.
-      </Typography>
-      <Typography
-        variant="body2"
-        sx={{
-          color: "text.secondary",
-          mb: 3
-        }}
-        data-testid="bootstrap-setup-code-help"
-      >
-        You also need the one-time setup code. The backend writes it to its
-        log when it starts. On the server, run{' '}
-        <Box component="code" sx={{ fontFamily: 'monospace' }}>
-          docker compose logs backend | grep &quot;SETUP CODE&quot;
-        </Box>{' '}
-        and copy the code after &quot;NETMAPPER SETUP CODE:&quot;. A restart
-        makes a new code.
+      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2.5 }}>
+        This NETMapper has no users yet. Create the first administrator.
+        You can add more users later in Settings, under Admin.
       </Typography>
 
-      {error && (
-        <Alert severity="error" sx={{ mb: 2 }} data-testid="bootstrap-error">
-          {error}
-        </Alert>
-      )}
+      <Box
+        data-testid="bootstrap-setup-code-help"
+        sx={{
+          mb: 3,
+          px: 2,
+          py: 1.5,
+          border: 1,
+          borderColor: 'divider',
+          borderRadius: 1,
+          bgcolor: 'background.default',
+        }}
+      >
+        <Typography variant="subtitle2" component="h2" sx={{ mb: 0.5 }}>
+          Where is the setup code?
+        </Typography>
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          The Docker installer (install.sh) prints it when it finishes. The
+          backend also writes it to its log at each start, on a line that
+          begins with
+          &quot;NETMAPPER SETUP CODE:&quot;. To read it on the server, run{' '}
+          <Box
+            component="code"
+            sx={{ typography: 'mono', color: 'text.primary', wordBreak: 'break-word' }}
+          >
+            docker compose logs backend | grep &quot;SETUP CODE&quot;
+          </Box>
+          . The code works once, and a backend restart makes a new one.{' '}
+          <Link
+            href={WELCOME_GUIDE_LINKS.setupCode.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            underline="always"
+          >
+            {WELCOME_GUIDE_LINKS.setupCode.label}
+          </Link>
+        </Typography>
+      </Box>
 
       <Box component="form" onSubmit={handleBootstrapSubmit} noValidate>
         <TextField
@@ -331,6 +347,11 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
           fullWidth
           required
           autoComplete="new-password"
+          // The backend policy on a new install: the length floor (12,
+          // NETMAPPER_PASSWORD_MIN_LENGTH can raise it), upper, lower and a
+          // digit (organization defaults), no common or breached password,
+          // not the username. A 422 shows the exact rules that failed.
+          helperText="At least 12 characters, with an uppercase letter, a lowercase letter and a digit. Not a common or leaked password, and not the username."
           sx={{ mb: 2 }}
           slotProps={{
             input: {
@@ -363,7 +384,7 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
           fullWidth
           required
           autoComplete="new-password"
-          sx={{ mb: 3 }}
+          sx={{ mb: 2.5 }}
           slotProps={{
             htmlInput: {
               'aria-label': 'Confirm password',
@@ -371,10 +392,26 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
             }
           }}
         />
+
+        {/* Outlined alert: a thin rule and the raised surface, not a
+            filled red block. It sits next to the button it is about. */}
+        {error && (
+          <Alert
+            severity="error"
+            variant="outlined"
+            sx={{ mb: 2 }}
+            data-testid="bootstrap-error"
+          >
+            {error}
+          </Alert>
+        )}
+
         <Button
           type="submit"
           variant="contained"
           fullWidth
+          size="large"
+          sx={{ py: 1.2 }}
           disabled={
             submitting ||
             !setupCode.trim() ||
