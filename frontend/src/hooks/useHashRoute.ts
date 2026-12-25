@@ -54,6 +54,8 @@ const VALID_PAGES = new Set<string>([
   'retired-assets',
   'anomaly-results',
   'telemetry-settings',
+  // Settings > Advanced (SETTINGS_HASH_MAP in pages/settingsHash.ts)
+  'advanced-settings',
   // Legal documents
   'legal',
   // In-app guides (bundled docs/, pages/Docs.tsx)

@@ -55,6 +55,7 @@ describe('<NewSinceCard />', () => {
     expect(screen.getByTestId('new-since-alerts')).toHaveAttribute('href', '#/alerts?new=1');
     expect(screen.getByTestId('new-since-resolved')).toHaveAttribute('href', '#/alerts?resolved=1');
     expect(screen.getByTestId('new-since-scans')).toHaveTextContent('4 finished scans');
+    expect(screen.getByTestId('new-since-scans')).toHaveAttribute('href', '#/scan-diff');
     // Zero counts are not listed.
     expect(screen.queryByTestId('new-since-switches')).not.toBeInTheDocument();
   });

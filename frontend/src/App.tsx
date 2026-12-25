@@ -415,6 +415,7 @@ function AppInner() {
       case 'dhcp-sources':
       case 'ai-settings':
       case 'telemetry-settings':
+      case 'advanced-settings':
       case 'admin':
       case 'help':
         return (

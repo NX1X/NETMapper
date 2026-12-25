@@ -13,17 +13,30 @@ export const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 // `err instanceof Error` is true (so `.message` works in catch blocks
 // like usePolling's), and `.status` lets the few callers that care about
 // the HTTP code (e.g. Login.tsx checking for 401) read it without
-// reaching for an axios-only field.
+// reaching for an axios-only field. `.code` is the stable machine error
+// code of the backend body (`{"detail": ..., "code": "not_found"}`), or
+// undefined when the body has none (older backend, non-JSON response).
 export class ApiError extends Error {
   status: number;
   data: unknown;
+  code?: string;
 
   constructor(message: string, status: number, data: unknown) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.data = data;
+    this.code = extractCode(data);
   }
+}
+
+// Read the `code` string of an error body; undefined when it is missing.
+function extractCode(data: unknown): string | undefined {
+  if (data && typeof data === 'object' && 'code' in data) {
+    const code = (data as { code?: unknown }).code;
+    if (typeof code === 'string' && code !== '') return code;
+  }
+  return undefined;
 }
 
 type QueryParamValue = string | number | boolean | null | undefined;

@@ -4,6 +4,8 @@ Simple network device scanner with basic API endpoints
 """
 
 import asyncio
+import base64
+import binascii
 import csv
 import io
 import ipaddress
@@ -114,11 +116,17 @@ from netmapper.auth import (  # auth + RBAC + CSRF
     issue_session_cookies as _auth_issue_session_cookies,
     revoke_user_sessions as _auth_revoke_user_sessions,
     role_id_for as _auth_role_id_for,
+    SAFE_METHODS,  # methods a read-only API token may call
 )
 from netmapper.permissions import (
     PERMISSIONS as PERMISSION_CATALOG,
-)  # permission catalog
+    ALL_PERMISSION_KEYS as _ALL_PERMISSION_KEYS,
+    OPERATOR_PERMISSIONS as _OPERATOR_PERMISSIONS,
+    VIEWER_PERMISSIONS as _VIEWER_PERMISSIONS,
+)  # permission catalog and the seed sets of the built-in roles
 from netmapper.middleware import install_cors, install_security_headers
+from netmapper.api_errors import install_error_handlers  # one error body
+from netmapper.exceptions import APIError  # HTTPException with an error code
 from netmapper import api_tokens as _api_tokens_mod  # API token helpers
 from netmapper import metrics as _metrics_mod  # Prometheus /metrics
 from netmapper.switch_import import (  # batch credential import
@@ -238,6 +246,10 @@ app = FastAPI(
     openapi_url="/openapi.json" if _API_DOCS_ENABLED else None,
 )
 
+# One error body for every error response: {"detail": ..., "code": ...}.
+# See netmapper.api_errors for the codes and how a route sets its own.
+install_error_handlers(app)
+
 # CORS allow-list (env-driven via NETMAPPER_CORS_ORIGINS; dev default is
 # http://localhost:5173; production with an unset env value denies all cross-
 # origin requests - fail closed). Security headers on every API response
@@ -353,7 +365,7 @@ class AdminIpAllowlistMiddleware:
 
                             response = _JR(
                                 status_code=403,
-                                content={"detail": "Forbidden"},
+                                content={"detail": "Forbidden", "code": "forbidden"},
                             )
                             await response(scope, receive, send)
                             return
@@ -1171,7 +1183,8 @@ async def root():
         <title>NETMapper</title>
         <style>
             body {
-                font-family: Arial, sans-serif;
+                font-family: "Source Sans 3", system-ui, -apple-system,
+                    "Segoe UI", Roboto, Arial, sans-serif;
                 max-width: 1200px;
                 margin: 50px auto;
                 padding: 20px;
@@ -2143,6 +2156,11 @@ def _run_scan_inner(
     previous_state: dict[int, dict[str, Any]] = {}
     # Count change-events emitted, for the audit log line at the end.
     events_emitted = 0
+    # ARP entries returned by the switches, for scan_history.arp_entry_count
+    # (the arp.growth alert rule). The count is stored only when every
+    # switch in scope succeeded and reported one; otherwise it is NULL.
+    arp_entry_total = 0
+    arp_count_known = True
 
     for switch in switches:
         logger.info(f"📡 Scanning switch: {switch.name} ({switch.ip_address})")
@@ -2257,6 +2275,12 @@ def _run_scan_inner(
         switch.last_scan_error_code = None
         # Update switch last scan time
         switch.last_scan = datetime.now(timezone.utc)
+
+        arp_count = getattr(scanner, "_last_arp_count", None)
+        if isinstance(arp_count, int) and not isinstance(arp_count, bool):
+            arp_entry_total += arp_count
+        else:
+            arp_count_known = False
 
         # Persist LLDP/CDP neighbours that scan() stashed on the scanner.
         # Strategy: replace the entire neighbour set for this switch atomically
@@ -2516,6 +2540,11 @@ def _run_scan_inner(
     history.completed_at = datetime.now(timezone.utc)
     history.switch_count = len(switches)
     history.device_count = len(all_devices)
+    history.arp_entry_count = (
+        arp_entry_total
+        if switches and arp_count_known and not failed_switches
+        else None
+    )
 
     # Write the audit row INSIDE the same transaction as the scan
     # side-effects so audit + scan land atomically. For manual triggers
@@ -2956,12 +2985,13 @@ async def scan_network(
         .first()
     )
     if in_flight is not None:
-        raise HTTPException(
-            status_code=409,
-            detail={
+        raise APIError(
+            409,
+            {
                 "detail": "Scan already in progress",
                 "scan_id": in_flight.scan_id,
             },
+            code="scan_in_progress",
         )
 
     # Mint the scan_id and write the 'pending' row immediately so the
@@ -3057,10 +3087,72 @@ async def get_scan_progress(
     )
 
 
+# GET /devices pagination. A cursor is opaque to clients: the URL-safe
+# base64 of "d1:<last device id>". Pages are ordered by id, which never
+# changes for a row, so a device added or updated between two pages does not
+# shift the rows that follow.
+DEVICE_LIST_MAX_LIMIT = 1000
+DEVICE_LIST_CURSOR_HEADER = "X-Next-Cursor"
+_DEVICE_CURSOR_PREFIX = "d1:"
+
+
+def _encode_device_cursor(last_id: int) -> str:
+    raw = f"{_DEVICE_CURSOR_PREFIX}{int(last_id)}".encode("ascii")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _decode_device_cursor(cursor: str) -> int:
+    """Return the last id of the previous page, or 400 ``invalid_cursor``."""
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("ascii")
+        if not raw.startswith(_DEVICE_CURSOR_PREFIX):
+            raise ValueError("bad prefix")
+        last_id = int(raw[len(_DEVICE_CURSOR_PREFIX) :])
+        if last_id < 0:
+            raise ValueError("negative id")
+        return last_id
+    except (ValueError, UnicodeError, binascii.Error):
+        raise APIError(
+            400,
+            "Invalid cursor. Use the X-Next-Cursor value of the previous page.",
+            code="invalid_cursor",
+        ) from None
+
+
+def _like_escape(text_value: str) -> str:
+    """Escape LIKE wildcards so ``q`` matches literally (escape char ``\\``)."""
+    return text_value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 @app.get("/devices", response_model=List[DeviceResponse])
 async def list_devices(
+    response: Response,
     active_only: bool = False,
     switch_id: Optional[int] = None,
+    q: Optional[str] = Query(
+        default=None,
+        max_length=100,
+        description=(
+            "Case-insensitive text search in MAC address, IP address, "
+            "hostname and vendor."
+        ),
+    ),
+    limit: Optional[int] = Query(
+        default=None,
+        ge=1,
+        le=DEVICE_LIST_MAX_LIMIT,
+        description=(
+            "Page size. Without it the full list is returned, as before. "
+            "With it, devices come in id order and the X-Next-Cursor "
+            "response header holds the cursor of the next page."
+        ),
+    ),
+    cursor: Optional[str] = Query(
+        default=None,
+        max_length=64,
+        description="Opaque cursor from the X-Next-Cursor header of the previous page.",
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("devices:read")),
 ):
@@ -3070,6 +3162,14 @@ async def list_devices(
     Query parameters:
     - active_only: If true, only return active devices (default: false)
     - switch_id: If set, only return devices on this switch.
+    - q: Case-insensitive search in MAC, IP, hostname and vendor.
+    - limit: Page size (1 to 1000). Without ``limit`` and ``cursor`` the
+      response is the full list, newest ``last_seen`` first, as before.
+    - cursor: The ``X-Next-Cursor`` header value of the previous page.
+
+    With ``limit`` or ``cursor`` the rows are ordered by id. The body is the
+    same JSON list in both modes. When more rows follow, the response has an
+    ``X-Next-Cursor`` header; the last page has none.
     """
     query = db.query(Device)
 
@@ -3079,8 +3179,32 @@ async def list_devices(
     if switch_id is not None:
         query = query.filter(Device.switch_id == switch_id)
 
-    devices = query.order_by(Device.last_seen.desc()).all()
-    return devices
+    needle = (q or "").strip()
+    if needle:
+        pattern = f"%{_like_escape(needle)}%"
+        query = query.filter(
+            or_(
+                Device.mac_address.ilike(pattern, escape="\\"),
+                Device.ip_address.ilike(pattern, escape="\\"),
+                Device.hostname.ilike(pattern, escape="\\"),
+                Device.vendor.ilike(pattern, escape="\\"),
+            )
+        )
+
+    if limit is None and cursor is None:
+        return query.order_by(Device.last_seen.desc()).all()
+
+    if cursor is not None:
+        query = query.filter(Device.id > _decode_device_cursor(cursor))
+    query = query.order_by(Device.id.asc())
+    if limit is None:
+        return query.all()
+
+    rows = query.limit(limit + 1).all()
+    if len(rows) > limit:
+        rows = rows[:limit]
+        response.headers[DEVICE_LIST_CURSOR_HEADER] = _encode_device_cursor(rows[-1].id)
+    return rows
 
 
 @app.get("/devices/{device_id}", response_model=DeviceResponse)
@@ -4020,6 +4144,21 @@ class AlertResponse(BaseModel):
 # the same rule from the method check in get_current_user.
 _ACTIVE_PROBE_DEPENDENCIES = [Depends(require_token_write_scope)]
 
+# Retry-After (seconds) on the "tool busy" 429. A slot frees when a running
+# tool ends; most tools end within seconds (the hard cap is
+# network_tools.MAX_CALL_SECONDS), so a short wait is the useful hint.
+TOOL_BUSY_RETRY_AFTER_SECONDS = 5
+
+
+def _tool_busy_error(exc: Exception) -> APIError:
+    """429 ``tool_busy`` with a Retry-After header, for a full tool budget."""
+    return APIError(
+        429,
+        str(exc),
+        code="tool_busy",
+        headers={"Retry-After": str(TOOL_BUSY_RETRY_AFTER_SECONDS)},
+    )
+
 
 async def _run_network_tool(
     current_user: User,
@@ -4044,7 +4183,7 @@ async def _run_network_tool(
     try:
         network_tools.TOOL_GATE.acquire(user_key)
     except network_tools.ToolBusyError as exc:
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
+        raise _tool_busy_error(exc) from exc
 
     claim = threading.Lock()
 
@@ -4430,7 +4569,7 @@ async def kickoff_tool_run(
     try:
         network_tools.TOOL_GATE.acquire(current_user.id)
     except network_tools.ToolBusyError as exc:
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
+        raise _tool_busy_error(exc) from exc
 
     try:
         row = ToolRun(
@@ -7256,7 +7395,8 @@ def unlock_user(
 # feeds the admin console display; it does not enforce access (route-level
 # enforcement is done via require_permission / require_admin Depends). The
 # ROUTE_PERMISSIONS constant lets the permissions endpoint render a route x role
-# grid for the frontend without runtime introspection of FastAPI internals.
+# grid for the frontend without runtime introspection of FastAPI internals;
+# that grid uses the RBAC seed sets in netmapper.permissions, not this map.
 
 ROLES: Dict[str, List[str]] = {
     "admin": [
@@ -7302,60 +7442,279 @@ ROLES: Dict[str, List[str]] = {
     ],
 }
 
-# Route -> minimum permission. Used by GET /admin/permissions.
+# Route -> what the route needs. Used by GET /admin/permissions.
+#
+# Every Core route is listed, keyed "METHOD /path" with the real path
+# template. The value is the RBAC permission the route checks, or one of:
+#   "admin"  - the admin role (require_admin)
+#   "user"   - any signed-in user (get_current_user only)
+#   "public" - no sign-in
+# tests/test_route_permissions_map.py fails when a route is missing, stale
+# or has a different requirement than its dependencies. Add new routes here.
 ROUTE_PERMISSIONS: Dict[str, str] = {
-    "GET /switches": "switches:read",
-    "POST /switches": "switches:write",
-    "PUT /switches/{id}": "switches:write",
-    "DELETE /switches/{id}": "switches:write",
-    "GET /switches/{id}/ssh-host-key": "switches:read",
-    "POST /switches/{id}/ssh-host-key/probe": "ssh_host_keys:manage",
-    "POST /dhcp/sources/{id}/ssh-host-key/probe": "ssh_host_keys:manage",
-    "GET /ssh-host-keys": "ssh_host_keys:manage",
-    "POST /ssh-host-keys/{id}/trust": "ssh_host_keys:manage",
-    "DELETE /ssh-host-keys/{id}": "ssh_host_keys:manage",
-    "GET /devices": "devices:read",
-    "GET /devices.csv": "devices:read",
-    "GET /history": "devices:read",
-    "GET /scan-history": "devices:read",
-    "GET /neighbors": "switches:read",
-    "GET /switches/{id}/neighbors": "switches:read",
-    "DELETE /devices/{id}": "devices:write",
-    "POST /devices/bulk-action": "devices:write",
-    "POST /scan": "scan:trigger",
-    "GET /tools/dns": "tools:run",
-    "GET /tools/ping": "tools:run",
-    "GET /tools/traceroute": "tools:run",
-    "GET /tools/port-scan": "tools:run",
-    "GET /tools/mtu": "tools:run",
-    "POST /tools/{kind}/runs": "tools:run",
-    "GET /tools/runs": "tools:run",
-    "GET /tools/runs/{run_id}": "tools:run",
-    "GET /alerts": "alerts:read",
-    "POST /alerts/{id}/acknowledge": "alerts:acknowledge",
-    "DELETE /alerts/{id}": "alerts:write",
+    "GET /": "public",
+    "GET /admin/ai-cache/stats": "admin",
+    "GET /admin/anomalies": "admin",
+    "POST /admin/anomalies/score-now": "admin",
+    "POST /admin/anomaly/scan": "admin",
+    "GET /admin/api-tokens": "admin",
+    "POST /admin/api-tokens": "admin",
+    "DELETE /admin/api-tokens/{token_id}": "admin",
+    "POST /admin/api-tokens/{token_id}/rotate": "admin",
+    "GET /admin/audit-log": "admin",
+    "GET /admin/audit-log/export": "admin",
+    "POST /admin/audit-log/prune": "admin",
+    "POST /admin/audit-log/prune-now": "admin",
+    "GET /admin/audit-log/retention": "admin",
+    "POST /admin/cache/invalidate": "admin",
+    "GET /admin/db/schema-check": "admin",
+    "GET /admin/legal/acceptances": "admin",
+    "POST /admin/legal/documents": "admin",
+    "PUT /admin/legal/documents/{document_id}": "admin",
+    "GET /admin/log-settings": "admin",
+    "PATCH /admin/log-settings": "admin",
+    "GET /admin/organization/maintenance-windows": "admin",
+    "POST /admin/organization/maintenance-windows": "admin",
+    "GET /admin/organization/maintenance-windows/active": "admin",
+    "PUT /admin/organization/maintenance-windows/{window_id}": "admin",
+    "DELETE /admin/organization/maintenance-windows/{window_id}": "admin",
+    "POST /admin/organization/webhook-secret/revoke-previous": "admin",
+    "GET /admin/permissions": "admin",
+    "GET /admin/rbac/permissions": "admin",
+    "GET /admin/rbac/roles": "admin",
+    "GET /admin/retired-assets": "admin",
+    "GET /admin/roles": "admin",
+    "POST /admin/service-users": "admin",
+    "GET /admin/settings": "admin",
+    "PUT /admin/settings": "admin",
+    "GET /admin/system": "admin",
+    "GET /admin/telemetry": "admin",
+    "PUT /admin/telemetry": "admin",
+    "POST /admin/telemetry/send": "admin",
+    "GET /admin/users": "admin",
+    "POST /admin/users": "admin",
+    "PATCH /admin/users/{user_id}": "admin",
+    "DELETE /admin/users/{user_id}": "admin",
+    "POST /admin/users/{user_id}/api-tokens": "admin",
+    "POST /admin/users/{user_id}/force-password-rotation": "admin",
+    "POST /admin/users/{user_id}/reset-password": "admin",
+    "POST /admin/users/{user_id}/role": "admin",
+    "POST /admin/users/{user_id}/unlock": "admin",
+    "GET /admin/vlan-arp-priority": "admin",
+    "POST /admin/vlan-arp-priority": "admin",
+    "DELETE /admin/vlan-arp-priority/{rule_id}": "admin",
+    "GET /ai/prompt-templates": "ai:query",
+    "POST /ai/prompt-templates": "ai:query",
+    "PUT /ai/prompt-templates/{template_id}": "ai:query",
+    "DELETE /ai/prompt-templates/{template_id}": "ai:query",
+    "POST /ai/query": "ai:query",
+    "GET /ai/tools": "user",
+    "GET /alert-rule-templates": "user",
+    "GET /alert-rule-types": "user",
     "GET /alert-rules": "alert_rules:read",
     "POST /alert-rules": "alert_rules:write",
-    "PUT /alert-rules/{id}": "alert_rules:write",
-    "DELETE /alert-rules/{id}": "alert_rules:write",
-    "GET /notification-channels": "notification_channels:read",
-    "POST /notification-channels": "notification_channels:write",
-    "PUT /notification-channels/{id}": "notification_channels:write",
-    "DELETE /notification-channels/{id}": "notification_channels:write",
-    "GET /audit-log": "audit_log:read",
-    "GET /admin/users": "users:read",
-    "POST /admin/users": "users:write",
-    "PATCH /admin/users/{id}": "users:write",
-    "DELETE /admin/users/{id}": "users:write",
-    "POST /admin/users/{id}/reset-password": "users:write",
-    "GET /admin/roles": "users:read",
-    "GET /admin/permissions": "users:read",
-    "GET /admin/system": "system:read",
+    "GET /alert-rules/{rule_id}": "alert_rules:read",
+    "PUT /alert-rules/{rule_id}": "alert_rules:write",
+    "PATCH /alert-rules/{rule_id}": "alert_rules:write",
+    "DELETE /alert-rules/{rule_id}": "alert_rules:write",
+    "POST /alert-rules/{rule_id}/dry-run": "alert_rules:read",
+    "POST /alert-rules/{rule_id}/test": "user",
+    "GET /alerts": "alerts:read",
+    "GET /alerts/{alert_id}": "alerts:read",
+    "DELETE /alerts/{alert_id}": "alerts:write",
+    "POST /alerts/{alert_id}/acknowledge": "alerts:acknowledge",
+    "GET /alerts/{alert_id}/deliveries": "admin",
+    "GET /audit-log": "admin",
+    "POST /auth/bootstrap": "public",
+    "GET /auth/bootstrap-status": "public",
+    "POST /auth/change-password": "user",
+    "POST /auth/forgot-password": "public",
+    "POST /auth/login": "public",
+    "POST /auth/login/json": "public",
+    "POST /auth/login/totp": "public",
+    "POST /auth/logout": "public",
+    "GET /auth/me": "user",
+    "POST /auth/reset-password": "public",
+    "GET /auth/reset-password/{token}": "public",
+    "GET /capabilities": "public",
+    "GET /devices": "devices:read",
+    "GET /devices.csv": "devices:read",
+    "POST /devices/bulk-action": "devices:write",
+    "POST /devices/bulk-tag": "devices:write",
+    "POST /devices/classify": "devices:write",
+    "POST /devices/classify-all": "devices:write",
+    "GET /devices/{device_id}": "devices:read",
+    "DELETE /devices/{device_id}": "devices:write",
+    "POST /devices/{device_id}/classify": "devices:write",
+    "GET /devices/{device_id}/history": "devices:read",
+    "PATCH /devices/{device_id}/kind": "devices:write",
+    "POST /devices/{device_id}/retire": "admin",
+    "POST /devices/{device_id}/unretire": "admin",
+    "GET /dhcp/leases": "user",
+    "POST /dhcp/leases/refresh": "admin",
+    "GET /dhcp/sources": "admin",
+    "POST /dhcp/sources": "admin",
+    "GET /dhcp/sources/kinds": "admin",
+    "PATCH /dhcp/sources/{source_id}": "admin",
+    "DELETE /dhcp/sources/{source_id}": "admin",
+    "POST /dhcp/sources/{source_id}/refresh": "admin",
+    "GET /dhcp/sources/{source_id}/ssh-host-key": "admin",
+    "POST /dhcp/sources/{source_id}/ssh-host-key/probe": "ssh_host_keys:manage",
+    "POST /dhcp/sources/{source_id}/test": "admin",
+    "GET /health": "public",
+    "GET /history": "devices:read",
+    "GET /legal/documents": "user",
+    "GET /legal/documents/{slug}": "user",
+    "POST /me/2fa/disable": "user",
+    "POST /me/2fa/regenerate-backup-codes": "user",
+    "POST /me/2fa/setup": "user",
+    "GET /me/2fa/status": "user",
+    "POST /me/2fa/verify": "user",
+    "GET /me/ai-configs": "user",
+    "POST /me/ai-configs": "ai:query",
+    "PATCH /me/ai-configs/{config_id}": "ai:query",
+    "DELETE /me/ai-configs/{config_id}": "user",
+    "POST /me/ai-configs/{config_id}/test": "ai:query",
+    "GET /me/ai-conversations": "user",
+    "POST /me/ai-conversations": "ai:query",
+    "GET /me/ai-conversations/search": "user",
+    "GET /me/ai-conversations/{conversation_id}": "user",
+    "DELETE /me/ai-conversations/{conversation_id}": "user",
+    "GET /me/ai-conversations/{conversation_id}/export.html": "user",
+    "POST /me/ai-conversations/{conversation_id}/messages": "ai:query",
+    "POST /me/ai-conversations/{conversation_id}/pin": "user",
+    "POST /me/ai-conversations/{conversation_id}/unpin": "user",
+    "GET /me/dashboard-layout": "user",
+    "PUT /me/dashboard-layout": "user",
+    "DELETE /me/dashboard-layout": "user",
+    "POST /me/legal/accept": "user",
+    "GET /me/legal/pending": "user",
+    "GET /me/preferences": "user",
+    "GET /me/preferences/{kind}": "user",
+    "PUT /me/preferences/{kind}": "user",
+    "DELETE /me/preferences/{kind}": "user",
+    "GET /me/profile": "user",
+    "PUT /me/profile": "user",
+    "GET /me/telemetry-status": "user",
+    "POST /me/telemetry-status": "user",
+    "POST /me/visit": "user",
+    "POST /me/visit/mark-seen": "user",
+    "POST /me/welcome-seen": "user",
+    "GET /me/welcome-status": "user",
+    "GET /metrics": "public",
+    "GET /neighbors": "switches:read",
+    "GET /notification-channels": "notifications:read",
+    "POST /notification-channels": "notifications:manage",
+    "GET /notification-channels/{channel_id}": "notifications:read",
+    "PUT /notification-channels/{channel_id}": "notifications:manage",
+    "PATCH /notification-channels/{channel_id}": "notifications:manage",
+    "DELETE /notification-channels/{channel_id}": "notifications:manage",
+    "POST /notification-channels/{channel_id}/test": "notifications:manage",
+    "GET /organization": "user",
+    "PUT /organization": "admin",
+    "GET /organization/logo": "public",
+    "POST /organization/logo": "admin",
+    "DELETE /organization/logo": "admin",
+    "GET /ready": "public",
+    "POST /scan": "scan:trigger",
+    "GET /scan-history": "devices:read",
     "GET /scan-schedules": "schedules:read",
-    "POST /scan-schedules": "schedules:write",
-    "PUT /scan-schedules/{id}": "schedules:write",
-    "DELETE /scan-schedules/{id}": "schedules:write",
+    "POST /scan-schedules": "schedules:manage",
+    "DELETE /scan-schedules/{path_id}": "schedules:manage",
+    "PATCH /scan-schedules/{schedule_id}": "schedules:manage",
+    "PUT /scan-schedules/{switch_id}": "schedules:manage",
+    "GET /scans/{scan_id_a}/diff/{scan_id_b}": "devices:read",
+    "GET /scans/{scan_id}": "user",
+    "GET /search": "user",
+    "GET /ssh-host-keys": "ssh_host_keys:manage",
+    "DELETE /ssh-host-keys/{key_id}": "ssh_host_keys:manage",
+    "POST /ssh-host-keys/{key_id}/trust": "ssh_host_keys:manage",
+    "GET /stats/alerts": "user",
+    "GET /stats/inventory": "user",
+    "GET /stats/switches": "user",
+    "GET /switches": "switches:read",
+    "POST /switches": "switches:write",
+    "POST /switches/bulk-mark-rotated": "switches:write",
+    "POST /switches/import": "switches:write",
+    "GET /switches/import/template.csv": "public",
+    "PUT /switches/{switch_id}": "switches:write",
+    "DELETE /switches/{switch_id}": "switches:write",
+    "GET /switches/{switch_id}/health": "switches:read",
+    "POST /switches/{switch_id}/mark-rotated": "switches:write",
+    "GET /switches/{switch_id}/neighbors": "switches:read",
+    "GET /switches/{switch_id}/port-history": "switches:read",
+    "GET /switches/{switch_id}/port-traffic": "switches:read",
+    "GET /switches/{switch_id}/ports": "switches:read",
+    "POST /switches/{switch_id}/retire": "admin",
+    "GET /switches/{switch_id}/ssh-host-key": "switches:read",
+    "POST /switches/{switch_id}/ssh-host-key/probe": "ssh_host_keys:manage",
+    "POST /switches/{switch_id}/unretire": "admin",
+    "GET /system/oui-stats": "user",
+    "GET /tools/dns": "tools:run",
+    "GET /tools/mtu": "tools:run",
+    "GET /tools/ping": "tools:run",
+    "GET /tools/port-scan": "tools:run",
+    "GET /tools/runs": "tools:run",
+    "GET /tools/runs/{run_id}": "tools:run",
+    "GET /tools/traceroute": "tools:run",
+    "POST /tools/{kind}/runs": "tools:run",
+    "GET /update-check": "user",
 }
+
+# GET routes that still need a write scope on an API token: the active
+# network probes (require_token_write_scope). Every non-GET route needs a
+# write scope anyway (the method check in get_current_user).
+ROUTE_GET_NEEDS_WRITE_SCOPE: frozenset = frozenset(
+    {
+        "GET /tools/dns",
+        "GET /tools/mtu",
+        "GET /tools/ping",
+        "GET /tools/port-scan",
+        "GET /tools/traceroute",
+    }
+)
+
+# Routes an API token can never call: they need a signed-in session cookie
+# (require_cookie_session): API tokens, users, roles and 2FA changes.
+ROUTE_SESSION_ONLY: frozenset = frozenset(
+    {
+        "GET /admin/api-tokens",
+        "POST /admin/api-tokens",
+        "DELETE /admin/api-tokens/{token_id}",
+        "POST /admin/api-tokens/{token_id}/rotate",
+        "POST /admin/service-users",
+        "POST /admin/users",
+        "PATCH /admin/users/{user_id}",
+        "DELETE /admin/users/{user_id}",
+        "POST /admin/users/{user_id}/api-tokens",
+        "POST /admin/users/{user_id}/force-password-rotation",
+        "POST /admin/users/{user_id}/reset-password",
+        "POST /admin/users/{user_id}/role",
+        "POST /admin/users/{user_id}/unlock",
+        "POST /me/2fa/disable",
+        "POST /me/2fa/regenerate-backup-codes",
+        "POST /me/2fa/setup",
+        "POST /me/2fa/verify",
+    }
+)
+
+
+def route_token_scope(route_key: str) -> str:
+    """What an API token needs to call ``route_key`` ("METHOD /path").
+
+    ``"none"`` for a public route, ``"session"`` when no API token is
+    accepted (a session cookie is required), ``"write"`` when the token
+    needs the ``write`` scope (or a ``write:*`` scope), and ``"read"`` when
+    a ``read`` token is enough.
+    """
+    if ROUTE_PERMISSIONS.get(route_key) == "public":
+        return "none"
+    if route_key in ROUTE_SESSION_ONLY:
+        return "session"
+    method = route_key.split(" ", 1)[0].upper()
+    if method not in SAFE_METHODS or route_key in ROUTE_GET_NEEDS_WRITE_SCOPE:
+        return "write"
+    return "read"
 
 
 # ---- Pydantic schemas for admin user endpoints ----
@@ -7909,16 +8268,37 @@ def get_admin_roles(
 def get_admin_permissions(
     current_user: User = Depends(require_admin),
 ):
-    """Return the inverse permission map and route->permission lookup. Admin-only."""
+    """Return the inverse permission map and route->permission lookup. Admin-only.
+
+    - ``permission_to_roles``: permission -> built-in roles that hold it, from
+      the seed sets the RBAC check uses (``netmapper.permissions``). The
+      pseudo permissions of ``ROUTE_PERMISSIONS`` are included: ``admin``
+      (admin role only), ``user`` and ``public`` (every role).
+    - ``route_permissions``: ``"METHOD /path"`` -> permission, for every route.
+    - ``route_token_scopes``: ``"METHOD /path"`` -> what an API token needs:
+      ``read``, ``write``, ``session`` (no API token accepted) or ``none``
+      (public route).
+    """
+    seeds: Dict[str, List[str]] = {
+        "admin": list(_ALL_PERMISSION_KEYS),
+        "operator": list(_OPERATOR_PERMISSIONS),
+        "viewer": list(_VIEWER_PERMISSIONS),
+    }
     # Build inverse: permission -> [role, ...]
     perm_to_roles: Dict[str, List[str]] = {}
-    for role, perms in ROLES.items():
+    for role, perms in seeds.items():
         for perm in perms:
             perm_to_roles.setdefault(perm, []).append(role)
+    perm_to_roles["admin"] = ["admin"]
+    perm_to_roles["user"] = list(seeds)
+    perm_to_roles["public"] = list(seeds)
 
     return {
         "permission_to_roles": perm_to_roles,
         "route_permissions": ROUTE_PERMISSIONS,
+        "route_token_scopes": {
+            key: route_token_scope(key) for key in ROUTE_PERMISSIONS
+        },
     }
 
 
@@ -8736,7 +9116,10 @@ _ALERT_RULE_TEMPLATES = [
         "rule_type": "arp.growth",
         "severity": "info",
         "condition_default": '{"growth_pct": 10}',
-        "description": "Fire when the ARP table grows by more than N% in a single scan.",
+        "description": (
+            "Fire when the ARP table grows by more than N% compared with "
+            "the previous scan of the same switches."
+        ),
     },
     {
         "name": "mac-moved-switch",
@@ -8776,7 +9159,7 @@ def list_alert_rule_templates(
     """Return the list of pre-built alert rule templates. Any authenticated user.
 
     Each template has ``supported``: false means the evaluator cannot fire
-    its type yet (``arp.growth``: NETMapper keeps no per-scan ARP count).
+    its type yet.
     """
     return [
         {**tpl, "supported": _alert_rules.is_supported(tpl["rule_type"])}
@@ -10619,7 +11002,9 @@ def export_ai_conversation_html(
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>{_html_module.escape(org_name)} - AI Conversation Export</title>
 <style>
-  body {{ font-family: sans-serif; max-width: 900px; margin: 40px auto; color: #222; }}
+  body {{ font-family: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto,
+                       Arial, sans-serif;
+          max-width: 900px; margin: 40px auto; color: #222; }}
   .letterhead {{ border-bottom: 2px solid #1976d2; padding-bottom: 12px; margin-bottom: 24px; }}
   .letterhead h1 {{ margin: 0; font-size: 1.4em; color: #1976d2; }}
   .letterhead p {{ margin: 4px 0; font-size: 0.9em; color: #555; }}
@@ -10632,7 +11017,9 @@ def export_ai_conversation_html(
   .role {{ font-weight: bold; text-transform: capitalize; }}
   .ts {{ font-size: 0.8em; color: #888; }}
   .message-body {{ white-space: pre-wrap; word-break: break-word; margin: 0;
-                   font-family: monospace; font-size: 0.9em; }}
+                   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo,
+                                Consolas, monospace;
+                   font-size: 0.9em; }}
   @media print {{ body {{ margin: 20px; }} }}
 </style>
 </head>

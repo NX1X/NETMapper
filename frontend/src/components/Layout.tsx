@@ -62,6 +62,7 @@ import {
 import { useThemeContext } from '../hooks/useThemeContext';
 import { useDensity, useDensityUser } from '../hooks/useDensity';
 import type { Density } from '../theme/density';
+import { FONT } from '../theme/tokens';
 import { useOrganization } from '../hooks/useOrganization';
 import { usePermissions } from '../hooks/usePermissions';
 import { useFirstRunGuide } from '../hooks/useFirstRunGuide';
@@ -664,7 +665,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 p: 1.5,
                 borderRadius: 1,
                 bgcolor: 'action.hover',
-                fontFamily: 'monospace',
+                fontFamily: FONT.mono,
                 fontSize: '0.8125rem',
                 whiteSpace: 'pre-wrap',
                 overflowX: 'auto',

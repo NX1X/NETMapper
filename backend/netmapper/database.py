@@ -1316,6 +1316,11 @@ class ScanHistory(Base):
     # The switches in scope, as a sorted JSON list of switch ids. NULL means
     # "all active switches" (a plain POST /scan or a whole-network schedule).
     switch_ids: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    # ARP entries the switches returned in this scan, summed over the
+    # switches in scope. NULL when not known: a switch failed, a scanner
+    # did not report a count, or the row predates migration 0061. Read by
+    # the ``arp.growth`` alert rule.
+    arp_entry_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     def __repr__(self):
         return (

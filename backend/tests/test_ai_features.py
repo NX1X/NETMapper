@@ -277,6 +277,9 @@ class TestHtmlExport:
         body = resp.text
         assert "NETMapper" in body
         assert "AI Conversation Export" in body
+        # Style-language fonts, with system fallbacks for offline viewing.
+        assert '"Source Sans 3", system-ui' in body
+        assert '"IBM Plex Mono", ui-monospace' in body
 
     def test_export_contains_message_content(self, client, test_db):
         user = _make_user(test_db, "aa2-user-b")

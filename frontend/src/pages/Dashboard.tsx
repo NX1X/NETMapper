@@ -62,6 +62,7 @@ import { useDashboardLayout, type DashboardWidgetDef } from '../hooks/useDashboa
 import type { DashboardStats, AuditLogRow } from '../types';
 import { RelativeDate } from '../components/RelativeDate';
 import { ChartSummary } from '../components/ChartSummary';
+import { PieLegend } from '../components/PieLegend';
 import { PrintButton } from '../components/print/PrintButton';
 import { Assignment as ReportIcon } from '@mui/icons-material';
 
@@ -568,29 +569,56 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                     items={stats.osFamilies.map((o) => ({ label: o.os_family, count: o.count }))}
                   />
                 ) : stats.osFamilies.length > 0 ? (
-                  <Box role="img" aria-label="Pie chart: OS families distribution" sx={{ height: '90%' }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={stats.osFamilies}
-                          dataKey="count"
-                          nameKey="os_family"
-                          cx="50%"
-                          cy="45%"
-                          outerRadius={110}
-                          label={(props: unknown) => {
-                            const { os_family, count } = props as { os_family: string; count: number };
-                            return `${os_family}: ${count}`;
-                          }}
-                        >
-                          {stats.osFamilies.map((_, index) => (
-                            <Cell key={`os-cell-${index}`} fill={dv.series[index % dv.series.length]} stroke={dv.pieStroke} strokeWidth={2} />
-                          ))}
-                        </Pie>
-                        <ChartTooltip {...tooltipStyle} formatter={(value, name) => [`${value} devices`, name]} />
-                        <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ ...dv.legend.wrapperStyle, paddingTop: 8 }} />
-                      </PieChart>
-                    </ResponsiveContainer>
+                  <Box
+                    data-testid="os-families-chart"
+                    sx={{
+                      height: '90%',
+                      display: 'flex',
+                      flexDirection: { xs: 'column', sm: 'row' },
+                      alignItems: 'center',
+                      gap: 2,
+                    }}
+                  >
+                    <Box
+                      role="img"
+                      aria-label="Pie chart: OS families distribution"
+                      sx={{ flex: '1 1 auto', minWidth: 0, width: '100%', height: { xs: 260, sm: '100%' } }}
+                    >
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={stats.osFamilies}
+                            dataKey="count"
+                            nameKey="os_family"
+                            cx="50%"
+                            cy="50%"
+                            outerRadius="80%"
+                          >
+                            {stats.osFamilies.map((_, index) => (
+                              <Cell key={`os-cell-${index}`} fill={dv.series[index % dv.series.length]} stroke={dv.pieStroke} strokeWidth={2} />
+                            ))}
+                          </Pie>
+                          <ChartTooltip {...tooltipStyle} formatter={(value, name) => [`${value} devices`, name]} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </Box>
+                    <Box
+                      sx={{
+                        flex: '0 0 auto',
+                        width: { xs: '100%', sm: 'auto' },
+                        minWidth: { sm: 180 },
+                        maxWidth: { sm: '45%' },
+                        maxHeight: '100%',
+                        overflowY: 'auto',
+                      }}
+                    >
+                      <PieLegend
+                        label="OS families"
+                        items={stats.osFamilies.map((o) => ({ label: o.os_family, count: o.count }))}
+                        colors={dv.series}
+                        unit="devices"
+                      />
+                    </Box>
                   </Box>
                 ) : (
                   <Box

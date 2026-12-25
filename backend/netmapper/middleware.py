@@ -129,6 +129,9 @@ def install_cors(app: FastAPI) -> None:
         # Authorization is the JWT bearer; Content-Type is what fetch
         # sends for JSON bodies; both are required for the frontend.
         allow_headers=["Authorization", "Content-Type"],
+        # Response headers a cross-origin script may read: the next page
+        # cursor of GET /devices and the wait time of a 429.
+        expose_headers=["X-Next-Cursor", "Retry-After"],
         # Browsers cache preflight answers for this many seconds. 10 min
         # is enough to amortise preflights for a long-lived SPA session
         # without sticking on a stale config.

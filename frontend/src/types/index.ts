@@ -855,6 +855,8 @@ export type RoleMap = Record<string, string[]>;
 export interface PermissionMap {
   permission_to_roles: Record<string, string[]>;
   route_permissions: Record<string, string>;
+  // What an API token needs per route: read, write, session or none.
+  route_token_scopes?: Record<string, 'read' | 'write' | 'session' | 'none'>;
 }
 
 // Query params for GET /admin/audit-log

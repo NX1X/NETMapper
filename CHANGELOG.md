@@ -34,6 +34,32 @@ version number means and how deprecations work.
   `GET /update-check` answer as the result itself instead of its `result`
   field, so the chip never showed.
 
+- **ARP table growth alert rule (`arp.growth`).** The rule fires when the
+  ARP table grew by more than `growth_pct` percent (default 10) since the
+  previous successful scan of the same switches. The
+  `arp-table-growth` template is now supported, and the rule form lists
+  the type. Every scan stores its ARP entry count in the new column
+  `scan_history.arp_entry_count` (migration `0061_scan_history_arp_count`;
+  `scripts/upgrade.sh` runs it). A scan where a switch failed stores no
+  count and is not compared. See [docs/alerts.md](docs/alerts.md).
+
+- Every API error response now has a stable machine `code` next to
+  `detail`, for example `not_found`, `validation_error`, `csrf_failed`,
+  `insufficient_scope`, `scan_in_progress` and `tool_busy`. `detail` keeps
+  its old value, and a 422 keeps its list of field errors. The web app's
+  `ApiError` exposes the value as `.code`. The codes are listed in
+  `docs/api/reference.md` under "Error codes".
+- `GET /devices` takes optional `q` (search in MAC, IP, hostname and
+  vendor), `limit` (1 to 1000) and `cursor`. With `limit`, devices come in
+  id order and the `X-Next-Cursor` response header holds the cursor of the
+  next page. Without `limit` and `cursor` the response is the full list, as
+  before.
+- `GET /admin/permissions` returns `route_token_scopes`: for each route,
+  whether an API token needs the `read` or `write` scope, needs a session
+  instead (`session`), or nothing (`none`).
+- Tests that fail when a GET route depends on the CSRF check or writes an
+  audit row, and when a route is missing from the permissions map.
+
 ### Changed
 - **CI: the frontend test files are type-checked.** The "Frontend tests"
   job runs `tsc -p tsconfig.test.json`, with the same strict options as the
@@ -42,6 +68,51 @@ version number means and how deprecations work.
   VLAN ids, as the type says.
 - **CI: the migration check is named "Alembic on Postgres 18".** The job
   already ran on PostgreSQL 18; only its old name said 16.
+- **One "and N more" summary per outage.** The once-a-minute
+  `minutes_offline` check still creates at most 50 alerts per rule per
+  run. Before, with more than 50 devices offline, every minute added
+  another summary alert. Now only the first check of an outage adds the
+  summary; the next checks send the alerts of the other devices without a
+  new one. A new summary comes for a new outage, or after you acknowledge
+  the open one.
+- **OS families chart legend.** The OS families pie on the Dashboard and
+  on Statistics now has a legend next to the pie: each family with its
+  colour, device count and share. It reads in light and dark mode. The
+  slice labels, which overlapped on small slices, are gone.
+- The backend start page at `/`, the AI conversation HTML export and the
+  update command box use the app fonts (Source Sans 3 and IBM Plex Mono),
+  with system fonts as fallbacks where the font files do not load.
+- The "finished scans" link on the Dashboard card "New since your last
+  visit" opens Compare Scans instead of Switches.
+
+### Fixed
+- `#/advanced-settings` opens **Settings > Advanced**. Before, the address
+  went to the Dashboard.
+- **Topology draws a tree when the links load late.** The switch list and
+  the LLDP/CDP links come from two separate requests. When the switches
+  arrived first, the map drew them in one flat row and kept that row after
+  the links arrived. Now only switches that you dragged keep their place;
+  the others move into the tree. The tree layout also no longer depends on
+  the order in which the API returns switches and links.
+
+- Every 429 response has a `Retry-After` header. The "tool busy" 429 of
+  `/tools/*` now sends 5 seconds. A rate-limit 429 sends the seconds until
+  its limit window resets, instead of always 60.
+- An unexpected server error now answers with a JSON body
+  (`{"detail": "Internal Server Error", "code": "internal_error"}`)
+  instead of plain text. A NETMapper error that reaches a route without
+  its own handling now gets its own status (for example 502
+  `device_unreachable` or 409 `conflict`) instead of 500. A database error
+  stays 500 and does not show its message.
+- **Breaking:** `GET /admin/permissions` now lists every route (about 200,
+  before about 50). `route_permissions` keys use the real path templates,
+  for example `PUT /switches/{switch_id}` instead of `PUT /switches/{id}`.
+  The values are the permissions the routes really check, or `admin`,
+  `user` or `public`. `permission_to_roles` now comes from the built-in
+  role permissions that the RBAC check uses. A script that reads these
+  keys or values must use the new ones.
+- Cross-origin clients can read the `X-Next-Cursor` and `Retry-After`
+  response headers (CORS `expose_headers`).
 
 ## [0.3.0] - 2026-12-25
 

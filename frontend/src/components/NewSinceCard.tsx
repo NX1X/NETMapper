@@ -31,7 +31,7 @@ export const NewSinceCard: React.FC = () => {
     { key: 'alerts', count: summary.alerts_new, one: 'new alert', many: 'new alerts', href: '#/alerts?new=1' },
     { key: 'resolved', count: summary.alerts_resolved, one: 'resolved alert', many: 'resolved alerts', href: '#/alerts?resolved=1' },
     { key: 'switches', count: summary.switches_changed, one: 'switch changed state', many: 'switches changed state', href: '#/switches' },
-    { key: 'scans', count: summary.scans_finished, one: 'finished scan', many: 'finished scans', href: '#/switches' },
+    { key: 'scans', count: summary.scans_finished, one: 'finished scan', many: 'finished scans', href: '#/scan-diff' },
   ];
   const shown = items.filter((i) => i.count !== null && i.count > 0);
 

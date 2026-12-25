@@ -16,7 +16,7 @@ Covers:
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List
+from typing import Dict, List, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -109,8 +109,17 @@ def _dev(mac, port="Gi1/0/1", vlan=10, ip=None, hostname=None):
     }
 
 
-def _scan(db, plan: Dict[str, object]):
-    """Run one scan. ``plan`` maps switch IP to a device list or an exception."""
+def _scan(
+    db,
+    plan: Dict[str, object],
+    arp: Optional[Dict[str, object]] = None,
+    switch_ids: Optional[List[int]] = None,
+):
+    """Run one scan. ``plan`` maps switch IP to a device list or an exception.
+
+    ``arp`` maps switch IP to the ARP entry count the scanner reports; the
+    default is the number of devices.
+    """
     from netmapper import main
 
     def _create(**kwargs):
@@ -122,11 +131,12 @@ def _scan(db, plan: Dict[str, object]):
             scanner.scan.side_effect = result
         else:
             scanner.scan.return_value = list(result)
+            scanner._last_arp_count = (arp or {}).get(kwargs["host"], len(result))
         return scanner
 
     with patch("netmapper.main.ScannerFactory") as factory:
         factory.create.side_effect = _create
-        main._run_scan(db, actor=None, trigger="scheduled")
+        main._run_scan(db, actor=None, trigger="scheduled", switch_ids=switch_ids)
     db.expire_all()
 
 
@@ -172,7 +182,7 @@ class TestTypeMapping:
         assert alert_rules.canonical_type(raw) == canonical
         assert alert_rules.is_supported(raw)
 
-    @pytest.mark.parametrize("raw", ["arp.growth", "test", "", None, "anomaly"])
+    @pytest.mark.parametrize("raw", ["arp.shrink", "test", "", None, "anomaly"])
     def test_unsupported(self, raw):
         assert alert_rules.canonical_type(raw) is None
         assert not alert_rules.is_supported(raw)
@@ -346,7 +356,7 @@ class TestDeviceRules:
     def test_unsupported_rule_is_ignored(self, test_db):
         _switch(test_db)
         _seed(test_db)
-        rid = _rule(test_db, "arp.growth", conditions={"growth_pct": 10})
+        rid = _rule(test_db, "legacy_thing", conditions={"growth_pct": 10})
         _scan(test_db, {"10.0.0.1": [_dev("aa:00:00:00:00:01")]})
         assert _alerts(test_db, rid) == []
         last = test_db.query(ScanHistory).order_by(ScanHistory.id.desc()).first()
@@ -550,12 +560,222 @@ class TestMinutesOffline:
         assert alert_rules.check_offline_rules(test_db, later) == 0
         assert _alerts(test_db, rid) == []
 
+    def test_one_summary_per_outage_wave(self, test_db, dispatch_mock):
+        cap = alert_rules.MAX_ALERTS_PER_RULE_PER_RUN
+        total = cap * 2 + 20  # needs three runs to alert every device
+        _switch(test_db)
+        rid = _rule(test_db, "device.offline", conditions={"minutes_offline": 5})
+        devices = [_dev(f"aa:00:00:00:02:{i:02x}") for i in range(total)]
+        _seed(test_db, devices)
+        _scan(test_db, {"10.0.0.1": []})  # every device goes offline
+        now = datetime.now(timezone.utc)
+
+        def check(minutes):
+            return alert_rules.check_offline_rules(
+                test_db, now + timedelta(minutes=minutes)
+            )
+
+        def summaries():
+            return [a for a in _alerts(test_db, rid) if a.device_id is None]
+
+        # First run: the cap plus one summary.
+        assert check(6) == cap + 1
+        assert len(summaries()) == 1
+        assert summaries()[0].context["not_shown"] == total - cap
+        assert "wave_started_at" in summaries()[0].context
+
+        # Next minutes: the devices left over, still capped, no new summary.
+        assert check(7) == cap
+        assert check(8) == total - 2 * cap
+        assert check(9) == 0
+        assert len(summaries()) == 1
+        device_alerts = [a for a in _alerts(test_db, rid) if a.device_id]
+        assert len(device_alerts) == total
+        assert len({a.device_id for a in device_alerts}) == total
+        assert dispatch_mock.await_count == 0  # the rule has no channels
+
+    def test_new_wave_gets_a_new_summary(self, test_db):
+        cap = alert_rules.MAX_ALERTS_PER_RULE_PER_RUN
+        _switch(test_db)
+        rid = _rule(test_db, "device.offline", conditions={"minutes_offline": 5})
+        devices = [_dev(f"aa:00:00:00:03:{i:02x}") for i in range(cap + 5)]
+        _seed(test_db, devices)
+        _scan(test_db, {"10.0.0.1": []})
+        now = datetime.now(timezone.utc)
+        assert alert_rules.check_offline_rules(test_db, now + timedelta(minutes=6)) == (
+            cap + 1
+        )
+        assert alert_rules.check_offline_rules(test_db, now + timedelta(minutes=7)) == 5
+
+        # Every device comes back, then a second outage: a new wave.
+        _scan(test_db, {"10.0.0.1": devices})
+        _scan(test_db, {"10.0.0.1": []})
+        later = datetime.now(timezone.utc) + timedelta(minutes=6)
+        assert alert_rules.check_offline_rules(test_db, later) == cap + 1
+        assert len([a for a in _alerts(test_db, rid) if a.device_id is None]) == 2
+
+    def test_acknowledged_summary_allows_a_new_one(self, test_db):
+        cap = alert_rules.MAX_ALERTS_PER_RULE_PER_RUN
+        total = cap * 2 + 3
+        _switch(test_db)
+        rid = _rule(test_db, "device.offline", conditions={"minutes_offline": 5})
+        devices = [_dev(f"aa:00:00:00:04:{i:02x}") for i in range(total)]
+        _seed(test_db, devices)
+        _scan(test_db, {"10.0.0.1": []})
+        now = datetime.now(timezone.utc)
+        assert alert_rules.check_offline_rules(test_db, now + timedelta(minutes=6)) == (
+            cap + 1
+        )
+        summary = next(a for a in _alerts(test_db, rid) if a.device_id is None)
+        summary.is_acknowledged = True
+        test_db.commit()
+        # Still more than the cap left over and no open summary: a new one.
+        assert alert_rules.check_offline_rules(test_db, now + timedelta(minutes=7)) == (
+            cap + 1
+        )
+        assert len([a for a in _alerts(test_db, rid) if a.device_id is None]) == 2
+
     def test_offline_job_never_raises(self):
         with patch(
             "netmapper.alert_rules.check_offline_rules", side_effect=RuntimeError("x")
         ), patch("netmapper.database.SessionLocal") as sl:
             alert_rules.offline_check_job()
             sl.return_value.close.assert_called_once()
+
+
+# ============================================
+# arp.growth
+# ============================================
+
+
+def _last_history(db) -> ScanHistory:
+    db.expire_all()
+    return db.query(ScanHistory).order_by(ScanHistory.id.desc()).first()
+
+
+@pytest.mark.integration
+class TestArpGrowth:
+    def test_scan_stores_arp_entry_count(self, test_db):
+        _switch(test_db, "SW1", "10.0.0.1")
+        _switch(test_db, "SW2", "10.0.0.2")
+        _scan(
+            test_db,
+            {"10.0.0.1": [], "10.0.0.2": []},
+            arp={"10.0.0.1": 7, "10.0.0.2": 5},
+        )
+        assert _last_history(test_db).arp_entry_count == 12
+
+    def test_count_is_unknown_when_a_switch_fails(self, test_db):
+        _switch(test_db, "SW1", "10.0.0.1")
+        _switch(test_db, "SW2", "10.0.0.2")
+        _scan(
+            test_db,
+            {"10.0.0.1": [], "10.0.0.2": ScannerError("Could not connect")},
+            arp={"10.0.0.1": 7},
+        )
+        assert _last_history(test_db).arp_entry_count is None
+
+    def test_count_is_unknown_when_scanner_reports_none(self, test_db):
+        _switch(test_db)
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": None})
+        assert _last_history(test_db).arp_entry_count is None
+
+    def test_fires_above_default_threshold(self, test_db, dispatch_mock):
+        _switch(test_db)
+        ch = _channel(test_db)
+        rid = _rule(test_db, "arp.growth", channels=[ch], severity="info")
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": 100})
+        assert _alerts(test_db, rid) == []  # nothing to compare with
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": 110})
+        assert _alerts(test_db, rid) == []  # 10% is not more than 10%
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": 125})
+        alerts = _alerts(test_db, rid)
+        assert len(alerts) == 1
+        a = alerts[0]
+        assert a.alert_type == "arp.growth"
+        assert a.severity == "info"
+        assert a.device_id is None
+        assert "13.6%" in a.title
+        assert "110 to 125" in a.message
+        assert a.context["previous_arp_entry_count"] == 110
+        assert a.context["arp_entry_count"] == 125
+        assert a.context["threshold_pct"] == 10.0
+        assert a.context["why"]["unit"] == "percent"
+        assert dispatch_mock.await_count == 1
+        assert dispatch_mock.await_args.kwargs["rule_id"] == rid
+
+    def test_custom_threshold_and_alias(self, test_db):
+        _switch(test_db)
+        rid = _rule(test_db, "arp_table_growth", conditions={"growth_pct": 50})
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": 100})
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": 140})
+        assert _alerts(test_db, rid) == []
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": 220})
+        assert len(_alerts(test_db, rid)) == 1
+
+    def test_shrink_does_not_fire(self, test_db):
+        _switch(test_db)
+        rid = _rule(test_db, "arp.growth")
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": 100})
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": 20})
+        assert _alerts(test_db, rid) == []
+
+    def test_previous_zero_is_not_compared(self, test_db):
+        _switch(test_db)
+        rid = _rule(test_db, "arp.growth")
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": 0})
+        _scan(test_db, {"10.0.0.1": []}, arp={"10.0.0.1": 50})
+        assert _alerts(test_db, rid) == []
+
+    def test_compares_with_same_scope_only(self, test_db):
+        sw1 = _switch(test_db, "SW1", "10.0.0.1")
+        _switch(test_db, "SW2", "10.0.0.2")
+        rid = _rule(test_db, "arp.growth")
+        both = {"10.0.0.1": [], "10.0.0.2": []}
+        _scan(test_db, both, arp={"10.0.0.1": 100, "10.0.0.2": 100})
+        # A scan of SW1 only has no earlier scan of the same scope.
+        _scan(test_db, both, arp={"10.0.0.1": 100}, switch_ids=[sw1])
+        assert _alerts(test_db, rid) == []
+        _scan(test_db, both, arp={"10.0.0.1": 150}, switch_ids=[sw1])
+        alerts = _alerts(test_db, rid)
+        assert len(alerts) == 1
+        assert alerts[0].context["previous_arp_entry_count"] == 100
+        # The next full scan compares with the full scan (200), not SW1 (150).
+        _scan(test_db, both, arp={"10.0.0.1": 110, "10.0.0.2": 100})
+        assert len(_alerts(test_db, rid)) == 1
+
+    def test_skips_scan_with_failed_switch(self, test_db):
+        _switch(test_db, "SW1", "10.0.0.1")
+        _switch(test_db, "SW2", "10.0.0.2")
+        rid = _rule(test_db, "arp.growth")
+        both = {"10.0.0.1": [], "10.0.0.2": []}
+        _scan(test_db, both, arp={"10.0.0.1": 50, "10.0.0.2": 50})
+        _scan(
+            test_db,
+            {"10.0.0.1": [], "10.0.0.2": ScannerError("Could not connect")},
+            arp={"10.0.0.1": 90},
+        )
+        assert _alerts(test_db, rid) == []
+        # Compared with the last scan that has a count (100), not the failed one.
+        _scan(test_db, both, arp={"10.0.0.1": 60, "10.0.0.2": 60})
+        alerts = _alerts(test_db, rid)
+        assert len(alerts) == 1
+        assert alerts[0].context["previous_arp_entry_count"] == 100
+
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            (None, 10.0),
+            (25, 25.0),
+            ("5.5", 5.5),
+            ("x", 10.0),
+            (-3, 10.0),
+            (True, 10.0),
+            (0, 0.0),
+        ],
+    )
+    def test_growth_pct_parsing(self, raw, expected):
+        assert alert_rules._growth_pct({"growth_pct": raw}) == expected
 
 
 # ============================================
@@ -575,7 +795,7 @@ class TestRuleApi:
 
     def test_create_rejects_unknown_type(self, client, auth_headers):
         resp = client.post(
-            "/alert-rules", json=self._body("arp.growth"), headers=auth_headers
+            "/alert-rules", json=self._body("arp.shrink"), headers=auth_headers
         )
         assert resp.status_code == 422
         assert "alert-rule-types" in resp.json()["detail"]
@@ -637,7 +857,8 @@ class TestRuleApi:
     def test_templates_carry_supported_flag(self, client, auth_headers):
         resp = client.get("/alert-rule-templates", headers=auth_headers)
         flags = {t["rule_type"]: t["supported"] for t in resp.json()}
-        assert flags["arp.growth"] is False
+        assert flags["arp.growth"] is True
+        assert all(flags.values())
         assert flags["device.new"] is True
         assert flags["device.offline"] is True
 
