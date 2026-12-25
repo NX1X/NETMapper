@@ -52,8 +52,7 @@ in the last scans.
 - The SSH host key panel shows the trusted key. When a key changed, compare
   the fingerprint with the device before you trust it.
 - **Edit credentials** opens the switch settings on the Switches page.
-  **Run port scan** starts a scan. Today it scans all active switches,
-  this one included.
+  **Run port scan** starts a scan of this switch only.
 
 ## Devices
 
