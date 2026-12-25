@@ -2,7 +2,7 @@
 // Delivery audit:
 //   - "X deliveries" link per alert row -> side-drawer with delivery history
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   Box,
   Button,
@@ -31,6 +31,8 @@ import {
   NotificationsActive as UnackIcon,
   Close as CloseIcon,
   History as HistoryIcon,
+  HelpOutlined as WhyIcon,
+  FilterList as FilterListIcon,
 } from '@mui/icons-material';
 import { DataGrid, type GridColDef, GridToolbar } from '@mui/x-data-grid';
 import { alertApi, notificationChannelApi } from '../services/api';
@@ -43,6 +45,10 @@ import { RelativeDate } from '../components/RelativeDate';
 import { EmptyState } from '../components/EmptyState';
 import { TruncatedCell } from '../components/TruncatedCell';
 import { PageSettingsLink } from '../components/PageSettingsLink';
+import { AlertWhyPanel } from '../components/AlertWhyPanel';
+import { NewMark } from '../components/NewMark';
+import { useLastVisit } from '../hooks/useLastVisit';
+import { getHashParam } from '../utils/hashParams';
 import { FeatureHint } from '../components/FeatureHint';
 import { AlertCardList } from '../components/AlertCardList';
 import { PrintButton } from '../components/print/PrintButton';
@@ -52,6 +58,13 @@ import { alertObject, alertWhy, byNewest, severityLabel } from '../utils/alertTe
 import { phoneTouchTarget } from '../theme/touch';
 
 type SeverityFilter = 'all' | (typeof ALERT_SEVERITIES)[number];
+type SinceFilter = 'new' | 'resolved' | null;
+
+const parseSinceFilter = (): SinceFilter => {
+  if (getHashParam('new')) return 'new';
+  if (getHashParam('resolved')) return 'resolved';
+  return null;
+};
 
 /** Maps known severity strings to MUI Chip color tokens (task 9). */
 // eslint-disable-next-line react-refresh/only-export-components
@@ -237,6 +250,16 @@ export const Alerts: React.FC = () => {
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
   // Delivery drawer state
   const [drawerAlertId, setDrawerAlertId] = useState<number | null>(null);
+  // "Why" panel state
+  const [whyAlert, setWhyAlert] = useState<AppAlert | null>(null);
+  // "New since your last visit": ?new=1 or ?resolved=1 from the Dashboard.
+  const { isNew } = useLastVisit();
+  const [sinceFilter, setSinceFilter] = useState<SinceFilter>(parseSinceFilter);
+  useEffect(() => {
+    const onHashChange = () => setSinceFilter(parseSinceFilter());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
   // Hide actions the user cannot run; the API still checks every request.
   const { can, isAdmin } = usePermissions();
   const canAck = can('alerts:acknowledge');
@@ -319,7 +342,37 @@ export const Alerts: React.FC = () => {
       flex: 1.5,
       minWidth: 180,
       filterable: true,
-      renderCell: (params) => <TruncatedCell value={params.value as string} />,
+      renderCell: (params) => (
+        <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, height: '100%' }}>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <TruncatedCell value={params.value as string} />
+          </Box>
+          {isNew(params.row.created_at) && <NewMark />}
+        </Box>
+      ),
+    },
+    {
+      // Why the alert fired (AppAlert.why), in a side panel.
+      field: 'why',
+      headerName: 'Why',
+      width: 90,
+      sortable: false,
+      filterable: false,
+      renderCell: (params) => (
+        <Tooltip
+          title={params.row.why?.summary ?? 'No details recorded for this alert'}
+        >
+          <Button
+            size="small"
+            variant="text"
+            startIcon={<WhyIcon fontSize="small" />}
+            onClick={() => setWhyAlert(params.row)}
+            aria-label={`Why did alert ${params.row.id} fire`}
+          >
+            Why
+          </Button>
+        </Tooltip>
+      ),
     },
     {
       field: 'message',
@@ -420,6 +473,13 @@ export const Alerts: React.FC = () => {
       result = result.filter((a) => a.severity === severityFilter);
     }
 
+    // Links from the Dashboard "New since your last visit" card.
+    if (sinceFilter === 'new') {
+      result = result.filter((a) => isNew(a.created_at));
+    } else if (sinceFilter === 'resolved') {
+      result = result.filter((a) => isNew(a.acknowledged_at));
+    }
+
     if (searchQuery) {
       const query = searchQuery.toLowerCase();
       result = result.filter(
@@ -432,7 +492,12 @@ export const Alerts: React.FC = () => {
     }
 
     return result;
-  }, [alerts, searchQuery, severityFilter]);
+  }, [alerts, searchQuery, severityFilter, sinceFilter, isNew]);
+
+  const clearSinceFilter = useCallback(() => {
+    window.location.hash = '#/alerts';
+    setSinceFilter(null);
+  }, []);
 
   // Phone width (below the sm breakpoint): cards in place of the DataGrid.
   const theme = useTheme();
@@ -567,6 +632,22 @@ export const Alerts: React.FC = () => {
             ))}
           </ButtonGroup>
         </Box>
+        {sinceFilter && (
+          <Box sx={{ mt: 2 }} data-testid="since-filter-banner">
+            <Chip
+              icon={<FilterListIcon />}
+              label={
+                sinceFilter === 'new'
+                  ? 'New since your last visit'
+                  : 'Resolved since your last visit'
+              }
+              onDelete={clearSinceFilter}
+              color="primary"
+              variant="outlined"
+              aria-label="Remove last visit filter"
+            />
+          </Box>
+        )}
       </Paper>
       {/* aria-live so screen readers announce when the alert
           list updates (new alerts appear after a refresh). */}
@@ -652,6 +733,8 @@ export const Alerts: React.FC = () => {
         channels={channels || []}
         onClose={() => setDrawerAlertId(null)}
       />
+      {/* Why the alert fired */}
+      <AlertWhyPanel alert={whyAlert} onClose={() => setWhyAlert(null)} />
     </Box>
   );
 };

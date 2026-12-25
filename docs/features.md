@@ -23,6 +23,13 @@ The full feature list of NETMapper Core. The README has a short summary.
   (HMAC-signed), Telegram, Discord, Mattermost, PagerDuty, and OpsGenie.
   Per-rule throttling, per-channel quiet hours,
   per-attempt `AlertDelivery` audit row.
+- **Why an alert fired** - every alert stores a plain-language reason: rule,
+  condition, threshold, observed value, time window, target and start
+  time, plus the model's expected range for anomalies. Shown on the Alerts
+  page and as one "Why" line in notifications. See [Alerts](alerts.md).
+- **New since your last visit** - the Dashboard counts new devices, new
+  and resolved alerts, changed switches and finished scans since your
+  previous visit. New rows carry a "New" mark. See [Alerts](alerts.md).
 - **Audit log + configurable retention** - every privileged and mutating
   action writes a persistent `AuditLog` row. Retention defaults to 90 days;
   change it in Settings > Logs or override it with

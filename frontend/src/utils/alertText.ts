@@ -17,16 +17,22 @@ export function alertObject(alert: AppAlert): string {
   return alert.alert_type;
 }
 
+/** The summary of a `why` value: the object's `summary`, or a plain string. */
+function whySummary(value: unknown): string | null {
+  if (typeof value === 'string') return value.trim() || null;
+  if (value && typeof value === 'object') {
+    const summary = (value as { summary?: unknown }).summary;
+    if (typeof summary === 'string' && summary.trim() !== '') return summary.trim();
+  }
+  return null;
+}
+
 /**
- * The one-line reason of the alert, if the API sends one (`why` on the
- * alert, or `why` in its context). Null when there is none.
+ * The one-line reason of the alert: `why.summary` from the API (the same
+ * text as the Why panel), else `why` in its context. Null when there is none.
  */
 export function alertWhy(alert: AppAlert): string | null {
-  const own = (alert as AppAlert & { why?: unknown }).why;
-  if (typeof own === 'string' && own.trim() !== '') return own.trim();
-  const fromCtx = alert.context?.why;
-  if (typeof fromCtx === 'string' && fromCtx.trim() !== '') return fromCtx.trim();
-  return null;
+  return whySummary(alert.why) ?? whySummary(alert.context?.why);
 }
 
 /** Severity word with a capital first letter: "Critical". */

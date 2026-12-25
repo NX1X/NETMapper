@@ -70,6 +70,9 @@ import { DeviceKindOverrideMenu } from '../components/DeviceKindOverrideMenu';
 import { usePreference } from '../hooks/usePreference';
 import { EmptyState } from '../components/EmptyState';
 import { makeDeviceColumns, OS_FAMILY_LABEL, type TagMap } from './Devices.columns';
+import { NewMark } from '../components/NewMark';
+import { useLastVisit } from '../hooks/useLastVisit';
+import { getHashParam } from '../utils/hashParams';
 import { PrintButton } from '../components/print/PrintButton';
 import { PrintTable } from '../components/print/PrintTable';
 import { DEVICE_PRINT_COLUMNS } from '../components/print/printColumns';
@@ -167,10 +170,18 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
     parseSwitchIdFromHash()
   );
 
+  // "New since your last visit": ?new=1 (Dashboard link) shows only devices
+  // first seen after the previous visit; every such row gets a "New" mark.
+  const { isNew } = useLastVisit();
+  const [newOnly, setNewOnly] = useState<boolean>(() => getHashParam('new') !== null);
+
   // Keep switchIdFilter in sync if the hash changes while the page is mounted
   // (e.g. back/forward navigation changes ?switch_id).
   useEffect(() => {
-    const onHashChange = () => setSwitchIdFilter(parseSwitchIdFromHash());
+    const onHashChange = () => {
+      setSwitchIdFilter(parseSwitchIdFromHash());
+      setNewOnly(getHashParam('new') !== null);
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -199,6 +210,9 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
         };
         setSearchQuery(labelMap[family] ?? family);
       }
+      // ?search=X (for example from an alert's "Why" panel).
+      const search = getHashParam('search');
+      if (search) setSearchQuery(search);
     };
     applyFromHash();
     window.addEventListener('hashchange', applyFromHash);
@@ -450,14 +464,19 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
         },
         tagMap,
         canWrite,
+        isNew,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onNavigate, tagMap, canWrite],
+    [onNavigate, tagMap, canWrite, isNew],
   );
 
   const filteredDevices = useMemo(() => {
     if (!devices) return [];
     let result = devices;
+
+    if (newOnly) {
+      result = result.filter((device) => isNew(device.first_seen));
+    }
 
     // Text search filter
     if (searchQuery) {
@@ -528,7 +547,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
     }
 
     return result;
-  }, [devices, searchQuery, tagFilter, quickFilters, tagMap, statusFilter]);
+  }, [devices, searchQuery, tagFilter, quickFilters, tagMap, statusFilter, newOnly, isNew]);
 
   // Paper: the rows of the current filter, last seen first (the grid's
   // default order), and a caption that names the filter.
@@ -603,6 +622,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
                 <Box>
                   <Typography variant="mono" component="div" sx={{ fontWeight: 600 }}>
                     {device.mac_address}
+                    {isNew(device.first_seen) && <NewMark />}
                   </Typography>
                   <Typography variant="body2" sx={{
                     color: "text.secondary"
@@ -796,6 +816,21 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
             color="primary"
             variant="outlined"
             aria-label="Remove switch filter"
+          />
+        </Box>
+      )}
+      {newOnly && (
+        <Box data-no-print="true" data-testid="new-filter-banner" sx={{ mb: 2 }}>
+          <Chip
+            icon={<FilterListIcon />}
+            label="New since your last visit"
+            onDelete={() => {
+              window.location.hash = '#/devices';
+              setNewOnly(false);
+            }}
+            color="primary"
+            variant="outlined"
+            aria-label="Remove last visit filter"
           />
         </Box>
       )}

@@ -388,6 +388,59 @@ export interface AppAlert {
   acknowledged_at: string | null;
   acknowledged_by: string | null;
   created_at: string;
+  // Why the alert fired. Null (or absent from an older backend) when the
+  // alert has no recorded details.
+  why?: AlertWhy | null;
+}
+
+// Why an alert fired (backend AlertWhy). Every field but `summary` may be null.
+export interface AlertWhy {
+  version: number;
+  summary: string;
+  source: string | null;
+  rule: { id: number | null; name: string | null } | null;
+  condition: string | null;
+  threshold: number | string | null;
+  observed: number | string | null;
+  unit: string | null;
+  window: string | null;
+  target: {
+    type: string | null;
+    id: number | string | null;
+    name: string | null;
+    port: string | null;
+  } | null;
+  started_at: string | null;
+  model: {
+    name: string | null;
+    label: string | null;
+    reason: string | null;
+    score: number | null;
+    expected: number | null;
+    expected_low: number | null;
+    expected_high: number | null;
+    actual: number | null;
+    unit: string | null;
+  } | null;
+}
+
+// "New since your last visit" (POST /me/visit). A null count means the
+// user may not read that kind of object.
+export interface NewSinceSummary {
+  since: string | null;
+  devices_new: number | null;
+  alerts_new: number | null;
+  alerts_resolved: number | null;
+  switches_changed: number | null;
+  switch_ids_changed: number[];
+  scans_finished: number | null;
+}
+
+export interface VisitState {
+  previous_visit_at: string | null;
+  last_seen_at: string;
+  new_visit: boolean;
+  summary: NewSinceSummary;
 }
 
 // Notification channel (backend NotificationChannelResponse)

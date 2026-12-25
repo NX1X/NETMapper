@@ -206,6 +206,35 @@ version number means and how deprecations work.
 
 ### Added
 
+- **Why an alert fired.** Every new alert stores a plain-language reason:
+  the rule or detector, the condition and threshold, the observed value,
+  the time window, the device, switch or port it concerns, and when it
+  started. Statistical anomalies (EWMA, STL, change-point and the others)
+  also store the model's reason and the expected range against the actual
+  value.
+  - On the Alerts page, **Why** on a row opens the details, with links to
+    the alert rules and to the affected devices.
+  - Alerts created before this release show "No details recorded for this
+    alert".
+  - Notifications add one line `Why: <summary>` to the message. PagerDuty
+    sends only the title, so it gets no line.
+  - The generic webhook gets a new top-level `why` field. Its other fields
+    are unchanged, so existing receivers keep working.
+  - `GET /alerts` and `GET /alerts/{id}` return a new `why` field. The data
+    lives in the existing `context` column (`context.why`); there is no
+    migration. See `docs/alerts.md`.
+- **New since your last visit.** The Dashboard shows a small card with the
+  new devices, new and resolved alerts, switches that changed state and
+  finished scans since your previous visit. Each count links to a filtered
+  list. Devices and Alerts mark new rows with **New**. **Mark all as seen**
+  clears the marks.
+  - The last visit is per user and kept on the server, in the existing
+    user preferences table; there is no migration. The server writes it at
+    most once per 5 minutes. A gap of 30 minutes or more starts a new
+    visit.
+  - New routes: `POST /me/visit` and `POST /me/visit/mark-seen`. Counts
+    follow the user's permissions. Neither route writes an audit row.
+
 - **First-run guide.** One guided path for a new user after the first
   login. It replaces the Welcome dialog, the first-run wizard and the
   Dashboard setup checklist.
@@ -249,6 +278,7 @@ version number means and how deprecations work.
   44 px tall. Colours do not change, so contrast stays the same in light
   and dark mode. The choice is saved per user in the browser, like the
   theme mode. A table that sets its own density keeps it.
+
 - **Dev and CI: Terraform check against local cloud emulators.** The new
   `scripts/terraform-floci.sh` runs `terraform init`, `plan`, `apply` and
   `destroy` for the AWS, Azure, GCP and OCI modules against the Floci

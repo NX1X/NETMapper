@@ -20,6 +20,7 @@ import type {
   DashboardStats,
   Neighbor,
   AppAlert,
+  VisitState,
   NotificationChannel,
   NotificationChannelInput,
   AlertRule,
@@ -636,6 +637,18 @@ export const welcomeApi = {
   markSeen: async (): Promise<void> => {
     await request<unknown>('/me/welcome-seen', { method: 'POST' });
   },
+};
+
+// "New since your last visit" (/me/visit). The server writes the visit
+// time at most once per 5 minutes, so calling record() often is cheap.
+export const visitApi = {
+  // POST /me/visit -> VisitState (CSRF gated)
+  record: (): Promise<VisitState> =>
+    request<VisitState>('/me/visit', { method: 'POST' }),
+
+  // POST /me/visit/mark-seen -> VisitState (CSRF gated)
+  markSeen: (): Promise<VisitState> =>
+    request<VisitState>('/me/visit/mark-seen', { method: 'POST' }),
 };
 
 // User profile API (/me/profile GET + PUT)

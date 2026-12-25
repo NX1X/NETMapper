@@ -81,6 +81,7 @@ import {
   subscribePermissionError,
 } from './services/authStore';
 import { useStartScan } from './hooks/useStartScan';
+import { useLastVisitTracker } from './hooks/useLastVisit';
 import { LegalGate } from './components/LegalGate';
 import { FirstRunGuideProvider } from './components/FirstRunGuideProvider';
 import { ScanActionContext, type ScanAction } from './contexts/scanActionContextValue';
@@ -253,6 +254,9 @@ function AppInner() {
         : null,
     [user, currentPage, setCurrentPage, loadUser]
   );
+
+  // "New since your last visit": record the visit while signed in.
+  useLastVisitTracker(Boolean(user) && !user?.must_change_password);
 
   // F9: single canonical useStartScan instance lifted to App level.
   // Dashboard and Switches receive handleScan + scanning through props so
