@@ -2458,9 +2458,9 @@ def _run_scan_inner(
 
     # Write the audit row INSIDE the same transaction as the scan
     # side-effects so audit + scan land atomically. For manual triggers
-    # the action is ``scan.trigger`` (actor = the calling user); for
+    # the action is ``scan.complete`` (actor = the calling user); for
     # scheduled runs the action is ``scheduled_scan.run`` (actor = None).
-    audit_action = "scan.trigger" if trigger == "manual" else "scheduled_scan.run"
+    audit_action = _scan_finish_audit_action(trigger)
     write_audit(
         db,
         actor=actor,
@@ -2527,6 +2527,17 @@ def _scan_failure_message(failed: List[str], total: int) -> Optional[str]:
     return f"{len(failed)} of {total} switches failed: {shown}."
 
 
+def _scan_finish_audit_action(trigger: str) -> str:
+    """Audit action of the row written when a scan finishes.
+
+    ``scan.trigger`` is written once, by ``POST /scan`` when the user asks
+    for a scan; the cooldown and the hourly scan limit count those rows.
+    The end of a manual scan is ``scan.complete``, so one scan counts once.
+    A scheduled run has no request row and ends with ``scheduled_scan.run``.
+    """
+    return "scan.complete" if trigger == "manual" else "scheduled_scan.run"
+
+
 def _scan_scope(switch_ids: Optional[List[int]]) -> Optional[List[int]]:
     """Normalise a scan scope: sorted ids without duplicates, or None.
 
@@ -2557,7 +2568,7 @@ def _run_scan(
       history row (consistent with the audit binding rule).
     * Do the per-switch scan loop via _run_scan_inner.
     * Emit the persistent ``AuditLog`` entry. For manual triggers the
-      action is ``scan.trigger`` (actor = the calling user); for scheduled
+      action is ``scan.complete`` (actor = the calling user); for scheduled
       runs the action is ``scheduled_scan.run`` (actor = None, the
       scheduler is not a user).
     * Commit the unit-of-work in one atomic shot.
@@ -2619,7 +2630,7 @@ def _run_scan(
         history.switch_count = 0
         history.device_count = 0
 
-        audit_action = "scan.trigger" if trigger == "manual" else "scheduled_scan.run"
+        audit_action = _scan_finish_audit_action(trigger)
         write_audit(
             db,
             actor=actor,
@@ -2726,9 +2737,7 @@ def _run_scan_background(
             history.completed_at = datetime.now(timezone.utc)
             history.switch_count = 0
             history.device_count = 0
-            audit_action = (
-                "scan.trigger" if trigger == "manual" else "scheduled_scan.run"
-            )
+            audit_action = _scan_finish_audit_action(trigger)
             write_audit(
                 db,
                 actor=actor,

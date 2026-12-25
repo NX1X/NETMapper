@@ -69,11 +69,11 @@ def _history(test_db, scan_id):
     return test_db.query(ScanHistory).filter(ScanHistory.scan_id == scan_id).one()
 
 
-def _trigger_audits(test_db):
+def _trigger_audits(test_db, action="scan.trigger"):
     test_db.expire_all()
     return (
         test_db.query(AuditLog)
-        .filter(AuditLog.action == "scan.trigger")
+        .filter(AuditLog.action == action)
         .order_by(AuditLog.id)
         .all()
     )
@@ -102,8 +102,11 @@ class TestScanScope:
         assert row.switch_ids is None
         assert row.switch_count == 2
         audits = _trigger_audits(test_db)
-        assert audits, "scan.trigger audit row expected"
-        assert all(a.context.get("switch_ids") is None for a in audits)
+        assert len(audits) == 1, "one scan.trigger audit row expected"
+        assert audits[0].context.get("switch_ids") is None
+        done = _trigger_audits(test_db, "scan.complete")
+        assert len(done) == 1
+        assert done[0].context.get("switch_ids") is None
 
     @pytest.mark.parametrize("body", [{}, {"switch_ids": None}, {"switch_ids": []}])
     @patch("netmapper.main.ScannerFactory")
@@ -150,8 +153,8 @@ class TestScanScope:
         test_db.expire_all()
         assert test_db.get(Switch, sw2).last_scan is None
 
-        audits = _trigger_audits(test_db)
-        assert len(audits) >= 1
+        audits = _trigger_audits(test_db) + _trigger_audits(test_db, "scan.complete")
+        assert [a.action for a in audits] == ["scan.trigger", "scan.complete"]
         for audit in audits:
             assert audit.context["switch_ids"] == sorted([sw1, sw3])
             assert audit.context["scan_id"] == scan_id
@@ -244,6 +247,36 @@ class TestScanScope:
         assert first.status_code == 202, first.text
         assert second.status_code == 429, second.text
         assert "Retry-After" in second.headers
+
+
+@pytest.mark.integration
+class TestHourlyLimitCountsEachScanOnce:
+    """One manual scan writes scan.trigger (request) and scan.complete
+    (finish). Only scan.trigger counts, so a limit of N allows N scans."""
+
+    @pytest.mark.parametrize("limit", [1, 3])
+    @patch("netmapper.main.ScannerFactory")
+    def test_limit_n_allows_n_scans(
+        self, mock_factory, limit, client, test_db, auth_headers
+    ):
+        _mock_scanner(mock_factory)
+        sw1 = _switch(test_db, "SW1", "10.0.0.1")
+
+        with patch(
+            "netmapper.scan_governance.scan_user_hourly_limit", return_value=limit
+        ):
+            for i in range(limit):
+                body = {"switch_ids": [sw1]} if i % 2 else None
+                resp = _post_scan(client, test_db, auth_headers, json=body)
+                assert resp.status_code == 202, f"scan {i + 1}: {resp.text}"
+                # The scan finished (TestClient runs the background task).
+                assert _history(test_db, resp.json()["scan_id"]).status == "success"
+            refused = _post_scan(client, test_db, auth_headers)
+
+        assert refused.status_code == 429, refused.text
+        assert f"({limit}/{limit} in the last hour)" in refused.json()["detail"]
+        assert len(_trigger_audits(test_db)) == limit
+        assert len(_trigger_audits(test_db, "scan.complete")) == limit
 
 
 # ============================================

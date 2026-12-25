@@ -134,6 +134,10 @@ version number means and how deprecations work.
   runs, the panel joins that scan, which may not include the switch. The
   DHCP source dialog has no **Scan now**, as before.
 
+- **"Run port scan" on the switch page scans only that switch.** It used
+  to scan all active switches, although its tooltip said "against this
+  switch".
+
 ### Added
 
 - **Scan some switches only: `switch_ids` on `POST /scan`.** The optional
@@ -144,8 +148,9 @@ version number means and how deprecations work.
   counts against the same cooldown and hourly limit as a full scan. The
   new `scan_history.switch_ids` column (migration
   `0060_scan_history_switch_ids`, reversible) stores the scope. The
-  `scan.trigger` and `scheduled_scan.run` audit rows, `GET /scans/{id}`
-  and `GET /scan-history` show it (`null` means all active switches).
+  `scan.trigger`, `scan.complete` and `scheduled_scan.run` audit rows,
+  `GET /scans/{id}` and `GET /scan-history` show it (`null` means all
+  active switches).
 
 - **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
   check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
@@ -158,6 +163,20 @@ version number means and how deprecations work.
   Statistics and the Dashboard now use the theme's text and paper colours:
   the series colours on a white panel failed the text contrast check, and
   in dark mode the label was light text on white.
+
+### Fixed
+
+- **The hourly scan limit counted each manual scan twice.** A manual scan
+  wrote a `scan.trigger` audit row when the user asked for it and another
+  when it ended. The limit counted both, so a user was refused at half the
+  configured number. The row at the end of a manual scan now has its own
+  action, `scan.complete`, and only `scan.trigger` counts. The per-user
+  cooldown now starts when the user asks for a scan, not when the scan
+  ends; a running scan still blocks a new one (409). A filter or a
+  script that read the end-of-scan result (device count, status) from
+  `scan.trigger` must now read `scan.complete`. Scheduled scans still
+  write `scheduled_scan.run`. Device bulk rescans now write
+  `scan.complete` instead of `scan.trigger`.
 
 ## [0.2.1] - 2026-12-24
 

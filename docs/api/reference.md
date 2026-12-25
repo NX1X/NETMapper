@@ -272,8 +272,16 @@ the cooldown and the hourly scan limit of the user (429 with
 
 `GET /scans/{scan_id}` and `GET /scan-history` return `switch_ids`: the
 sorted ids in scope, or `null` for a scan of all active switches. A
-scheduled scan of one switch shows that one id. The `scan.trigger` and
-`scheduled_scan.run` audit rows record the same `switch_ids`.
+scheduled scan of one switch shows that one id.
+
+Each scan writes audit rows with the same `scan_id` and `switch_ids`:
+
+- `scan.trigger`: written by `POST /scan` when the user asks for a scan.
+  The cooldown and the hourly scan limit count only these rows, so each
+  manual scan counts once.
+- `scan.complete`: written when a manual scan ends, with the device count
+  and the result.
+- `scheduled_scan.run`: written when a scheduled scan ends.
 
 ## Tokens and rate limits
 
