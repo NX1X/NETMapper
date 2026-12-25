@@ -307,6 +307,47 @@ describe('SshHostKeyPanel actions', () => {
     );
   });
 
+  it('after forget, "Scan now" starts a scan through onScanNow', async () => {
+    const user = userEvent.setup();
+    const onScanNow = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(sshHostKeyApi.getForSwitch).mockResolvedValue(key());
+    render(<SshHostKeyPanel target={SWITCH} canManage onScanNow={onScanNow} />);
+    await screen.findByTestId('ssh-host-key-status');
+    expect(screen.queryByRole('button', { name: /scan now/i })).toBeNull();
+    vi.mocked(sshHostKeyApi.forget).mockResolvedValue(undefined);
+    vi.mocked(sshHostKeyApi.getForSwitch).mockResolvedValue(NONE);
+
+    await user.click(screen.getByRole('button', { name: /forget key/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /forget key/i }));
+
+    expect(await screen.findByTestId('ssh-host-key-notice')).toHaveTextContent(
+      /key forgotten.*policy/i,
+    );
+    const scanNow = await screen.findByRole('button', { name: /scan now/i });
+    expect(onScanNow).not.toHaveBeenCalled();
+    await user.click(scanNow);
+    expect(onScanNow).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /scan now/i })).toBeNull());
+    expect(screen.getByTestId('ssh-host-key-notice')).toHaveTextContent(
+      /key forgotten\. a scan started/i,
+    );
+  });
+
+  it('without onScanNow, forget offers no scan', async () => {
+    const user = userEvent.setup();
+    await renderPanel(key());
+    vi.mocked(sshHostKeyApi.forget).mockResolvedValue(undefined);
+    vi.mocked(sshHostKeyApi.getForSwitch).mockResolvedValue(NONE);
+    await user.click(screen.getByRole('button', { name: /forget key/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /forget key/i }));
+    expect(await screen.findByTestId('ssh-host-key-notice')).toHaveTextContent(
+      /^Key forgotten\.$/,
+    );
+    expect(screen.queryByRole('button', { name: /scan now/i })).toBeNull();
+  });
+
   it('fetch reports a pending key and shows it', async () => {
     const user = userEvent.setup();
     await renderPanel(key());

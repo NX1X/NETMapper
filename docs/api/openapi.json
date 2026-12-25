@@ -4010,6 +4010,9 @@
           "switch_count": {
             "title": "Switch Count"
           },
+          "switch_ids": {
+            "title": "Switch Ids"
+          },
           "trigger": {
             "title": "Trigger"
           }
@@ -4048,6 +4051,9 @@
           "status": {
             "title": "Status"
           },
+          "switch_ids": {
+            "title": "Switch Ids"
+          },
           "switches_done": {
             "title": "Switches Done"
           },
@@ -4085,6 +4091,30 @@
           "status"
         ],
         "title": "ScanQueued",
+        "type": "object"
+      },
+      "ScanRequest": {
+        "description": "Optional body of POST /scan.\n\n``switch_ids`` limits the scan to these switches. Missing, null or an\nempty list means all active switches (the behaviour without a body).\nDuplicate ids are removed. Every id must name an existing, active\nswitch, or the request fails before a scan starts.",
+        "properties": {
+          "switch_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Switch ids to scan. Missing or empty = all active switches. Duplicates are removed.",
+            "title": "Switch Ids"
+          }
+        },
+        "title": "ScanRequest",
         "type": "object"
       },
       "ScanScheduleCreate": {
@@ -18393,7 +18423,7 @@
     },
     "/scan": {
       "post": {
-        "description": "Trigger a manual network scan. Requires scan:trigger permission. Returns 202 immediately.\n\nReturns HTTP 202 with ``{scan_id, status: 'queued'}`` without blocking.\nThe actual scan runs in a FastAPI BackgroundTask after the response is\nsent.  Poll ``GET /scans/{scan_id}`` for progress.\n\nReturns HTTP 409 if a scan is already in progress (status pending or\nrunning) - returns the existing scan_id so the caller can poll that one\ninstead of starting a duplicate.\n\nThe concurrency lock is implemented as a synchronous DB read inside the\nrequest session: SELECT ... WHERE status IN ('pending','running') LIMIT 1.\nOn SQLite (single-writer WAL) this is safe because only one HTTP worker\ncan write the 'pending' row.  On Postgres the advisory lock or\ntransaction isolation would be the belt-and-suspenders, but for the\nexpected scan frequency (operator-triggered, rare) a simple status check\nis sufficient and avoids cross-platform DDL.",
+        "description": "Trigger a manual network scan. Requires scan:trigger permission. Returns 202 immediately.\n\nReturns HTTP 202 with ``{scan_id, status: 'queued'}`` without blocking.\nThe actual scan runs in a FastAPI BackgroundTask after the response is\nsent.  Poll ``GET /scans/{scan_id}`` for progress.\n\nThe optional body ``{\"switch_ids\": [...]}`` limits the scan to these\nswitches. No body, null or an empty list scans all active switches.\nDuplicates are removed. An id with no switch returns 404; a disabled\nswitch returns 400. ``scan:trigger`` covers every switch, so there is no\nper-switch permission check. A scoped scan counts against the cooldown\nand the hourly budget like a full scan, and takes the same global lock.\n\nReturns HTTP 409 if a scan is already in progress (status pending or\nrunning) - returns the existing scan_id so the caller can poll that one\ninstead of starting a duplicate.\n\nThe concurrency lock is implemented as a synchronous DB read inside the\nrequest session: SELECT ... WHERE status IN ('pending','running') LIMIT 1.\nOn SQLite (single-writer WAL) this is safe because only one HTTP worker\ncan write the 'pending' row.  On Postgres the advisory lock or\ntransaction isolation would be the belt-and-suspenders, but for the\nexpected scan frequency (operator-triggered, rare) a simple status check\nis sufficient and avoids cross-platform DDL.",
         "operationId": "scan_network_scan_post",
         "parameters": [
           {
@@ -18445,6 +18475,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ScanRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {

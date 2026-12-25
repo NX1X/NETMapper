@@ -3,6 +3,7 @@
 //   - Renders switch metadata card with hostname, IP, vendor, last scan.
 //   - Renders ports DataGrid (desktop) from mocked API.
 //   - "Run port scan" button calls the scan handler.
+//   - "Scan now" in the SSH host key panel scans only this switch.
 //   - "Edit credentials" button calls the onEdit handler.
 //   - "Back" button calls onBack.
 //   - Loading state shows CircularProgress.
@@ -14,6 +15,7 @@ import {
   render as rtlRender,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,6 +49,7 @@ vi.mock('../services/api', () => ({
   // SwitchDetail mounts SshHostKeyPanel.
   sshHostKeyApi: {
     getForSwitch: vi.fn(),
+    forget: vi.fn(),
   },
   ApiError: class ApiError extends Error {
     status: number;
@@ -325,6 +328,38 @@ describe('<SwitchDetail />', () => {
     await waitFor(() => {
       expect(handleScan).toHaveBeenCalledTimes(1);
     });
+    // "Run port scan" scans only this switch.
+    expect(handleScan).toHaveBeenCalledWith({ switchIds: [42] });
+  });
+
+  it('"Scan now" in the SSH host key panel scans only this switch', async () => {
+    setupPollingMock({ switchOverrides: { ssh_host_key_status: 'trusted' } });
+    const handleScan = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(sshHostKeyApi.forget).mockResolvedValue(undefined);
+    render(
+      <SwitchDetail
+        switchId={42}
+        onBack={noopSync}
+        onNavigate={noopSync}
+        onEdit={noopSync}
+        handleScan={handleScan}
+        scanning={false}
+        canManageSshHostKeys
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('ssh-host-key-status')).toHaveTextContent('Trusted');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /forget key/i }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /forget key/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /scan now/i }));
+
+    await waitFor(() => {
+      expect(handleScan).toHaveBeenCalledWith({ switchIds: [42] });
+    });
+    expect(handleScan).toHaveBeenCalledTimes(1);
   });
 
   it('calls onEdit when "Edit credentials" is clicked', async () => {

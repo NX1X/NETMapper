@@ -165,8 +165,12 @@ and run `ssh-keygen -E md5 -lf <file>` to print its MD5 fingerprint.
 6. If the two values match, click **Trust this key**.
 7. Read the fingerprint in the dialog again, then click **Trust this key**.
 8. Click **Scan now** in the panel, or run a scan later. The next scan uses
-   the new key. **Scan now** starts a scan of all active switches. If a
-   scan already runs, NETMapper shows the progress of that scan instead.
+   the new key. **Scan now** scans only this switch. The progress chip in
+   the top bar shows the scan.
+
+If a scan already runs, **Scan now** does not start a second one.
+NETMapper shows the progress of the running scan instead. That scan may
+not include this switch, so click **Scan now** again when it ends.
 
 If the values do not match, do not trust the key. Treat it as a possible
 attack, and check the network path to the device.
@@ -176,6 +180,11 @@ key of the endpoint. With `accept-new`, the next connection then trusts
 whatever key the device presents. With `strict`, connections stay refused
 until an admin trusts a key. Use **Trust this key** after a check when you
 can: it trusts only the key that you compared.
+
+After **Forget key**, the panel also offers **Scan now** for this switch.
+With `accept-new`, that scan stores the presented key as the new trusted
+key. With `strict`, the scan is refused and the panel shows the presented
+key as pending, so you can check it and trust it.
 
 If the device presents yet another key before you click trust, NETMapper
 refuses the trust (HTTP 409). The panel then shows the new pending key.
