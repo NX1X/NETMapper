@@ -7659,6 +7659,7 @@ ROUTE_PERMISSIONS: Dict[str, str] = {
     "GET /tools/traceroute": "tools:run",
     "POST /tools/{kind}/runs": "tools:run",
     "GET /update-check": "user",
+    "POST /update-check/refresh": "admin",
 }
 
 # GET routes that still need a write scope on an API token: the active
