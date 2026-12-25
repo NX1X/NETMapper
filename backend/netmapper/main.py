@@ -17,7 +17,7 @@ import threading
 import logging
 import zoneinfo
 from datetime import datetime, timedelta, timezone
-from typing import List, Literal, Optional, Dict, Any
+from typing import List, Literal, Optional, Dict, Any, Union
 from fastapi import (
     BackgroundTasks,
     FastAPI,
@@ -158,6 +158,8 @@ from netmapper import (
     ai_gateway,
 )  # read-only tool whitelist for AI queries
 from netmapper import outbound as _outbound  # outbound target policy
+from netmapper import alert_why as _alert_why  # plain-language alert "why"
+from netmapper import last_visit as _last_visit  # "new since your last visit"
 from netmapper import redaction as _redaction  # shared secret masking
 from netmapper.redaction import log_safe  # log-injection guard
 from netmapper import (
@@ -721,6 +723,8 @@ async def shutdown_event():
 app.include_router(auth_router)
 # SSH host keys: view, trust, forget and probe (ssh_host_keys_api.py).
 app.include_router(_ssh_host_keys_api.router)
+# "New since your last visit": POST /me/visit and /me/visit/mark-seen.
+app.include_router(_last_visit.router)
 
 
 # ============================================
@@ -3703,6 +3707,65 @@ class AlertRuleResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AlertWhyRule(BaseModel):
+    """The alert rule that fired the alert."""
+
+    id: Optional[int] = None
+    name: Optional[str] = None
+
+
+class AlertWhyTarget(BaseModel):
+    """The object the alert is about."""
+
+    type: Optional[str] = Field(
+        default=None, description="device, switch, port or network"
+    )
+    id: Optional[Union[int, str]] = None
+    name: Optional[str] = None
+    port: Optional[str] = None
+
+
+class AlertWhyModel(BaseModel):
+    """For statistical anomalies: the model and what it expected."""
+
+    name: Optional[str] = Field(
+        default=None, description="Scorer kind, for example ewma, stl, changepoint"
+    )
+    label: Optional[str] = None
+    reason: Optional[str] = None
+    score: Optional[float] = None
+    expected: Optional[float] = None
+    expected_low: Optional[float] = None
+    expected_high: Optional[float] = None
+    actual: Optional[float] = None
+    unit: Optional[str] = None
+
+
+class AlertWhy(BaseModel):
+    """Why an alert fired, in plain words.
+
+    Stored at creation time in ``Alert.context["why"]``. Null for alerts
+    created before this field existed. Every field except ``summary`` may
+    be null.
+    """
+
+    version: int = 1
+    summary: str = Field(description="One plain sentence; the notification line")
+    source: Optional[str] = Field(
+        default=None,
+        description="anomaly_scoring, anomaly_detector, alert_rule or rule_test",
+    )
+    rule: Optional[AlertWhyRule] = None
+    condition: Optional[str] = None
+    threshold: Optional[Union[float, str]] = None
+    observed: Optional[Union[float, str]] = None
+    unit: Optional[str] = None
+    window: Optional[str] = None
+    target: Optional[AlertWhyTarget] = None
+    started_at: Optional[datetime] = None
+    model: Optional[AlertWhyModel] = None
+
+
 class AlertResponse(BaseModel):
     id: int
     alert_rule_id: Optional[int] = None
@@ -3716,8 +3779,26 @@ class AlertResponse(BaseModel):
     acknowledged_at: Optional[datetime] = None
     acknowledged_by: Optional[str] = None
     created_at: datetime
+    why: Optional[AlertWhy] = Field(
+        default=None,
+        description=(
+            "Why the alert fired, read from context.why. Null for alerts "
+            "with no recorded details."
+        ),
+    )
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _fill_why(self) -> "AlertResponse":
+        if self.why is None:
+            raw = _alert_why.get_why(self.context)
+            if raw is not None:
+                try:
+                    self.why = AlertWhy.model_validate(raw)
+                except Exception:  # noqa: BLE001 - a bad blob is "no details"
+                    self.why = None
+        return self
 
 
 # ============================================
@@ -5894,6 +5975,7 @@ async def test_alert_rule(
         message=(
             f"This is a synthetic test alert fired via POST /alert-rules/{rule_id}/test."
         ),
+        context={"why": _alert_why.why_for_rule_test(rule.id, rule.name)},
         is_acknowledged=False,
     )
     db.add(synthetic_alert)
@@ -5915,7 +5997,10 @@ async def test_alert_rule(
             config=channel.config or {},
             subject=synthetic_alert.title,
             message=synthetic_alert.message,
-            context={"rule_id": rule.id, "rule_name": rule.name, "test": True},
+            context=_alert_why.attach_why(
+                {"rule_id": rule.id, "rule_name": rule.name, "test": True},
+                synthetic_alert.context["why"],
+            ),
             rule_id=rule.id,
             throttle_per_minute=rule.throttle_per_minute,
             db=db,
@@ -12045,7 +12130,7 @@ async def run_anomaly_scan(
 
     for f in raw_findings:
         finding_objs.append(AnomalyFinding(**f))
-        # Create an Alert row for each finding.
+        # Create an Alert row for each finding, with its plain-language why.
         alert = Alert(
             alert_type=f["rule_name"],
             severity=f.get("severity", "info"),
@@ -12054,7 +12139,9 @@ async def run_anomaly_scan(
                 f"Anomaly detector '{f['rule_name']}' flagged "
                 f"{f['target_type']}:{f['target_id']}"
             ),
-            context=f.get("context"),
+            context=_alert_why.attach_why(
+                f.get("context"), _alert_why.why_for_finding(f)
+            ),
         )
         db.add(alert)
         new_alerts.append(alert)

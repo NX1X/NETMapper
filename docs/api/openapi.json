@@ -995,6 +995,9 @@
           },
           "title": {
             "title": "Title"
+          },
+          "why": {
+            "description": "Why the alert fired, read from context.why. Null for alerts with no recorded details."
           }
         },
         "required": [
@@ -1303,6 +1306,116 @@
           "channels"
         ],
         "title": "AlertRuleTestResponse",
+        "type": "object"
+      },
+      "AlertWhy": {
+        "description": "Why an alert fired, in plain words.\n\nStored at creation time in ``Alert.context[\"why\"]``. Null for alerts\ncreated before this field existed. Every field except ``summary`` may\nbe null.",
+        "properties": {
+          "condition": {
+            "title": "Condition"
+          },
+          "model": {},
+          "observed": {
+            "title": "Observed"
+          },
+          "rule": {},
+          "source": {
+            "description": "anomaly_scoring, anomaly_detector, alert_rule or rule_test",
+            "title": "Source"
+          },
+          "started_at": {
+            "title": "Started At"
+          },
+          "summary": {
+            "description": "One plain sentence; the notification line",
+            "title": "Summary"
+          },
+          "target": {},
+          "threshold": {
+            "title": "Threshold"
+          },
+          "unit": {
+            "title": "Unit"
+          },
+          "version": {
+            "title": "Version"
+          },
+          "window": {
+            "title": "Window"
+          }
+        },
+        "required": [
+          "summary"
+        ],
+        "title": "AlertWhy",
+        "type": "object"
+      },
+      "AlertWhyModel": {
+        "description": "For statistical anomalies: the model and what it expected.",
+        "properties": {
+          "actual": {
+            "title": "Actual"
+          },
+          "expected": {
+            "title": "Expected"
+          },
+          "expected_high": {
+            "title": "Expected High"
+          },
+          "expected_low": {
+            "title": "Expected Low"
+          },
+          "label": {
+            "title": "Label"
+          },
+          "name": {
+            "description": "Scorer kind, for example ewma, stl, changepoint",
+            "title": "Name"
+          },
+          "reason": {
+            "title": "Reason"
+          },
+          "score": {
+            "title": "Score"
+          },
+          "unit": {
+            "title": "Unit"
+          }
+        },
+        "title": "AlertWhyModel",
+        "type": "object"
+      },
+      "AlertWhyRule": {
+        "description": "The alert rule that fired the alert.",
+        "properties": {
+          "id": {
+            "title": "Id"
+          },
+          "name": {
+            "title": "Name"
+          }
+        },
+        "title": "AlertWhyRule",
+        "type": "object"
+      },
+      "AlertWhyTarget": {
+        "description": "The object the alert is about.",
+        "properties": {
+          "id": {
+            "title": "Id"
+          },
+          "name": {
+            "title": "Name"
+          },
+          "port": {
+            "title": "Port"
+          },
+          "type": {
+            "description": "device, switch, port or network",
+            "title": "Type"
+          }
+        },
+        "title": "AlertWhyTarget",
         "type": "object"
       },
       "AnomalyFinding": {
@@ -2949,6 +3062,41 @@
           "last_seen"
         ],
         "title": "NeighborResponse",
+        "type": "object"
+      },
+      "NewSinceSummary": {
+        "description": "Counts of what changed since ``since``. Null = no permission.",
+        "properties": {
+          "alerts_new": {
+            "description": "Alerts created since then (alerts:read)",
+            "title": "Alerts New"
+          },
+          "alerts_resolved": {
+            "description": "Alerts acknowledged since then (alerts:read)",
+            "title": "Alerts Resolved"
+          },
+          "devices_new": {
+            "description": "Devices first seen since then (devices:read)",
+            "title": "Devices New"
+          },
+          "scans_finished": {
+            "description": "Scans that finished since then (devices:read)",
+            "title": "Scans Finished"
+          },
+          "since": {
+            "description": "The previous visit. Null on the first visit.",
+            "title": "Since"
+          },
+          "switch_ids_changed": {
+            "description": "Ids of those switches (at most 200)",
+            "title": "Switch Ids Changed"
+          },
+          "switches_changed": {
+            "description": "Switches whose status changed, or that were added (switches:read)",
+            "title": "Switches Changed"
+          }
+        },
+        "title": "NewSinceSummary",
         "type": "object"
       },
       "NotificationChannelCreate": {
@@ -5144,6 +5292,30 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VisitStateResponse": {
+        "description": "The caller's visit state.",
+        "properties": {
+          "last_seen_at": {
+            "title": "Last Seen At"
+          },
+          "new_visit": {
+            "description": "True when this call started a new visit",
+            "title": "New Visit"
+          },
+          "previous_visit_at": {
+            "description": "Baseline for 'new'. Null on the first visit.",
+            "title": "Previous Visit At"
+          },
+          "summary": {}
+        },
+        "required": [
+          "last_seen_at",
+          "new_visit",
+          "summary"
+        ],
+        "title": "VisitStateResponse",
         "type": "object"
       },
       "VlanArpPriorityCreate": {
@@ -16944,6 +17116,180 @@
           }
         ],
         "summary": "Update per-user telemetry opt-in toggles",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/me/visit": {
+      "post": {
+        "description": "Record that the caller is here and return the \"new since\" summary.\n\nThe web app calls this when it opens, when its tab becomes visible and\nevery few minutes while visible. The server writes ``last_seen_at`` at\nmost once per 5 minutes. After a gap of 30 minutes or more the call\nstarts a new visit: ``previous_visit_at`` becomes the old\n``last_seen_at``. Not audited.",
+        "operationId": "post_visit_me_visit_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Record a visit and get what is new since the previous one",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/me/visit/mark-seen": {
+      "post": {
+        "description": "Set ``previous_visit_at`` to now, so nothing shows as new. Not audited.",
+        "operationId": "post_visit_mark_seen_me_visit_mark_seen_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Mark everything as seen",
         "tags": [
           "me"
         ]

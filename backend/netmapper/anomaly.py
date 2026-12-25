@@ -843,6 +843,7 @@ def _build_switch_daily_alert_series(
 def score_ewma_drift(
     db,
     lookback_days: int = 30,
+    details_out: Optional[Dict[int, Dict[str, Any]]] = None,
 ) -> List[Tuple[int, float]]:
     """EWMA drift detector - flags per-switch device-count step changes.
 
@@ -857,6 +858,9 @@ def score_ewma_drift(
     Args:
         db:            SQLAlchemy session.
         lookback_days: How far back to look. Default 30 days.
+        details_out:   Optional dict, filled with switch_id -> expected range
+                       and actual value for each flagged switch (the alert
+                       "why").
 
     Returns:
         List of ``(switch_id, score)`` where score is the absolute z-score
@@ -910,6 +914,16 @@ def score_ewma_drift(
         z = abs(last_residual) / sigma
         if z >= k:
             results.append((sw_id, z))
+            if details_out is not None:
+                # The alert "why": normal range is the EWMA +/- k sigma.
+                expected = float(ewma[-1])
+                details_out[sw_id] = {
+                    "expected": expected,
+                    "expected_low": max(0.0, expected - k * sigma),
+                    "expected_high": expected + k * sigma,
+                    "actual": float(arr[-1]),
+                    "value_unit": "devices",
+                }
 
     return results
 
@@ -917,6 +931,7 @@ def score_ewma_drift(
 def score_stl_seasonality_break(
     db,
     lookback_days: int = 90,
+    details_out: Optional[Dict[int, Dict[str, Any]]] = None,
 ) -> List[Tuple[int, float]]:
     """STL-inspired seasonality break detector for per-switch device counts.
 
@@ -938,6 +953,8 @@ def score_stl_seasonality_break(
     Args:
         db:            SQLAlchemy session.
         lookback_days: How far back to look. Default 90 days.
+        details_out:   Optional dict, filled with switch_id -> expected range
+                       and actual value for each flagged switch.
 
     Returns:
         List of ``(switch_id, score)`` pairs for switches above the threshold.
@@ -1003,6 +1020,16 @@ def score_stl_seasonality_break(
         z = abs(last_residual) / sigma
         if z >= k:
             results.append((sw_id, z))
+            if details_out is not None:
+                # Expected = trend + weekly pattern; normal range +/- k sigma.
+                expected = float(arr[-1]) - last_residual
+                details_out[sw_id] = {
+                    "expected": expected,
+                    "expected_low": max(0.0, expected - k * sigma),
+                    "expected_high": expected + k * sigma,
+                    "actual": float(arr[-1]),
+                    "value_unit": "devices",
+                }
 
     return results
 
@@ -1010,6 +1037,7 @@ def score_stl_seasonality_break(
 def score_changepoint(
     db,
     lookback_days: int = 60,
+    details_out: Optional[Dict[int, Dict[str, Any]]] = None,
 ) -> List[Tuple[int, float]]:
     """Change-point detector for per-switch daily alert-rate series.
 
@@ -1030,6 +1058,8 @@ def score_changepoint(
     Args:
         db:            SQLAlchemy session.
         lookback_days: How far back to build the alert-rate series. Default 60.
+        details_out:   Optional dict, filled with switch_id -> pre and post
+                       change alert rates and the change day.
 
     Returns:
         List of ``(switch_id, score)`` pairs for switches with a recent,
@@ -1112,6 +1142,16 @@ def score_changepoint(
 
         if score >= 2.0:
             results.append((sw_id, score))
+            if details_out is not None:
+                # Expected range: the old level +/- 2 sigma (the flag limit).
+                details_out[sw_id] = {
+                    "expected": pre_mean,
+                    "expected_low": max(0.0, pre_mean - 2.0 * global_sigma),
+                    "expected_high": pre_mean + 2.0 * global_sigma,
+                    "actual": post_mean,
+                    "value_unit": "alerts per day",
+                    "change_days_ago": int(days_ago),
+                }
 
     return results
 
@@ -1159,9 +1199,11 @@ def run_anomaly_scoring(
         "changepoint": 0,
     }
 
-    # Collects (device_id, kind, score) for all rows written this run.
-    # Used by the dispatch bridge at the end when dispatch_alerts_enabled().
-    _written_rows: List[Tuple[int, str, float]] = []
+    # Collects (device_id, kind, score, extra) for all rows written this run.
+    # ``extra`` carries the threshold, the switch id and the model details
+    # for the alert "why". Used by the dispatch bridge at the end when
+    # dispatch_alerts_enabled().
+    _written_rows: List[Tuple[Any, ...]] = []
 
     # --------------------------------------------------------------------------
     # Helper: delete all existing rows for a given kind, then write new ones.
@@ -1188,7 +1230,7 @@ def run_anomaly_scoring(
                 created_at=now,
             )
             db.add(row)
-            _written_rows.append((dev_id, kind, score))
+            _written_rows.append((dev_id, kind, score, {"threshold": score_threshold}))
             count += 1
         db.flush()
         return count
@@ -1203,7 +1245,10 @@ def run_anomaly_scoring(
     # --------------------------------------------------------------------------
 
     def _replace_kind_switch(
-        kind: str, pairs: List[Tuple[int, float]], score_threshold: float
+        kind: str,
+        pairs: List[Tuple[int, float]],
+        score_threshold: float,
+        details: Optional[Dict[int, Dict[str, Any]]] = None,
     ) -> int:
         """Delete stale rows for *kind*, insert new switch-level rows."""
         db.query(AnomalyResult).filter(AnomalyResult.kind == kind).delete(
@@ -1249,7 +1294,18 @@ def run_anomaly_scoring(
                 created_at=now,
             )
             db.add(row)
-            _written_rows.append((dev_id, kind, score))
+            _written_rows.append(
+                (
+                    dev_id,
+                    kind,
+                    score,
+                    {
+                        "threshold": score_threshold,
+                        "switch_id": sw_id,
+                        "model": (details or {}).get(sw_id) or {},
+                    },
+                )
+            )
             count += 1
         db.flush()
         return count
@@ -1333,8 +1389,11 @@ def run_anomaly_scoring(
     # 5. EWMA drift scorer (per-switch device-count drift)
     # --------------------------------------------------------------------------
     try:
-        ewma_pairs = score_ewma_drift(db)
-        summary["ewma"] = _replace_kind_switch("ewma", ewma_pairs, threshold)
+        ewma_details: Dict[int, Dict[str, Any]] = {}
+        ewma_pairs = score_ewma_drift(db, details_out=ewma_details)
+        summary["ewma"] = _replace_kind_switch(
+            "ewma", ewma_pairs, threshold, ewma_details
+        )
         logger.info(
             "anomaly_scoring: ewma scored %d switch(es) above threshold",
             summary["ewma"],
@@ -1346,8 +1405,9 @@ def run_anomaly_scoring(
     # 6. STL seasonality-break scorer (per-switch weekly pattern)
     # --------------------------------------------------------------------------
     try:
-        stl_pairs = score_stl_seasonality_break(db)
-        summary["stl"] = _replace_kind_switch("stl", stl_pairs, threshold)
+        stl_details: Dict[int, Dict[str, Any]] = {}
+        stl_pairs = score_stl_seasonality_break(db, details_out=stl_details)
+        summary["stl"] = _replace_kind_switch("stl", stl_pairs, threshold, stl_details)
         logger.info(
             "anomaly_scoring: stl scored %d switch(es) above threshold",
             summary["stl"],
@@ -1359,9 +1419,10 @@ def run_anomaly_scoring(
     # 7. Change-point scorer (PELT with RBF cost on alert-rate)
     # --------------------------------------------------------------------------
     try:
-        cp_pairs = score_changepoint(db)
+        cp_details: Dict[int, Dict[str, Any]] = {}
+        cp_pairs = score_changepoint(db, details_out=cp_details)
         summary["changepoint"] = _replace_kind_switch(
-            "changepoint", cp_pairs, threshold
+            "changepoint", cp_pairs, threshold, cp_details
         )
         logger.info(
             "anomaly_scoring: changepoint scored %d switch(es) above threshold",
@@ -1409,15 +1470,44 @@ def run_anomaly_scoring(
     return summary
 
 
+def _target_names(db, written_rows: List[Tuple[Any, ...]]) -> Dict[str, Dict[int, str]]:
+    """Return display names for the devices and switches in *written_rows*.
+
+    Used for the alert "why" text. A failed lookup returns empty maps; the
+    why then names the object by id.
+    """
+    out: Dict[str, Dict[int, str]] = {"devices": {}, "switches": {}}
+    try:
+        from netmapper.database import Device, Switch  # noqa: PLC0415
+
+        dev_ids = {r[0] for r in written_rows if r[0] is not None}
+        sw_ids = {
+            r[3].get("switch_id")
+            for r in written_rows
+            if len(r) > 3 and r[3] and r[3].get("switch_id") is not None
+        }
+        if dev_ids:
+            for d in db.query(Device).filter(Device.id.in_(dev_ids)).all():
+                out["devices"][d.id] = d.hostname or d.ip_address or d.mac_address
+        if sw_ids:
+            for s in db.query(Switch).filter(Switch.id.in_(sw_ids)).all():
+                out["switches"][s.id] = s.name or s.ip_address
+    except Exception:  # noqa: BLE001
+        logger.debug("anomaly_scoring: name lookup for alert why failed", exc_info=True)
+    return out
+
+
 def _dispatch_scoring_alerts(
     db,
-    written_rows: List[Tuple[int, str, float]],
+    written_rows: List[Tuple[Any, ...]],
 ) -> None:
     """Create Alert rows for scored anomalies and fire notification channels.
 
     Called only when NETMAPPER_ANOMALY_DISPATCH_ALERTS is true (default).
-    Each (device_id, kind, score) tuple above threshold produces one Alert
-    row.  All active NotificationChannel rows receive the dispatch.
+    Each (device_id, kind, score[, extra]) tuple above threshold produces one
+    Alert row.  ``extra`` (optional) carries the threshold, switch id and
+    model details; they go into ``Alert.context["why"]``.  All active
+    NotificationChannel rows receive the dispatch.
 
     Alert.alert_type is set to "anomaly" to distinguish from rule-based alerts.
     Severity is derived from score: >= 3.0 -> high, >= 2.0 -> medium, else -> low.
@@ -1440,10 +1530,34 @@ def _dispatch_scoring_alerts(
         logger.warning("anomaly_scoring: dispatch bridge import failed", exc_info=True)
         return
 
+    from netmapper import alert_why as _why  # noqa: PLC0415
+
+    names = _target_names(db, written_rows)
+
     # Build Alert rows for each written anomaly.
     new_alerts: List[Any] = []
-    for dev_id, kind, score in written_rows:
+    for row in written_rows:
+        dev_id, kind, score = row[0], row[1], row[2]
+        extra: Dict[str, Any] = row[3] if len(row) > 3 and row[3] else {}
         severity = _severity_from_score(score)
+        switch_id = extra.get("switch_id")
+        context: Dict[str, Any] = {"scorer": kind, "device_id": dev_id, "score": score}
+        try:
+            why = _why.why_for_score(
+                kind,
+                score,
+                extra.get("threshold"),
+                device_id=dev_id,
+                device_name=names["devices"].get(dev_id),
+                switch_id=switch_id,
+                switch_name=(
+                    names["switches"].get(switch_id) if switch_id is not None else None
+                ),
+                details=extra.get("model"),
+            )
+            context = _why.attach_why(context, why)
+        except Exception:  # noqa: BLE001 - the alert still fires without a why
+            logger.warning("anomaly_scoring: could not build alert why", exc_info=True)
         alert = Alert(
             alert_type="anomaly",
             severity=severity,
@@ -1452,7 +1566,7 @@ def _dispatch_scoring_alerts(
                 f"Statistical anomaly detected: scorer={kind!r} "
                 f"device_id={dev_id} score={score:.3f}"
             ),
-            context={"scorer": kind, "device_id": dev_id, "score": score},
+            context=context,
             device_id=dev_id,
         )
         db.add(alert)
