@@ -7,7 +7,7 @@
 # What this module provisions:
 #   - VPC (3 public + 3 private subnets, 3 AZs)
 #   - EKS 1.31 cluster + managed node group
-#   - RDS PostgreSQL 16 (single-AZ starter; flip to Multi-AZ for prod)
+#   - RDS PostgreSQL 18 (single-AZ starter; flip to Multi-AZ for prod)
 #   - AWS Secrets Manager entries for NETMAPPER_ENCRYPTION_KEY + NETMAPPER_JWT_SECRET
 #   - Application Load Balancer (HTTP; conditional HTTPS/ACM)
 #   - ECR repositories: netmapper-backend + netmapper-frontend
@@ -240,7 +240,14 @@ resource "aws_eks_node_group" "main" {
 }
 
 # ---------------------------------------------------------------------------
-# RDS PostgreSQL 16
+# RDS PostgreSQL 18
+#
+# PostgreSQL 18, like Compose and Helm. RDS offers it from 2025-11-14:
+# https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-release-calendar.html
+# No parameter group is set, so RDS uses its default for the postgres18
+# family. allow_major_version_upgrade lets an instance that an older module
+# created on 16 upgrade in place instead of failing the apply. Back it up
+# first (see README.md).
 # ---------------------------------------------------------------------------
 
 resource "aws_security_group" "rds" {
@@ -272,25 +279,26 @@ resource "aws_db_subnet_group" "main" {
 }
 
 resource "aws_db_instance" "main" {
-  identifier              = "${local.prefix}-postgres"
-  engine                  = "postgres"
-  engine_version          = "16"
-  instance_class          = var.postgres_size
-  db_name                 = "netmapper"
-  username                = var.postgres_username
-  password                = var.postgres_password
-  allocated_storage       = 20
-  max_allocated_storage   = 100
-  storage_type            = "gp3"
-  storage_encrypted       = true
-  db_subnet_group_name    = aws_db_subnet_group.main.name
-  vpc_security_group_ids  = [aws_security_group.rds.id]
-  multi_az                = false # flip to true for production HA
-  publicly_accessible     = false
-  skip_final_snapshot     = true  # set false for production
-  deletion_protection     = false # set true for production
-  backup_retention_period = 7
-  tags                    = local.tags
+  identifier                  = "${local.prefix}-postgres"
+  engine                      = "postgres"
+  engine_version              = "18"
+  allow_major_version_upgrade = true
+  instance_class              = var.postgres_size
+  db_name                     = "netmapper"
+  username                    = var.postgres_username
+  password                    = var.postgres_password
+  allocated_storage           = 20
+  max_allocated_storage       = 100
+  storage_type                = "gp3"
+  storage_encrypted           = true
+  db_subnet_group_name        = aws_db_subnet_group.main.name
+  vpc_security_group_ids      = [aws_security_group.rds.id]
+  multi_az                    = false # flip to true for production HA
+  publicly_accessible         = false
+  skip_final_snapshot         = true  # set false for production
+  deletion_protection         = false # set true for production
+  backup_retention_period     = 7
+  tags                        = local.tags
 }
 
 # ---------------------------------------------------------------------------

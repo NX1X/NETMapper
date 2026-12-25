@@ -6,7 +6,7 @@
 #
 # What this module provisions:
 #   - one hcloud_server (Debian or Ubuntu image from Hetzner) that runs the
-#     release Docker Compose stack: PostgreSQL 16, backend, frontend, and
+#     release Docker Compose stack: PostgreSQL 18, backend, frontend, and
 #     with domain_name the HTTPS overlay (nginx + certbot);
 #   - one hcloud_firewall: SSH (22) from var.admin_cidrs, HTTP and HTTPS
 #     (80, 443) from var.client_cidrs. Nothing else inbound: the backend

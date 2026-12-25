@@ -17,7 +17,7 @@
 | Private subnet (10.0.2.0/24) | OKE nodes + PostgreSQL |
 | OKE cluster (Kubernetes v1.31.1) | Public API endpoint; nodes in private subnet |
 | OKE node pool | `var.node_count` nodes of `var.node_shape` (default VM.Standard.E4.Flex) |
-| OCI Database with PostgreSQL | Major version `var.postgres_major_version` (default 18), `var.postgres_shape`, 1 instance, private endpoint on `var.postgres_private_ip` (default 10.0.2.10) |
+| OCI Database with PostgreSQL 18 | `var.postgres_shape`, 1 instance, private endpoint on `var.postgres_private_ip` (default 10.0.2.10) |
 | OCI Vault + master key | AES-256 key in a DEFAULT vault |
 | Vault secrets (x2) | NETMAPPER_ENCRYPTION_KEY + NETMAPPER_JWT_SECRET (placeholders) |
 | OCIR repos (x2) | `netmapper-backend` + `netmapper-frontend` (private) |
@@ -92,7 +92,6 @@ OKE pods to access Vault secrets without storing credentials.
    node_count              = 2
    postgres_admin_username = "netmapper"
    postgres_admin_password = "ChangeMe!SecurePassword1"
-   postgres_major_version  = "18"
    ```
 
 3. Initialise and apply:
@@ -107,37 +106,20 @@ OKE pods to access Vault secrets without storing credentials.
    terraform output
    ```
 
-## PostgreSQL major version
+## PostgreSQL 18
 
-`postgres_major_version` selects the PostgreSQL major version of the DB
-system. The default is `"18"`, the version that the Compose file and the
-Helm chart run. The variable accepts the versions that OCI Database with
-PostgreSQL offers: `"14"`, `"15"`, `"16"`, `"17"` and `"18"`. Source: the
-[OCI Database with PostgreSQL release notes](https://docs.oracle.com/en-us/iaas/releasenotes/services/postgresql/),
-checked on 2026-12-25. PostgreSQL 18 is selectable from 2026-10-15.
+The module creates PostgreSQL 18, the version that the Compose file and the
+Helm chart run. OCI Database with PostgreSQL offers 18 from 2026-10-15
+([release notes](https://docs.oracle.com/en-us/iaas/releasenotes/services/postgresql/),
+checked on 2026-12-25).
 
-**Changing the version of a live DB system destroys the database.** In
-the pinned OCI provider (8.29.0), `db_version` forces a new resource.
-Terraform destroys the DB system with its data and creates a new, empty
-one. `terraform plan` shows this as "must be replaced". To change the
-version:
-
-1. Back up the `netmapper` database with `pg_dump` from a Pod in the
-   cluster, as in the bootstrap step below.
-2. Change `postgres_major_version` and apply.
-3. Repeat the bootstrap step below on the new DB system.
-4. Restore the dump. See [docs/operations/restore.md](../../docs/operations/restore.md)
-   and the PostgreSQL 18 notes in
-   [docs/operations/upgrade.md](../../docs/operations/upgrade.md#020-postgresql-18).
-
-**Upgrading from an older version of this module.** Older versions of
-this module always created PostgreSQL 16. Before you plan with this
-version, set `postgres_major_version = "16"` in `terraform.tfvars`. Without
-it, the new default of 18 replaces your DB system.
-
-OCI also offers in-place major version upgrades from 2026-10-20 (same
-release notes). This module does not use them: the pinned provider has no
-setting for them.
+**Warning:** a DB system created on PostgreSQL 16 by an older version of
+this module is replaced on the next apply, and its data is lost. In the
+pinned OCI provider (8.29.0), a new `db_version` forces a new resource.
+Back up the database first, then restore it into the new DB system after
+the bootstrap step below. See [docs/operations/restore.md](../../docs/operations/restore.md)
+and the PostgreSQL 18 part of
+[docs/operations/upgrade.md](../../docs/operations/upgrade.md#020-postgresql-18).
 
 ## Populating secrets after apply
 
@@ -234,8 +216,8 @@ Deploy in this order:
    with `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`.
    PostgreSQL has only a private endpoint, so run `psql` in a Pod inside
    the cluster. The image is the pinned official `postgres` image that CI
-   uses. Its psql (18) matches the default PostgreSQL 18 server. It also
-   works with an older server if you set `postgres_major_version` lower.
+   uses. Its psql (18) matches the PostgreSQL 18 server that this module
+   creates.
    ```bash
    IMG='postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579'
    CONN="host=10.0.2.10 port=5432 sslmode=require"
