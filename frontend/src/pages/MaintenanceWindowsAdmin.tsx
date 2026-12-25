@@ -208,12 +208,16 @@ const WindowDialog: React.FC<WindowDialogProps> = ({
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           {formError && (
+            // The status fill with the status colour as text: white on the
+            // pale fill was below 4.5:1.
             <Box
               sx={{
                 p: 1.5,
                 borderRadius: 1,
                 bgcolor: 'error.light',
-                color: 'error.contrastText',
+                color: 'error.main',
+                borderLeft: '4px solid',
+                borderLeftColor: 'error.main',
               }}
             >
               <Typography variant="body2">{formError}</Typography>

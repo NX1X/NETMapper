@@ -30,6 +30,7 @@ import {
   type GridColDef,
 } from '@mui/x-data-grid';
 import { dhcpApi, ApiError } from '../services/api';
+import { MONO_CLASS } from '../theme/tokens';
 import { usePolling } from '../hooks/usePolling';
 import type { DhcpLease } from '../types';
 
@@ -147,8 +148,8 @@ export const Dhcp: React.FC<DhcpProps> = ({ userRole, initialMac }) => {
   };
 
   const columns: GridColDef<DhcpLease>[] = [
-    { field: 'ip_address', headerName: 'IP Address', width: 140, filterable: true },
-    { field: 'mac_address', headerName: 'MAC Address', width: 160, filterable: true },
+    { field: 'ip_address', headerName: 'IP Address', width: 140, filterable: true, cellClassName: MONO_CLASS },
+    { field: 'mac_address', headerName: 'MAC Address', width: 160, filterable: true, cellClassName: MONO_CLASS },
     {
       field: 'hostname',
       headerName: 'Hostname',

@@ -33,6 +33,7 @@ import { DeviceTagsChip } from '../components/DeviceTagsChip';
 import { DeviceKindChip } from '../components/DeviceKindChip';
 import type { Device } from '../types';
 import { StatusChip } from '../components/StatusChip';
+import { MONO_CLASS } from '../theme/tokens';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -122,6 +123,7 @@ export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>
               variant="caption"
               gutterBottom
               sx={{
+                typography: 'mono',
                 display: "block",
                 fontWeight: 700
               }}>
@@ -156,7 +158,7 @@ export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>
               gap: 0.5
             }}>
             <Tooltip title={previewContent} arrow enterDelay={500} placement="right">
-              <span style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{params.value as string}</span>
+              <span className={MONO_CLASS}>{params.value as string}</span>
             </Tooltip>
             {onNavigate && params.value && (
               <Tooltip title="View this MAC's DHCP lease">
@@ -271,6 +273,7 @@ export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>
       headerName: 'Port',
       width: 120,
       filterable: true,
+      cellClassName: MONO_CLASS,
     },
     {
       field: 'vlan',
