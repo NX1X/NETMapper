@@ -1,10 +1,89 @@
 # Alerts
 
-This page explains two things on the Alerts page and the Dashboard:
+This page explains three things on the Alerts page and the Dashboard:
 
+- **Alert rules.** Which rules fire, when NETMapper checks them, and their
+  conditions.
 - **Why an alert fired.** Every alert explains itself in plain words.
 - **New since your last visit.** NETMapper marks what changed while you
   were away.
+
+## Alert rules
+
+An alert rule tells NETMapper when to raise an alert and which notification
+channels get it. You manage rules in
+[Alerting settings](user-guide.md#alerting-settings).
+
+### When rules run
+
+1. A scan finishes and saves its results.
+2. NETMapper checks every active rule against the changes of that scan.
+3. NETMapper creates one alert for each match.
+4. NETMapper sends each alert to the channels of its rule. It skips channels
+   that are turned off.
+
+Device offline rules with `minutes_offline` depend on time, not on a scan.
+NETMapper checks them once a minute. A rule problem never fails a scan.
+
+### Supported types
+
+| Type | Fires when | Other names accepted |
+|---|---|---|
+| `device.new` | A device is seen for the first time. | `new_device` |
+| `device.offline` | A known device is no longer seen on any switch. | `device_offline` |
+| `device.online` | A device that was offline is seen again. | `device_online` |
+| `device.moved` | A device is seen on a different switch. | `device_moved`, `mac_moved` |
+| `device.moved_port` | A device is seen on a different port of the same switch. | `device_moved_port` |
+| `device.ip_changed` | A device is seen with a different IP address. | `ip_changed` |
+| `scan.failed` | A scan failed for every switch, or stopped with an error. | `scan_failed`, `scan_failure` |
+| `switch.unreachable` | NETMapper could not connect to a switch. | `switch_unreachable` |
+| `credential.decrypt_failed` | A scan stopped because a stored switch secret did not decrypt. | `credential_decrypt_failed` |
+
+`GET /alert-rule-types` returns the same list. The API refuses a new rule
+with any other type (HTTP 422). An older rule with another type still loads,
+but it never fires. The rules table marks it **Never fires**. The rule API
+returns `supported: false` for it.
+
+Notes on some types:
+
+- `switch.unreachable` covers a timeout, a refused connection and a failed
+  login. It fires when a switch changes to failed. It does not fire again
+  while the switch stays down.
+- `scan.failed` and `credential.decrypt_failed` fire once. They fire again
+  only after you acknowledge the earlier alert of the same rule.
+- `credential.decrypt_failed` can fire only in production mode. Outside
+  production, NETMapper reads a value that does not decrypt as plain text.
+- The ARP table growth template (`arp.growth`) is not supported yet.
+  NETMapper keeps no ARP count per scan. Anomaly detection reports a sudden
+  growth in device count.
+
+### Conditions
+
+Conditions are a JSON object on the rule. Each condition narrows the rule.
+NETMapper ignores keys it does not know.
+
+| Condition | Types | Meaning |
+|---|---|---|
+| `vlans` | device types | Only devices in these VLANs, for example `[10, 20]`. |
+| `switch_ids` | device types, `switch.unreachable` | Only these switches, by switch id. For an offline device, this is the last switch it was seen on. |
+| `vendor` | device types | `null` means devices with no known vendor only. A text value matches vendors that contain it. |
+| `minutes_offline` | `device.offline` | Fire when the device has been offline for at least this many minutes. |
+| `include_partial` | `scan.failed` | `true` also fires when only some switches failed. |
+
+`minutes_offline` fires once per offline period. A device that comes back
+and goes offline again can fire again. A device that was already offline
+before you created the rule does not fire.
+
+### Limits
+
+- `device.new` does not fire on the first successful scan. On that scan
+  every device is new, so it would send one alert per device.
+- A rule creates at most 50 alerts per scan. If it matches more, NETMapper
+  adds one summary alert, for example "and 120 more".
+- The rule throttle (maximum deliveries per minute) still applies to every
+  send.
+- Anomaly detection alerts do not use rules. They still go to all active
+  channels.
 
 ## Why an alert fired
 
