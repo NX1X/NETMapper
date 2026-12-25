@@ -51,6 +51,7 @@ import { DataGrid, type GridRowSelectionModel } from '@mui/x-data-grid';
 import { sshHostKeyApi, switchApi, switchRotationApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { useToast } from '../hooks/useToast';
+import { usePermissions } from '../hooks/usePermissions';
 import type { Switch, SwitchInput, EntityStatus, SshHostKeyRefusal } from '../types';
 import { DEVICE_TYPES, sshHostKeyRefusalFrom } from '../types';
 import { formatDistanceToNow } from 'date-fns';
@@ -82,6 +83,10 @@ export const Switches: React.FC<SwitchesProps> = ({
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const pushToast = useToast();
+  // Hide what the user cannot run; the API still checks every request.
+  const { can } = usePermissions();
+  const canWrite = can('switches:write');
+  const canScan = can('scan:trigger');
 
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -135,7 +140,7 @@ export const Switches: React.FC<SwitchesProps> = ({
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [tourActive, setTourActive] = useState(false);
-  const switchesTourSteps = getTourForPage('switches') ?? [];
+  const switchesTourSteps = getTourForPage('switches', can) ?? [];
 
   // Auto-fire the tour on first visit.
   useEffect(() => {
@@ -372,9 +377,10 @@ export const Switches: React.FC<SwitchesProps> = ({
         onEdit: handleOpenDialog,
         onDelete: handleDelete,
         onOpenDetail: onNavigateToDetail ? (sw) => onNavigateToDetail(sw.id) : undefined,
+        canWrite,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [canWrite],
   );
 
   if (error) {
@@ -397,9 +403,11 @@ export const Switches: React.FC<SwitchesProps> = ({
             color: "text.secondary",
             py: 4
           }}>
-          {statusFilter === 'all'
-            ? 'No switches configured. Add one with the button above.'
-            : 'No switches match the selected status filter.'}
+          {statusFilter !== 'all'
+            ? 'No switches match the selected status filter.'
+            : canWrite
+              ? 'No switches configured. Add one with the button above.'
+              : 'No switches configured. Ask an administrator to add a switch.'}
         </Typography>
       )}
       {filteredSwitches.map((sw) => (
@@ -469,16 +477,20 @@ export const Switches: React.FC<SwitchesProps> = ({
                 mt: 1,
                 gap: 1
               }}>
-              <Tooltip title="Edit switch">
-                <IconButton color="primary" size="small" onClick={() => handleOpenDialog(sw)} aria-label={`Edit switch ${sw.name}`}>
-                  <EditIcon />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Delete switch">
-                <IconButton color="error" size="small" onClick={() => handleDelete(sw.id)} aria-label={`Delete switch ${sw.name}`}>
-                  <DeleteIcon />
-                </IconButton>
-              </Tooltip>
+              {canWrite && (
+                <>
+                  <Tooltip title="Edit switch">
+                    <IconButton color="primary" size="small" onClick={() => handleOpenDialog(sw)} aria-label={`Edit switch ${sw.name}`}>
+                      <EditIcon />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Delete switch">
+                    <IconButton color="error" size="small" onClick={() => handleDelete(sw.id)} aria-label={`Delete switch ${sw.name}`}>
+                      <DeleteIcon />
+                    </IconButton>
+                  </Tooltip>
+                </>
+              )}
             </Box>
           </CardContent>
         </Card>
@@ -519,39 +531,45 @@ export const Switches: React.FC<SwitchesProps> = ({
               <HelpIcon />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Manually trigger a scan of all active switches">
-            <span data-tour="switches-scan">
+          {canScan && (
+            <Tooltip title="Manually trigger a scan of all active switches">
+              <span data-tour="switches-scan">
+                <Button
+                  variant="contained"
+                  color="primary"
+                  startIcon={scanning ? <CircularProgress size={20} color="inherit" /> : <ScanIcon />}
+                  onClick={handleScan}
+                  disabled={scanning}
+                >
+                  {scanning ? 'Scanning...' : 'Start Scan'}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
+          {canWrite && (
+            <Tooltip title="Add a new switch to the inventory" describeChild>
               <Button
                 variant="contained"
-                color="primary"
-                startIcon={scanning ? <CircularProgress size={20} color="inherit" /> : <ScanIcon />}
-                onClick={handleScan}
-                disabled={scanning}
+                startIcon={<AddIcon />}
+                onClick={() => handleOpenDialog()}
+                data-tour="switches-add"
               >
-                {scanning ? 'Scanning...' : 'Start Scan'}
+                Add Switch
               </Button>
-            </span>
-          </Tooltip>
-          <Tooltip title="Add a new switch to the inventory" describeChild>
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => handleOpenDialog()}
-              data-tour="switches-add"
-            >
-              Add Switch
-            </Button>
-          </Tooltip>
-          <Tooltip title="Import switches from a CSV, JSON, or YAML file">
-            <Button
-              variant="outlined"
-              startIcon={<FileUploadIcon />}
-              onClick={() => setImportDialogOpen(true)}
-              data-tour="switches-import"
-            >
-              Import switches
-            </Button>
-          </Tooltip>
+            </Tooltip>
+          )}
+          {canWrite && (
+            <Tooltip title="Import switches from a CSV, JSON, or YAML file">
+              <Button
+                variant="outlined"
+                startIcon={<FileUploadIcon />}
+                onClick={() => setImportDialogOpen(true)}
+                data-tour="switches-import"
+              >
+                Import switches
+              </Button>
+            </Tooltip>
+          )}
           <Tooltip title="Refresh the switch list">
             <span>
               <Button
@@ -583,7 +601,7 @@ export const Switches: React.FC<SwitchesProps> = ({
         </Box>
       </Box>
       {/* Bulk rotation action bar */}
-      {!isMobile && selectedRowIds.length > 0 && (
+      {!isMobile && canWrite && selectedRowIds.length > 0 && (
         <Box
           sx={{
             display: 'flex',
@@ -639,7 +657,11 @@ export const Switches: React.FC<SwitchesProps> = ({
         <Paper sx={{ width: '100%' }} data-tour="switches-grid">
           <EmptyState
             title="No switches configured"
-            description="Add a switch to start scanning your network."
+            description={
+              canWrite
+                ? 'Add a switch to start scanning your network.'
+                : 'Ask an administrator to add a switch.'
+            }
           />
         </Paper>
       ) : (
@@ -648,7 +670,7 @@ export const Switches: React.FC<SwitchesProps> = ({
             rows={filteredSwitches}
             columns={columns}
             loading={loading}
-            checkboxSelection
+            checkboxSelection={canWrite}
             rowSelectionModel={selectionModel}
             onRowSelectionModelChange={(model: GridRowSelectionModel) => {
               setSelectionModel(model);

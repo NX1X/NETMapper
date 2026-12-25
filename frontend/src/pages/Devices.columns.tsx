@@ -77,10 +77,20 @@ export interface DeviceColumnCallbacks {
   onNavigate?: (page: string, params?: Record<string, string>) => void;
   onKindMenuOpen: (anchor: HTMLElement, device: Device) => void;
   tagMap: TagMap;
+  /**
+   * False drops the Delete column and makes the Kind chip read-only
+   * (no `devices:write`). Defaults to true.
+   */
+  canWrite?: boolean;
 }
 
 export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>[] {
-  const { onDelete, onViewHistory, onNavigate, onKindMenuOpen, tagMap } = cb;
+  const columns = buildDeviceColumns(cb);
+  return cb.canWrite === false ? columns.filter((c) => c.field !== 'actions') : columns;
+}
+
+function buildDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>[] {
+  const { onDelete, onViewHistory, onNavigate, onKindMenuOpen, tagMap, canWrite = true } = cb;
 
   return [
     {
@@ -367,10 +377,14 @@ export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>
         <DeviceKindChip
           kind={params.row.device_kind}
           size="small"
-          onClick={(e) => {
-            e.stopPropagation();
-            onKindMenuOpen(e.currentTarget as HTMLElement, params.row);
-          }}
+          onClick={
+            canWrite
+              ? (e) => {
+                  e.stopPropagation();
+                  onKindMenuOpen(e.currentTarget as HTMLElement, params.row);
+                }
+              : undefined
+          }
         />
       ),
     },

@@ -49,7 +49,8 @@ import PsychologyIcon from '@mui/icons-material/Psychology';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import RocketLaunchIcon from '@mui/icons-material/RocketLaunch';
 import { switchApi, notificationChannelApi, aiConfigApi, welcomeApi, sampleAlertRulesApi } from '../services/api';
-import type { AIProvider } from '../types';
+import type { AIProvider, PermissionKey } from '../types';
+import { usePermissions } from '../hooks/usePermissions';
 import { DEVICE_TYPES } from '../types';
 import { buildEmailChannelConfig, recipientsError } from '../utils/emailChannel';
 
@@ -58,12 +59,17 @@ import { buildEmailChannelConfig, recipientsError } from '../utils/emailChannel'
 // lets us skip the network round-trip on subsequent loads.
 const DISMISSED_KEY = 'netmapper.first_run_dismissed';
 
-const STEPS = [
-  'Welcome',
-  'Add a switch',
-  'Configure email',
-  'Connect AI',
-  'Done',
+type WizardStepId = 'welcome' | 'switch' | 'email' | 'ai' | 'done';
+
+// Each form step needs the permission of the API it calls. The wizard
+// leaves out the steps the user cannot do (App.tsx opens it only for
+// users with switches:write).
+const STEPS: Array<{ id: WizardStepId; label: string; requires?: PermissionKey }> = [
+  { id: 'welcome', label: 'Welcome' },
+  { id: 'switch', label: 'Add a switch', requires: 'switches:write' },
+  { id: 'email', label: 'Configure email', requires: 'notifications:manage' },
+  { id: 'ai', label: 'Connect AI', requires: 'ai:query' },
+  { id: 'done', label: 'Done' },
 ];
 
 const AI_PROVIDERS: Array<{ value: AIProvider; label: string }> = [
@@ -113,7 +119,7 @@ const StepWelcome: React.FC = () => (
     <Typography variant="body2" sx={{
       color: "text.secondary"
     }}>
-      This quick setup walks you through the four optional steps to get the most
+      This quick setup walks you through a few optional steps to get the most
       out of NETMapper. You can skip any step and come back later from the
       Dashboard.
     </Typography>
@@ -613,6 +619,8 @@ interface StepDoneProps {
   alertRulesAdded: boolean;
   alertRulesLoading: boolean;
   alertRulesError: string | null;
+  /** False hides the starter-rules offer (no `alert_rules:write`). */
+  canAddAlertRules: boolean;
 }
 
 const StepDone: React.FC<StepDoneProps> = ({
@@ -620,6 +628,7 @@ const StepDone: React.FC<StepDoneProps> = ({
   alertRulesAdded,
   alertRulesLoading,
   alertRulesError,
+  canAddAlertRules,
 }) => (
   <Box>
     <Box
@@ -638,6 +647,7 @@ const StepDone: React.FC<StepDoneProps> = ({
       Click <strong>Finish</strong> to start using NETMapper. You can revisit
       any setup step via the setup status card on your Dashboard.
     </Typography>
+    {canAddAlertRules && (
     <Box sx={{
       mt: 2
     }}>
@@ -687,6 +697,7 @@ const StepDone: React.FC<StepDoneProps> = ({
         </>
       )}
     </Box>
+    )}
   </Box>
 );
 
@@ -697,6 +708,9 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = ({ open, onClose })
   const [alertRulesAdded, setAlertRulesAdded] = useState(false);
   const [alertRulesLoading, setAlertRulesLoading] = useState(false);
   const [alertRulesError, setAlertRulesError] = useState<string | null>(null);
+  const { can } = usePermissions();
+  const steps = STEPS.filter((s) => !s.requires || can(s.requires));
+  const lastIndex = steps.length - 1;
 
   // Bug fix 2026-07-04: previously Next and Skip were literally identical
   // (both incremented the step). Now:
@@ -708,8 +722,8 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = ({ open, onClose })
   //     semantics are visible to the user.
   //   - handleBack is new - lets the user return to a prior step to
   //     review or redo.
-  const handleNext = () => setActiveStep((s) => Math.min(s + 1, STEPS.length - 1));
-  const handleSkip = () => setActiveStep((s) => Math.min(s + 1, STEPS.length - 1));
+  const handleNext = () => setActiveStep((s) => Math.min(s + 1, lastIndex));
+  const handleSkip = () => setActiveStep((s) => Math.min(s + 1, lastIndex));
   const handleBack = () => setActiveStep((s) => Math.max(s - 1, 0));
 
   const handleFinish = async () => {
@@ -755,22 +769,23 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = ({ open, onClose })
   }, [open]);
 
   const renderStep = () => {
-    switch (activeStep) {
-      case 0:
+    switch (steps[activeStep]?.id) {
+      case 'welcome':
         return <StepWelcome />;
-      case 1:
+      case 'switch':
         return <StepCreateSwitch onCreated={handleNext} />;
-      case 2:
+      case 'email':
         return <StepConfigureSmtp onCreated={handleNext} />;
-      case 3:
+      case 'ai':
         return <StepConnectAI onCreated={handleNext} />;
-      case 4:
+      case 'done':
         return (
           <StepDone
             onAddAlertRules={handleAddAlertRules}
             alertRulesAdded={alertRulesAdded}
             alertRulesLoading={alertRulesLoading}
             alertRulesError={alertRulesError}
+            canAddAlertRules={can('alert_rules:write')}
           />
         );
       default:
@@ -778,7 +793,7 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = ({ open, onClose })
     }
   };
 
-  const isLastStep = activeStep === STEPS.length - 1;
+  const isLastStep = activeStep === lastIndex;
 
   return (
     <Dialog
@@ -795,9 +810,9 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = ({ open, onClose })
       </DialogTitle>
       <DialogContent dividers>
         <Stepper activeStep={activeStep} alternativeLabel sx={{ mb: 3 }}>
-          {STEPS.map((label) => (
-            <Step key={label}>
-              <StepLabel>{label}</StepLabel>
+          {steps.map((step) => (
+            <Step key={step.id}>
+              <StepLabel>{step.label}</StepLabel>
             </Step>
           ))}
         </Stepper>

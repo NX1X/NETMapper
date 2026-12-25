@@ -6,6 +6,8 @@
 //
 // localStorage key pattern: netmapper.tour_seen.<pageKey>
 
+import type { PermissionKey } from '../types';
+
 export interface TourStep {
   /** CSS selector for the element to highlight. */
   targetSelector: string;
@@ -15,6 +17,8 @@ export interface TourStep {
   body: string;
   /** Which side of the target the floating card should prefer. */
   placement: 'top' | 'bottom' | 'left' | 'right';
+  /** Permission the step's control needs; the step is dropped without it. */
+  requires?: PermissionKey;
 }
 
 const TOUR_SEEN_PREFIX = 'netmapper.tour_seen.';
@@ -36,6 +40,7 @@ const TOURS: Record<string, TourStep[]> = {
       title: 'Start a scan',
       body: 'Click "Start Scan" to immediately run a discovery scan against all active switches. The AppBar progress chip updates in real time.',
       placement: 'bottom',
+      requires: 'scan:trigger',
     },
     {
       targetSelector: '[data-tour="dashboard-customize"]',
@@ -80,6 +85,7 @@ const TOURS: Record<string, TourStep[]> = {
       title: 'Re-classify',
       body: 'Re-run the vendor and OS classifier across all devices. Useful after adding new OUI data or custom rules.',
       placement: 'bottom',
+      requires: 'devices:write',
     },
     {
       targetSelector: '[data-tour="devices-grid"]',
@@ -94,18 +100,21 @@ const TOURS: Record<string, TourStep[]> = {
       title: 'Add a switch',
       body: 'Click "Add Switch" to open the form. Enter the name, IP address, SSH credentials, and device type. NETMapper will auto-detect the vendor on the first scan.',
       placement: 'bottom',
+      requires: 'switches:write',
     },
     {
       targetSelector: '[data-tour="switches-import"]',
       title: 'Bulk import',
       body: 'Import switches from a CSV, JSON, or YAML file. Use the "Dry-run preview" step to validate before committing.',
       placement: 'bottom',
+      requires: 'switches:write',
     },
     {
       targetSelector: '[data-tour="switches-scan"]',
       title: 'Start a scan',
       body: 'Trigger an immediate scan of all active switches. Progress is shown in the AppBar chip at the top of the page.',
       placement: 'bottom',
+      requires: 'scan:trigger',
     },
     {
       targetSelector: '[data-tour="switches-grid"]',
@@ -178,12 +187,14 @@ const TOURS: Record<string, TourStep[]> = {
       title: 'Create a schedule',
       body: 'Click "Add Schedule" to open the form. Enter a cron expression and choose whether the schedule is enabled.',
       placement: 'bottom',
+      requires: 'schedules:manage',
     },
     {
       targetSelector: '[data-tour="schedules-toggle"]',
       title: 'Enable / disable',
       body: 'Toggle the active switch on any row to pause a schedule without deleting it.',
       placement: 'left',
+      requires: 'schedules:manage',
     },
     {
       targetSelector: '[data-tour="schedules-next-run"]',
@@ -196,6 +207,7 @@ const TOURS: Record<string, TourStep[]> = {
       title: 'Delete a schedule',
       body: 'Click the trash icon to permanently remove a schedule. This does not affect scans that have already run.',
       placement: 'left',
+      requires: 'schedules:manage',
     },
   ],
 };
@@ -204,9 +216,19 @@ const TOURS: Record<string, TourStep[]> = {
 // Exported helpers
 // ---------------------------------------------------------------------------
 
-/** Returns the tour steps for the given page key, or null if none are defined. */
-export function getTourForPage(page: string): TourStep[] | null {
-  return TOURS[page] ?? null;
+/**
+ * Returns the tour steps for the given page key, or null if none are defined.
+ * With `can`, steps whose control needs a permission the user lacks are left
+ * out, so a tour never points at a hidden button.
+ */
+export function getTourForPage(
+  page: string,
+  can?: (key: PermissionKey) => boolean,
+): TourStep[] | null {
+  const steps = TOURS[page];
+  if (!steps) return null;
+  if (!can) return steps;
+  return steps.filter((s) => !s.requires || can(s.requires));
 }
 
 /** Marks a tour as seen in localStorage so it does not auto-play again. */

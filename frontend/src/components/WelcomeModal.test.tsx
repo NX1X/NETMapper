@@ -14,6 +14,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WelcomeModal } from './WelcomeModal';
 import { WELCOME_GUIDE_LINKS } from '../data/page-help';
+import { ADMIN, VIEWER, asUser } from '../test/permissions';
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -188,5 +189,29 @@ describe('<WelcomeModal />', () => {
       'https://github.com/NX1X/NETMapper/blob/main/docs/admin/first-time-setup.md'
     );
     expect(docLink).toHaveAttribute('target', '_blank');
+  });
+});
+
+describe('<WelcomeModal /> - permissions', () => {
+  it('does not tell a viewer to add a switch or run a scan', () => {
+    render(<WelcomeModal open onClose={vi.fn()} onNavigate={vi.fn()} />, {
+      wrapper: asUser(VIEWER),
+    });
+    const items = within(screen.getByRole('list')).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(within(items[0]).getByRole('heading', { name: /browse the switches/i })).toBeInTheDocument();
+    expect(within(items[1]).getByRole('heading', { name: /follow the scans/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /add your first switch/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /run a scan/i })).not.toBeInTheDocument();
+    // Navigation stays: Switches is a read-only page.
+    expect(screen.getByRole('button', { name: /go to switches/i })).toBeInTheDocument();
+  });
+
+  it('gives an admin the set-up steps', () => {
+    render(<WelcomeModal open onClose={vi.fn()} onNavigate={vi.fn()} />, {
+      wrapper: asUser(ADMIN),
+    });
+    expect(screen.getByRole('heading', { name: /add your first switch/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /run a scan/i })).toBeInTheDocument();
   });
 });
