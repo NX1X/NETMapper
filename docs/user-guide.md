@@ -197,3 +197,28 @@ server, not from your browser.
 - A run continues in the background. Its result appears in **Recent runs**,
   also after you open another page.
 - The tools need the `tools:run` permission (admin and operator by default).
+
+## Print and PDF
+
+Print a page for an audit or a change window, or save it as a PDF from the
+browser's print dialog. No extra software is needed.
+
+- Pages that print well: Dashboard, Switches, Switch detail, Devices, Alerts
+  and the inventory report.
+- To print, select **Print** on the page, or press Ctrl+P (Cmd+P on a Mac).
+  To get a PDF, pick "Save as PDF" as the printer.
+- Inventory report: on the Dashboard, select **Inventory report**. The page
+  shows the counts, the switch list, the last scan time and the open alerts.
+  Select **Print report**. It lists at most 100 switches and 25 open alerts,
+  so it stays about one page.
+- Switches, Devices and Alerts print every row of the current filter, not
+  only the visible page. The caption names the filter. A list prints at most
+  2,000 rows; a note says how many rows were left out.
+- Switch detail prints the details, the SSH host key, all ports and the
+  LLDP/CDP neighbors of the switch.
+- Paper is black on white, also in dark mode. The side menu, the top bar,
+  buttons, the accessibility widget and the back-to-top button are left
+  out. Table headers repeat on each page and a row never splits across
+  pages. Link addresses are not printed.
+- The last line says "NETMapper <version>, printed <date>", and the
+  organisation name if one is set.
