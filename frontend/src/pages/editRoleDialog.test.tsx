@@ -6,7 +6,6 @@
 //   - Non-system role: permissions are editable (checkboxes enabled).
 //   - Saving calls rbacApi.updateRole with the right payload.
 
-import React from 'react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Admin } from './Admin';

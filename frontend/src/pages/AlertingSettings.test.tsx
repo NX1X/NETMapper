@@ -113,7 +113,7 @@ const mockRules = [
     throttle_per_minute: null,
     created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z' },
   { id: 2, name: 'Fail rule', alert_type: 'scan.failed', severity: 'critical',
-    is_active: true, notification_channel_ids: [], conditions: null, description: null,
+    is_active: true, notification_channel_ids: [] as number[], conditions: null, description: null,
     throttle_per_minute: 5,
     created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z' },
   { id: 3, name: 'New device rule', alert_type: 'device.new', severity: 'info',

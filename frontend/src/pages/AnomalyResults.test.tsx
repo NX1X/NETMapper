@@ -37,7 +37,7 @@ const mockAnomalyApi = anomalyApi as {
   scan: ReturnType<typeof vi.fn>;
   getAlerts: ReturnType<typeof vi.fn>;
 };
-const mockAlertApi = alertApi as {
+const mockAlertApi = alertApi as unknown as {
   acknowledge: ReturnType<typeof vi.fn>;
 };
 

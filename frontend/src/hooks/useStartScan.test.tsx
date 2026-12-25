@@ -33,6 +33,7 @@ const mockGetStatus = scanApi.getStatus as ReturnType<typeof vi.fn>;
 
 /** Helper: a minimal ScanProgress-shaped object with status 'success'. */
 const makeProgress = (overrides: Partial<{
+  scan_id: number;
   status: string;
   switches_done: number;
   switches_total: number;

@@ -29,6 +29,11 @@ version number means and how deprecations work.
   audit row, and when a route is missing from the permissions map.
 
 ### Changed
+- **CI: the frontend test files are type-checked.** The "Frontend tests"
+  job runs `tsc -p tsconfig.test.json`, with the same strict options as the
+  app code. The 62 type errors in the test files (unused imports, fixtures
+  that did not match their types) are fixed. One fixture now uses string
+  VLAN ids, as the type says.
 - **CI: the migration check is named "Alembic on Postgres 18".** The job
   already ran on PostgreSQL 18; only its old name said 16.
 - Every 429 response has a `Retry-After` header. The "tool busy" 429 of

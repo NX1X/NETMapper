@@ -60,7 +60,8 @@ const SWITCH = { id: 1, name: 'core-sw-01', ip_address: '10.0.0.1' };
 
 const SCHEDULE = {
   id: 1,
-  switch_id: 1,
+  // number | null so the all-switches fixture below fits the same shape.
+  switch_id: 1 as number | null,
   interval_seconds: 300,
   enabled: true,
   target_all_switches: false,

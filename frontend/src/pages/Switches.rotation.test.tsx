@@ -8,7 +8,6 @@
 //   5. Error toast is shown when the API call fails
 //   6. Selection is cleared after a successful rotate
 
-import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Switches } from './Switches';

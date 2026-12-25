@@ -11,7 +11,6 @@
 //   - Refresh-leases surfaces the returned count.
 //   - Delete calls dhcpSourceApi.remove after confirm.
 
-import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +40,7 @@ vi.mock('date-fns', async () => {
 
 import { DhcpSources } from './DhcpSources';
 import { dhcpSourceApi, sshHostKeyApi } from '../services/api';
+import type { DhcpSource } from '../types';
 
 const mockedList = vi.mocked(dhcpSourceApi.list);
 const mockedKinds = vi.mocked(dhcpSourceApi.kinds);
@@ -48,17 +48,21 @@ const mockedTest = vi.mocked(dhcpSourceApi.test);
 const mockedRefresh = vi.mocked(dhcpSourceApi.refresh);
 const mockedRemove = vi.mocked(dhcpSourceApi.remove);
 
-const _row = (overrides: Record<string, unknown> = {}) => ({
+const _row = (overrides: Partial<DhcpSource> = {}): DhcpSource => ({
   id: 1,
   name: 'core-kea',
   kind: 'kea',
   hostname: 'kea.example.test',
   port: 8000,
   username: 'ops',
+  has_password: false,
   transport: null,
+  extra: null,
   is_active: true,
-  last_seen_at: null,
+  last_seen: null,
   last_error: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
   ...overrides,
 });
 

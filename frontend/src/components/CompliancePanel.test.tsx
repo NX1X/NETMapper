@@ -7,7 +7,6 @@
 //   4. The days field is passed through to both API calls.
 //   5. Errors from API calls surface as error toasts.
 
-import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
