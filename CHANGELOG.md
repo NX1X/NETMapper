@@ -10,6 +10,13 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+
+- CI: the "Frontend tests" job now type-checks the frontend test files
+  (`tsc -p tsconfig.test.json`), with the same strict options as the app
+  code. The test files had 62 type errors (unused imports, fixtures that
+  did not match their types); they are fixed, and no test assertion changed.
+
 ## [0.3.0] - 2026-12-25
 
 0.3.0 gives the whole web app a new look: new colours, fonts, buttons,

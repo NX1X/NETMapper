@@ -137,6 +137,11 @@ jobs:
       - name: Type check
         run: npx --no-install tsc -b
 
+      # tsc -b skips the test files (tsconfig.app.json excludes them), and
+      # vitest strips types without checking them. Same strict options.
+      - name: Type check test files
+        run: npx --no-install tsc -p tsconfig.test.json
+
       - name: Unit tests (vitest)
         run: npm test
 
