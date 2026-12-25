@@ -3,7 +3,7 @@
 // and the graph was unreadable. These pin the background and the text colour
 // to the theme instead.
 
-import React from 'react';
+import type { ComponentProps } from 'react';
 import { render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material';
 import { describe, expect, it } from 'vitest';
@@ -23,7 +23,7 @@ function renderNode(mode: 'light' | 'dark', data: Record<string, unknown> = {}) 
     xPos: 0,
     yPos: 0,
     zIndex: 0,
-  } as never;
+  } as unknown as ComponentProps<typeof SwitchNode>;
   const { container } = render(
     <ThemeProvider theme={theme}>
       <ReactFlowProvider>

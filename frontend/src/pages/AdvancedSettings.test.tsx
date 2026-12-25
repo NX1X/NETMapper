@@ -6,7 +6,6 @@
 // .env value" (null) once a stored value overrides it, saving must send only
 // the fields that changed, and a rejected save must not look saved.
 
-import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

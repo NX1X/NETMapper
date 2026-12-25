@@ -5,7 +5,6 @@
 //   - Clicking it opens the AssignRoleDialog with a role selector.
 //   - Selecting a role and clicking Save calls rbacApi.assignRoleToUser.
 
-import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -6,7 +6,6 @@
 //   - Filling and saving a Checkpoint config calls notificationChannelApi.create.
 //   - Test connection button calls notificationChannelApi.test.
 
-import React from 'react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Admin } from './Admin';

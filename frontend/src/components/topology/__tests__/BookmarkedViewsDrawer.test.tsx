@@ -6,7 +6,6 @@
 // need the whole PreferencesProvider stack; that hook has its own test
 // suite (usePreference.test.ts).
 
-import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -32,14 +31,15 @@ vi.mock('../../../hooks/usePreference', () => ({
 // Fixtures
 // ---------------------------------------------------------------------------
 
-const baseFilters = { query: '', vlans: [] as number[] };
+// TopologyFilters.vlans holds VLAN ids as strings (as parsed from the URL hash).
+const baseFilters = { query: '', vlans: [] as string[] };
 const baseZoom = 1;
 const basePan = { x: 0, y: 0 };
 
 const mkBookmark = (overrides: Partial<BookmarkEntry> = {}): BookmarkEntry => ({
   id: overrides.id ?? 'b1',
   name: overrides.name ?? 'My core',
-  filters: overrides.filters ?? { query: 'core', vlans: [10, 20] },
+  filters: overrides.filters ?? { query: 'core', vlans: ['10', '20'] },
   zoom: overrides.zoom ?? 1.5,
   pan: overrides.pan ?? { x: 100, y: 50 },
   savedAt: overrides.savedAt ?? '2026-06-01T10:00:00Z',
@@ -131,7 +131,7 @@ describe('<BookmarkedViewsDrawer />', () => {
       <BookmarkedViewsDrawer
         open
         onClose={vi.fn()}
-        currentFilters={{ query: 'core', vlans: [10] }}
+        currentFilters={{ query: 'core', vlans: ['10'] }}
         currentZoom={1.2}
         currentPan={{ x: 12, y: 34 }}
         onLoad={vi.fn()}
@@ -145,7 +145,7 @@ describe('<BookmarkedViewsDrawer />', () => {
     const appended = mockSetValue.mock.calls[0][0] as BookmarkEntry[];
     expect(appended).toHaveLength(1);
     expect(appended[0].name).toBe('my-view');
-    expect(appended[0].filters).toEqual({ query: 'core', vlans: [10] });
+    expect(appended[0].filters).toEqual({ query: 'core', vlans: ['10'] });
     expect(appended[0].zoom).toBe(1.2);
     expect(appended[0].pan).toEqual({ x: 12, y: 34 });
   });

@@ -8,7 +8,6 @@
 //   5. Shows an error message when the API call fails.
 //   6. Shows loading placeholders while data is loading.
 
-import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';

@@ -5,14 +5,9 @@
     "types": ["vite/client", "node", "vitest/globals", "@testing-library/jest-dom"],
     "noEmit": true
   },
-  "include": [
-    "src/**/*.test.ts",
-    "src/**/*.test.tsx",
-    "src/**/*.spec.ts",
-    "src/**/*.spec.tsx",
-    "src/**/__tests__/**",
-    "src/test/**",
-    "src"
-  ],
+  // "src" covers the app code and every test file (*.test.ts(x), *.spec.ts(x),
+  // __tests__/ and src/test/), with the same strict options as tsconfig.app.json.
+  // A pattern that ends in "**" is an error (TS5010), so list no test globs here.
+  "include": ["src"],
   "exclude": []
 }

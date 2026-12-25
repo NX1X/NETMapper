@@ -8,7 +8,6 @@
 //   5. Passes correct switchId and limit to the API
 //   6. Defaults limit to 200 when not provided
 
-import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { PortHistoryTable } from './PortHistoryTable';
