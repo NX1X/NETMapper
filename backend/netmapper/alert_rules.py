@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -923,7 +924,7 @@ def _growth_pct(conds: Mapping[str, Any]) -> float:
         value = float(raw)
     except (TypeError, ValueError):
         return DEFAULT_ARP_GROWTH_PCT
-    if value != value or value < 0:  # NaN or negative
+    if math.isnan(value) or value < 0:
         return DEFAULT_ARP_GROWTH_PCT
     return value
 
@@ -1269,11 +1270,13 @@ def check_offline_rules(db: Session, now: Optional[datetime] = None) -> int:
             # The check runs every minute. Over the cap, only the first run
             # of an outage wave adds the "and N more" summary; later runs
             # send the devices left over without a new summary.
-            with_summary = not (
+            with_summary = True
+            if (
                 len(items) > MAX_ALERTS_PER_RULE_PER_RUN
                 and wave_start is not None
                 and _has_open_wave_summary(db, rule, wave_start)
-            )
+            ):
+                with_summary = False
             capped = _capped(
                 rule,
                 "device.offline",
