@@ -44,10 +44,9 @@ The plan check runs for all four clouds. The PostgreSQL 18 state check runs
 for AWS and Azure only.
 
 One finding from the first run: the Azure module default
-`postgres_sku = "Standard_B2s"` fails the azurerm 4.81.0 plan check ("is not a
-valid sku name"). The provider wants the tier prefix (`B_Standard_B2s`).
-`ci/terraform-floci/azure/floci.tfvars` sets the prefixed name until the
-module default is fixed.
+`postgres_sku = "Standard_B2s"` failed the azurerm 4.81.0 plan check ("is not a
+valid sku name"). The provider wants the tier prefix, so the default is now
+`B_Standard_B2s`. The check runs with the module default.
 
 ## What it does NOT prove
 

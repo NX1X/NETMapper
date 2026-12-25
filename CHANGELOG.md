@@ -194,6 +194,10 @@ version number means and how deprecations work.
 
 ### Fixed
 
+- **Terraform Azure: the default PostgreSQL SKU was not valid.** The default
+  `postgres_sku = "Standard_B2s"` failed the azurerm plan check ("is not a
+  valid sku name"). The default is now `B_Standard_B2s`, with the tier prefix
+  the provider needs. A custom value needs the prefix too (`B_`, `GP_` or `MO_`).
 - **Topology: the layout is a tree, not a grid.** The core switch (a name
   with "core" or "spine", else the switch with the most switch links) is at
   the top. Its neighbours sit one level below, and so on. External
