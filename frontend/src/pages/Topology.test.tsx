@@ -2,226 +2,157 @@
 //
 // ReactFlow requires a browser canvas context that jsdom cannot provide,
 // so we cannot render the full Topology component in unit tests. Instead
-// we test:
-//   - switchFreshnessColor helper: the correct colour is returned based on
-//     the age of last_scan (< 1h = green, < 24h = amber, old/null = red).
-//   - buildGraph pure function: given switch + neighbor data it produces
-//     the correct node count, edge count, and deduplicates bidirectional
-//     edges into a single edge.
-//   - Topology error state: when usePolling returns an error the component
-//     renders an Alert (tested with the ReactFlowProvider mocked).
+// we test the pure graph model in components/topology/graph.ts:
+//   - freshnessOf: the scan age bucket (< 1h fresh, < 24h aging, older
+//     stale, null never) and its ring style, so freshness has a cue that
+//     is not colour.
+//   - buildGraph: node count, edge count, deduplication of bidirectional
+//     edges, link counts for parallel links.
+//   - layoutTree: a tree from the core switch down (levels), externals
+//     under their switch, unlinked switches in a grid below.
+//   - mergePositions: a re-poll keeps every existing (dragged) position
+//     and only places new nodes.
+//   - chooseHandles / labelPositions: edges use facing node sides, and
+//     sibling labels are staggered.
 //
 // Manual smoke equivalent: open the Topology page, confirm the graph
-// renders, click a switch node and check the side-panel shows neighbors.
-// Refresh and confirm the graph updates.
+// renders as a tree, drag a switch and wait 10 s (it stays), click a
+// switch node and check the side-panel shows neighbors.
 
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-
-// ---------------------------------------------------------------------------
-// Extract and re-implement the pure helpers locally so we can test them
-// without importing ReactFlow (which requires DOM canvas APIs).
-// The implementations must stay in sync with Topology.tsx.
-// ---------------------------------------------------------------------------
-
-import { differenceInHours, differenceInDays } from 'date-fns';
-
-function switchFreshnessColor(lastScan: string | null): string {
-  if (!lastScan) return '#ef5350';
-  const scannedAt = new Date(lastScan);
-  const now = new Date();
-  if (differenceInHours(now, scannedAt) < 1) return '#66bb6a';
-  if (differenceInDays(now, scannedAt) < 1) return '#ffa726';
-  return '#ef5350';
-}
-
-// Minimal type shims matching the real types used by buildGraph.
-interface MinSwitch {
-  id: number;
-  name: string;
-  ip_address: string;
-  device_type: string | null;
-  last_scan: string | null;
-  is_active: boolean;
-}
-
-interface MinNeighbor {
-  id: number;
-  switch_id: number;
-  local_port: string;
-  neighbor_device: string | null;
-  neighbor_port: string | null;
-  neighbor_ip: string | null;
-  neighbor_platform: string | null;
-  neighbor_capabilities: string | null;
-  discovered_at: string;
-  last_seen: string;
-}
-
-// Inline the buildGraph logic from Topology.tsx so we can unit-test it.
-function buildGraph(switches: MinSwitch[], neighbors: MinNeighbor[]) {
-  const switchByIp = new Map<string, number>();
-  switches.forEach((sw) => {
-    switchByIp.set(sw.ip_address, sw.id);
-  });
-
-  const externalNodeMap = new Map<string, { label: string; key: string }>();
-  const getExternalKey = (n: MinNeighbor): string =>
-    `ext:${n.neighbor_device ?? ''}:${n.neighbor_ip ?? ''}`;
-
-  const edgeSeen = new Set<string>();
-  const edges: Array<{ id: string; source: string; target: string }> = [];
-
-  neighbors.forEach((n) => {
-    const sourceSwitchId = n.switch_id;
-    const neighborSwitchId = n.neighbor_ip
-      ? switchByIp.get(n.neighbor_ip)
-      : undefined;
-
-    const sourceNodeId = `sw-${sourceSwitchId}`;
-    let targetNodeId: string;
-
-    if (neighborSwitchId !== undefined) {
-      targetNodeId = `sw-${neighborSwitchId}`;
-    } else {
-      const extKey = getExternalKey(n);
-      if (!externalNodeMap.has(extKey)) {
-        externalNodeMap.set(extKey, {
-          label: n.neighbor_device ?? n.neighbor_ip ?? 'Unknown',
-          key: extKey,
-        });
-      }
-      targetNodeId = `ext-${extKey}`;
-    }
-
-    const [a, b] = [sourceNodeId, targetNodeId].sort();
-    const edgeKey = `${a}|${b}`;
-    if (edgeSeen.has(edgeKey)) return;
-    edgeSeen.add(edgeKey);
-
-    edges.push({ id: `edge-${edgeKey}`, source: sourceNodeId, target: targetNodeId });
-  });
-
-  const SWITCH_COLS = 4;
-  const SWITCH_X_GAP = 240;
-  const SWITCH_Y_GAP = 160;
-  const EXTERNAL_Y_START = SWITCH_Y_GAP * Math.ceil(switches.length / SWITCH_COLS) + 80;
-  const EXTERNAL_X_GAP = 200;
-
-  const nodes: Array<{ id: string; type: string; position: { x: number; y: number } }> = [];
-
-  switches.forEach((sw, idx) => {
-    const col = idx % SWITCH_COLS;
-    const row = Math.floor(idx / SWITCH_COLS);
-    nodes.push({
-      id: `sw-${sw.id}`,
-      type: 'switchNode',
-      position: { x: col * SWITCH_X_GAP + 40, y: row * SWITCH_Y_GAP + 40 },
-    });
-  });
-
-  let extIdx = 0;
-  externalNodeMap.forEach((ext) => {
-    const col = extIdx % SWITCH_COLS;
-    const row = Math.floor(extIdx / SWITCH_COLS);
-    nodes.push({
-      id: `ext-${ext.key}`,
-      type: 'externalNode',
-      position: { x: col * EXTERNAL_X_GAP + 40, y: EXTERNAL_Y_START + row * 120 },
-    });
-    extIdx++;
-  });
-
-  return { nodes, edges };
-}
+import type { Node } from 'reactflow';
+import {
+  FRESHNESS,
+  buildGraph,
+  chooseHandles,
+  freshnessOf,
+  labelPositions,
+  layoutTree,
+  linkStrokeWidth,
+  mergePositions,
+  shortPortName,
+  type GraphNeighbor,
+  type GraphSwitch,
+} from '../components/topology/graph';
 
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
 
-const SW_A: MinSwitch = {
+const SW_A: GraphSwitch = {
   id: 1,
   name: 'sw-a',
   ip_address: '10.0.0.1',
   device_type: 'cisco_ios',
   last_scan: null,
-  is_active: true,
 };
 
-const SW_B: MinSwitch = {
+const SW_B: GraphSwitch = {
   id: 2,
   name: 'sw-b',
   ip_address: '10.0.0.2',
   device_type: 'aruba_aoscx',
   last_scan: new Date().toISOString(),
-  is_active: true,
 };
 
-const NEIGHBOR_A_TO_B: MinNeighbor = {
-  id: 1,
+const NEIGHBOR_A_TO_B: GraphNeighbor = {
   switch_id: 1,
   local_port: 'Gi0/1',
   neighbor_device: 'sw-b',
   neighbor_port: 'Gi0/0',
   neighbor_ip: '10.0.0.2',
-  neighbor_platform: null,
-  neighbor_capabilities: null,
-  discovered_at: new Date().toISOString(),
-  last_seen: new Date().toISOString(),
 };
 
-const NEIGHBOR_B_TO_A: MinNeighbor = {
-  id: 2,
+const NEIGHBOR_B_TO_A: GraphNeighbor = {
   switch_id: 2,
   local_port: 'Gi0/0',
   neighbor_device: 'sw-a',
   neighbor_port: 'Gi0/1',
   neighbor_ip: '10.0.0.1',
-  neighbor_platform: null,
-  neighbor_capabilities: null,
-  discovered_at: new Date().toISOString(),
-  last_seen: new Date().toISOString(),
 };
 
-const EXTERNAL_NEIGHBOR: MinNeighbor = {
-  id: 3,
+const EXTERNAL_NEIGHBOR: GraphNeighbor = {
   switch_id: 1,
   local_port: 'Gi0/2',
   neighbor_device: 'external-router',
   neighbor_port: 'eth0',
   neighbor_ip: '192.168.1.1',
-  neighbor_platform: null,
-  neighbor_capabilities: null,
-  discovered_at: new Date().toISOString(),
-  last_seen: new Date().toISOString(),
 };
 
+function sw(id: number, name: string): GraphSwitch {
+  return { id, name, ip_address: `10.0.${id}.1`, device_type: 'cisco_ios', last_scan: null };
+}
+
+function link(from: number, to: number, localPort: string, remotePort: string): GraphNeighbor {
+  return {
+    switch_id: from,
+    local_port: localPort,
+    neighbor_device: `sw-${to}`,
+    neighbor_port: remotePort,
+    neighbor_ip: `10.0.${to}.1`,
+  };
+}
+
+// A small campus: core (1) with two distribution switches (2, 3), each with
+// two access switches; plus one switch with no LLDP link at all (8).
+const CAMPUS_SWITCHES = [
+  sw(4, 'access-1'),
+  sw(2, 'dist-1'),
+  sw(5, 'access-2'),
+  sw(1, 'core-1'),
+  sw(3, 'dist-2'),
+  sw(6, 'access-3'),
+  sw(7, 'access-4'),
+  sw(8, 'lab-switch'),
+];
+const CAMPUS_LINKS = [
+  link(2, 1, 'Uplink1', 'Downlink10'),
+  link(3, 1, 'Uplink1', 'Downlink11'),
+  link(4, 2, 'Gi1/0/48', 'Gi1/0/1'),
+  link(5, 2, 'Gi1/0/48', 'Gi1/0/2'),
+  link(6, 3, 'Gi1/0/48', 'Gi1/0/1'),
+  link(7, 3, 'Gi1/0/48', 'Gi1/0/2'),
+];
+
+const posOf = (nodes: Node[], id: string) => nodes.find((n) => n.id === id)!.position;
+
 // ---------------------------------------------------------------------------
-// switchFreshnessColor tests
+// Freshness
 // ---------------------------------------------------------------------------
 
-describe('switchFreshnessColor', () => {
-  it('returns red (#ef5350) when lastScan is null (never scanned)', () => {
-    expect(switchFreshnessColor(null)).toBe('#ef5350');
+describe('freshnessOf', () => {
+  it('is "never" when lastScan is null', () => {
+    expect(freshnessOf(null)).toBe('never');
   });
 
-  it('returns green (#66bb6a) when scanned less than 1 hour ago', () => {
+  it('is "fresh" when scanned less than 1 hour ago', () => {
     const thirtyMinsAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-    expect(switchFreshnessColor(thirtyMinsAgo)).toBe('#66bb6a');
+    expect(freshnessOf(thirtyMinsAgo)).toBe('fresh');
   });
 
-  it('returns amber (#ffa726) when scanned between 1 and 24 hours ago', () => {
+  it('is "aging" when scanned between 1 and 24 hours ago', () => {
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
-    expect(switchFreshnessColor(twoHoursAgo)).toBe('#ffa726');
+    expect(freshnessOf(twoHoursAgo)).toBe('aging');
   });
 
-  it('returns red (#ef5350) when scanned more than 24 hours ago', () => {
+  it('is "stale" when scanned more than 24 hours ago', () => {
     const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-    expect(switchFreshnessColor(twoDaysAgo)).toBe('#ef5350');
+    expect(freshnessOf(twoDaysAgo)).toBe('stale');
+  });
+
+  it('gives fresh, aging and stale three different ring styles (the cue that is not colour)', () => {
+    expect(FRESHNESS.fresh.ring).toBe('solid');
+    expect(FRESHNESS.aging.ring).toBe('dashed');
+    expect(FRESHNESS.stale.ring).toBe('dotted');
+    const rings = new Set([FRESHNESS.fresh.ring, FRESHNESS.aging.ring, FRESHNESS.stale.ring]);
+    expect(rings.size).toBe(3);
+    // Every bucket has words for the legend and the icon label.
+    Object.values(FRESHNESS).forEach((f) => expect(f.label.length).toBeGreaterThan(5));
   });
 });
 
 // ---------------------------------------------------------------------------
-// buildGraph tests
+// buildGraph
 // ---------------------------------------------------------------------------
 
 describe('buildGraph', () => {
@@ -248,12 +179,16 @@ describe('buildGraph', () => {
   it('creates a single edge for a managed-switch neighbor relationship', () => {
     const { edges } = buildGraph([SW_A, SW_B], [NEIGHBOR_A_TO_B]);
     expect(edges).toHaveLength(1);
+    expect(edges[0].animated).toBe(false);
+    expect(edges[0].type).toBe('portEdge');
   });
 
   it('deduplicates bidirectional edges into a single edge', () => {
     // NEIGHBOR_A_TO_B and NEIGHBOR_B_TO_A describe the same link from each end.
     const { edges } = buildGraph([SW_A, SW_B], [NEIGHBOR_A_TO_B, NEIGHBOR_B_TO_A]);
     expect(edges).toHaveLength(1);
+    // One physical link, seen from both ends.
+    expect(edges[0].data?.linkCount).toBe(1);
   });
 
   it('creates separate edges for distinct links on the same switch', () => {
@@ -261,21 +196,184 @@ describe('buildGraph', () => {
     expect(edges).toHaveLength(2);
   });
 
-  it('switch nodes are positioned in a 4-column grid', () => {
-    const fiveSwitches = Array.from({ length: 5 }, (_, i) => ({
-      ...SW_A,
-      id: i + 1,
-      name: `sw-${i + 1}`,
-      ip_address: `10.0.${i}.1`,
-    }));
-    const { nodes } = buildGraph(fiveSwitches, []);
-    const switchNodes = nodes.filter((n) => n.type === 'switchNode');
-    // Fifth switch wraps to second row, first column.
-    const fifthNode = switchNodes.find((n) => n.id === 'sw-5');
-    expect(fifthNode).toBeDefined();
-    // col = 4 % 4 = 0, row = 1 -> x = 40, y = 160 + 40 = 200
-    expect(fifthNode?.position.x).toBe(40);
-    expect(fifthNode?.position.y).toBe(200);
+  it('counts parallel links between two switches and widens the line', () => {
+    const second = { ...NEIGHBOR_A_TO_B, local_port: 'Gi0/3', neighbor_port: 'Gi0/4' };
+    const { edges } = buildGraph([SW_A, SW_B], [NEIGHBOR_A_TO_B, NEIGHBOR_B_TO_A, second]);
+    expect(edges).toHaveLength(1);
+    expect(edges[0].data?.linkCount).toBe(2);
+    expect(edges[0].label).toContain('(+1)');
+    expect(linkStrokeWidth(1)).toBe(1.5);
+    expect(linkStrokeWidth(2)).toBeGreaterThan(linkStrokeWidth(1));
+    expect(linkStrokeWidth(20)).toBe(4.5);
+  });
+
+  it('shortens long interface names on the edge label', () => {
+    expect(shortPortName('GigabitEthernet1/0/24')).toBe('Gi1/0/24');
+    expect(shortPortName('TenGigabitEthernet1/1/1')).toBe('Te1/1/1');
+    expect(shortPortName('Uplink1')).toBe('Uplink1');
+    const { edges } = buildGraph(
+      [SW_A, SW_B],
+      [{ ...NEIGHBOR_A_TO_B, local_port: 'GigabitEthernet0/1', neighbor_port: 'TenGigabitEthernet1/0/1' }],
+    );
+    expect(edges[0].data?.localPort).toBe('Gi0/1');
+    expect(edges[0].data?.remotePort).toBe('Te1/0/1');
+    // The full names stay in the label (title, Mermaid export).
+    expect(edges[0].label).toBe('GigabitEthernet0/1 -> TenGigabitEthernet1/0/1');
+  });
+
+  it('ignores a neighbour row for a switch that is not in the list', () => {
+    const { edges } = buildGraph([SW_B], [NEIGHBOR_A_TO_B]);
+    expect(edges).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tree layout
+// ---------------------------------------------------------------------------
+
+describe('layoutTree (tree levels)', () => {
+  const { nodes, edges } = buildGraph(CAMPUS_SWITCHES, CAMPUS_LINKS);
+  const layout = layoutTree(nodes, edges);
+  const level = (id: string) => layout.get(id)!.level;
+
+  it('puts the core switch at the top level', () => {
+    expect(level('sw-1')).toBe(0);
+  });
+
+  it('puts distribution switches one level down and access switches two levels down', () => {
+    expect(level('sw-2')).toBe(1);
+    expect(level('sw-3')).toBe(1);
+    ['sw-4', 'sw-5', 'sw-6', 'sw-7'].forEach((id) => expect(level(id)).toBe(2));
+  });
+
+  it('places each level lower on the canvas than the one above', () => {
+    expect(posOf(nodes, 'sw-1').y).toBeLessThan(posOf(nodes, 'sw-2').y);
+    expect(posOf(nodes, 'sw-2').y).toBeLessThan(posOf(nodes, 'sw-4').y);
+    expect(posOf(nodes, 'sw-2').y).toBe(posOf(nodes, 'sw-3').y);
+  });
+
+  it('centres a parent over its children', () => {
+    const dist = posOf(nodes, 'sw-2').x;
+    const kids = [posOf(nodes, 'sw-4').x, posOf(nodes, 'sw-5').x];
+    expect(dist).toBeCloseTo((kids[0] + kids[1]) / 2, 0);
+  });
+
+  it('keeps every node in its own space (no two nodes on one spot)', () => {
+    const spots = new Set(nodes.map((n) => `${n.position.x},${n.position.y}`));
+    expect(spots.size).toBe(nodes.length);
+  });
+
+  it('puts a switch with no link in a grid below the tree', () => {
+    expect(level('sw-8')).toBe(-1);
+    expect(posOf(nodes, 'sw-8').y).toBeGreaterThan(posOf(nodes, 'sw-4').y);
+  });
+
+  it('chooses the root by switch links when no name says core', () => {
+    const plain = [sw(1, 'a'), sw(2, 'b'), sw(3, 'c')];
+    const g = buildGraph(plain, [link(1, 2, 'p1', 'p1'), link(3, 2, 'p1', 'p2')]);
+    const l = layoutTree(g.nodes, g.edges);
+    expect(l.get('sw-2')!.level).toBe(0);
+    expect(l.get('sw-1')!.level).toBe(1);
+    expect(l.get('sw-3')!.level).toBe(1);
+  });
+
+  it('hangs an external neighbour one level under the switch that sees it', () => {
+    const g = buildGraph([SW_A, SW_B], [NEIGHBOR_A_TO_B, EXTERNAL_NEIGHBOR]);
+    const l = layoutTree(g.nodes, g.edges);
+    const ext = g.nodes.find((n) => n.type === 'externalNode')!;
+    expect(l.get(ext.id)!.level).toBe(l.get('sw-1')!.level + 1);
+  });
+
+  it('falls back to a grid when no switch has a link', () => {
+    const five = Array.from({ length: 5 }, (_, i) => sw(i + 1, `sw-${i + 1}`));
+    const g = buildGraph(five, []);
+    const ys = new Set(g.nodes.map((n) => n.position.y));
+    expect(ys.size).toBe(1); // one row of up to six
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Position keeping across a re-poll
+// ---------------------------------------------------------------------------
+
+describe('mergePositions (re-poll keeps positions)', () => {
+  it('keeps a dragged node where the user put it after a re-poll', () => {
+    const first = buildGraph(CAMPUS_SWITCHES, CAMPUS_LINKS).nodes;
+    // The user drags dist-1 somewhere else.
+    const onScreen = first.map((n) => (n.id === 'sw-2' ? { ...n, position: { x: 999, y: 777 } } : n));
+    // The 10 s poll returns the same data as new arrays.
+    const repoll = buildGraph([...CAMPUS_SWITCHES], [...CAMPUS_LINKS]).nodes;
+    const merged = mergePositions(onScreen, repoll);
+    expect(posOf(merged, 'sw-2')).toEqual({ x: 999, y: 777 });
+    // Every other node keeps its old position as well.
+    onScreen.forEach((n) => expect(posOf(merged, n.id)).toEqual(n.position));
+  });
+
+  it('keeps the selection across a re-poll', () => {
+    const first = buildGraph([SW_A, SW_B], [NEIGHBOR_A_TO_B]).nodes.map((n) =>
+      n.id === 'sw-1' ? { ...n, selected: true } : n,
+    );
+    const merged = mergePositions(first, buildGraph([SW_A, SW_B], [NEIGHBOR_A_TO_B]).nodes);
+    expect(merged.find((n) => n.id === 'sw-1')!.selected).toBe(true);
+  });
+
+  it('only places a new node, and not on top of an existing one', () => {
+    const first = buildGraph([SW_A, SW_B], [NEIGHBOR_A_TO_B]).nodes;
+    const repoll = buildGraph([SW_A, SW_B, sw(9, 'new-switch')], [NEIGHBOR_A_TO_B]).nodes;
+    // Pretend the new node's layout spot is exactly where sw-1 is now.
+    const clash = repoll.map((n) => (n.id === 'sw-9' ? { ...n, position: { ...posOf(first, 'sw-1') } } : n));
+    const merged = mergePositions(first, clash);
+    expect(posOf(merged, 'sw-1')).toEqual(posOf(first, 'sw-1'));
+    expect(posOf(merged, 'sw-2')).toEqual(posOf(first, 'sw-2'));
+    expect(posOf(merged, 'sw-9')).not.toEqual(posOf(first, 'sw-1'));
+  });
+
+  it('drops a node that is gone from the new data', () => {
+    const first = buildGraph([SW_A, SW_B], []).nodes;
+    const merged = mergePositions(first, buildGraph([SW_A], []).nodes);
+    expect(merged.map((n) => n.id)).toEqual(['sw-1']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Edge routing and labels
+// ---------------------------------------------------------------------------
+
+describe('chooseHandles (no self-loops at handles)', () => {
+  const node = (x: number, y: number): Node => ({ id: 'n', type: 'switchNode', position: { x, y }, data: {} });
+
+  it('goes from the bottom of the upper node to the top of the lower one', () => {
+    expect(chooseHandles(node(0, 0), node(0, 300))).toEqual({ sourceHandle: 's-bottom', targetHandle: 't-top' });
+  });
+
+  it('goes from the top of the source when the target is above it', () => {
+    // The old fixed bottom -> top handles looped around both nodes here.
+    expect(chooseHandles(node(0, 300), node(0, 0))).toEqual({ sourceHandle: 's-top', targetHandle: 't-bottom' });
+  });
+
+  it('uses the facing sides for nodes on one level', () => {
+    expect(chooseHandles(node(0, 0), node(400, 0))).toEqual({ sourceHandle: 's-right', targetHandle: 't-left' });
+    expect(chooseHandles(node(400, 0), node(0, 0))).toEqual({ sourceHandle: 's-left', targetHandle: 't-right' });
+  });
+});
+
+describe('labelPositions (sibling labels do not touch)', () => {
+  it('staggers the labels of sibling edges that share a parent', () => {
+    const { nodes, edges } = buildGraph(CAMPUS_SWITCHES, CAMPUS_LINKS);
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const t = labelPositions(edges, byId);
+    // dist-1 -> core and dist-2 -> core: "Uplink1 -> Downlink10" / "Uplink1 -> Downlink11".
+    const e10 = edges.find((e) => e.data?.remotePort === 'Downlink10')!;
+    const e11 = edges.find((e) => e.data?.remotePort === 'Downlink11')!;
+    // Both edges start at the lower node (dist) and end at core; measured
+    // from the core end the two labels sit at different distances.
+    expect(t.get(e10.id)).not.toBeCloseTo(t.get(e11.id)!, 2);
+  });
+
+  it('puts a lone edge label in the middle', () => {
+    const { nodes, edges } = buildGraph([SW_A, SW_B], [NEIGHBOR_A_TO_B]);
+    const t = labelPositions(edges, new Map(nodes.map((n) => [n.id, n])));
+    expect(t.get(edges[0].id)).toBe(0.5);
   });
 });
 

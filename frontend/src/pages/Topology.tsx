@@ -1,9 +1,11 @@
 // Topology Page: LLDP/CDP network graph using react-flow
 //
-// Nodes = managed switches.
+// Nodes = managed switches, laid out as a tree from the core switch down
+// (components/topology/graph.ts). Positions survive the 10 s poll, so a
+// dragged node stays where it was put; "Reset layout" restores the tree.
 // External neighbor nodes = LLDP neighbors whose IP does not match any switch.
 // Edges = neighbour relationships with port labels; bidirectional links are
-// deduplicated to a single edge.
+// deduplicated to a single edge, whose width grows with the link count.
 //
 // Optional features (layered on top - base behaviour unchanged when
 // no feature is active):
@@ -20,10 +22,8 @@ import ReactFlow, {
   Controls,
   type Node,
   type Edge,
+  type EdgeTypes,
   type NodeTypes,
-  type NodeProps,
-  Handle,
-  Position,
   useNodesState,
   useEdgesState,
   useReactFlow,
@@ -50,9 +50,10 @@ import {
   Switch as MuiSwitch,
   Tooltip,
   Typography,
-  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import {
+  AccountTree as LayoutIcon,
   Bookmark as BookmarkIcon,
   Close as CloseIcon,
   DeviceHub as TraceIcon,
@@ -65,10 +66,27 @@ import { getTourForPage, isTourSeen } from '../hooks/usePageTours';
 import { neighborApi, switchApi, alertApi } from '../services/api';
 import { VlanHeatmapLegend } from '../components/VlanHeatmapLegend';
 import { PageSettingsLink } from '../components/PageSettingsLink';
-import { switchHeatmapColor } from '../utils/vlanHeatmapUtils';
+import { dominantVlan, switchHeatmapColor } from '../utils/vlanHeatmapUtils';
 import { usePolling } from '../hooks/usePolling';
 import type { AppAlert, Neighbor, Switch } from '../types';
-import { formatDistanceToNow, differenceInHours, differenceInDays } from 'date-fns';
+import { formatDistanceToNow, differenceInDays } from 'date-fns';
+import { edgeRamp, rampStrokeWidth, vlanColorFor, vlanPalette } from '../theme/dataviz';
+import {
+  FRESHNESS,
+  buildGraph,
+  chooseHandles,
+  labelPositions,
+  linkStrokeWidth,
+  mergePositions,
+  type PortEdgeData,
+  type SwitchNodeData,
+} from '../components/topology/graph';
+import {
+  ExternalNode,
+  FreshnessLegend,
+  PortEdge,
+  SwitchNode,
+} from '../components/topology/TopologyNodes';
 import { useTopologyFilters } from '../hooks/useTopologyFilters';
 import { SearchFilterBar } from '../components/topology/SearchFilterBar';
 import { PathTraceDialog, type PathHop } from '../components/topology/PathTraceDialog';
@@ -78,339 +96,44 @@ import { TopologyMiniMap } from '../components/topology/MiniMap';
 import { BookmarkedViewsDrawer, type BookmarkEntry } from '../components/topology/BookmarkedViewsDrawer';
 
 // ---------------------------------------------------------------------------
-// Freshness colour helper
-// ---------------------------------------------------------------------------
-function switchFreshnessColor(lastScan: string | null): string {
-  if (!lastScan) return '#ef5350'; // red - never scanned
-  const scannedAt = new Date(lastScan);
-  const now = new Date();
-  if (differenceInHours(now, scannedAt) < 1) return '#66bb6a'; // green
-  if (differenceInDays(now, scannedAt) < 1) return '#ffa726'; // amber
-  return '#ef5350'; // red
-}
-
-// ---------------------------------------------------------------------------
-// Heatmap edge colour helpers
+// Heatmap edge helpers
 // ---------------------------------------------------------------------------
 
 // STUB: utilisation is randomised until real interface metrics ship.
 // Replace this with a real metrics API call when available.
-function utilisationColor(edgeId: string): string {
+function utilisationRatio(edgeId: string): number {
   // Deterministic pseudo-random per edge so re-renders don't flicker.
   let h = 0;
   for (let i = 0; i < edgeId.length; i++) h = (h * 31 + edgeId.charCodeAt(i)) >>> 0;
-  const ratio = (h % 100) / 100; // 0..1
-  // Interpolate green (0%) -> amber (50%) -> red (100%)
-  if (ratio < 0.5) {
-    const t = ratio * 2;
-    return lerpColor('#66bb6a', '#ffa726', t);
-  }
-  const t = (ratio - 0.5) * 2;
-  return lerpColor('#ffa726', '#ef5350', t);
+  return (h % 100) / 100; // 0..1
 }
 
-// Linear interpolation between two hex colours.
-function lerpColor(a: string, b: string, t: number): string {
-  const parse = (hex: string) => [
-    parseInt(hex.slice(1, 3), 16),
-    parseInt(hex.slice(3, 5), 16),
-    parseInt(hex.slice(5, 7), 16),
-  ];
-  const [ar, ag, ab] = parse(a);
-  const [br, bg, bb] = parse(b);
-  const r = Math.round(ar + (br - ar) * t);
-  const g = Math.round(ag + (bg - ag) * t);
-  const bl = Math.round(ab + (bb - ab) * t);
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${bl.toString(16).padStart(2, '0')}`;
-}
-
-// Gradient from green (today) to red (>30 days ago) for last-seen heatmap.
-function lastSeenColor(lastSeen1: string | null, lastSeen2: string | null): string {
+// Freshness of a link for the last-seen heatmap: 1 = today, 0 = 30 days or more.
+function lastSeenRecency(lastSeen1: string | null, lastSeen2: string | null): number {
   const age = (ls: string | null): number => {
     if (!ls) return 30;
     return Math.min(differenceInDays(new Date(), new Date(ls)), 30);
   };
-  const maxAge = Math.max(age(lastSeen1), age(lastSeen2));
-  const t = maxAge / 30; // 0 = today (green), 1 = >=30d (red)
-  return lerpColor('#66bb6a', '#ef5350', t);
+  return 1 - Math.max(age(lastSeen1), age(lastSeen2)) / 30;
 }
 
-// Assign a stable colour per VLAN string.
-const VLAN_PALETTE = [
-  '#1976d2', '#388e3c', '#f57c00', '#7b1fa2', '#0288d1',
-  '#c62828', '#00796b', '#5d4037', '#455a64', '#ad1457',
-];
-function vlanColor(vlan: string, vlanColorMap: Map<string, string>): string {
-  if (!vlanColorMap.has(vlan)) {
-    vlanColorMap.set(vlan, VLAN_PALETTE[vlanColorMap.size % VLAN_PALETTE.length]);
-  }
-  return vlanColorMap.get(vlan)!;
+// Palette slot per edge, in order of first use. The eight VLAN colours
+// repeat after eight; the second round is dashed so it stays apart.
+function vlanSlotFor(key: string, slotMap: Map<string, number>): number {
+  if (!slotMap.has(key)) slotMap.set(key, slotMap.size);
+  return slotMap.get(key)!;
 }
 
-// ---------------------------------------------------------------------------
-// Custom node: managed switch
-// ---------------------------------------------------------------------------
-interface SwitchNodeData {
-  label: string;
-  vendor: string;
-  ip: string;
-  lastScan: string | null;
-  color: string;
-  /** When defined, VLAN heatmap background overrides the default white background. */
-  heatmapColor?: string;
-  dimmed?: boolean;
-  highlighted?: boolean;
-  onPath?: boolean;
-}
-
-// Exported so the dark-mode colour contract can be tested directly.
-export const SwitchNode: React.FC<NodeProps<SwitchNodeData>> = ({ data, selected }) => {
-  // Disable opacity transition for users who prefer reduced motion.
-  const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const ringColor = data.onPath
-    ? '#ffa726'
-    : data.highlighted
-    ? '#ffeb3b'
-    : selected
-    ? '#1976d2'
-    : data.color;
-
-  const opacity = data.dimmed ? 0.25 : 1;
-
-  return (
-    <Box
-      sx={(theme) => ({
-        // Was a hardcoded '#fff'. In dark mode the label Typography inherits
-        // the theme's near-white text colour, so every switch node rendered as
-        // white text on a white card and the whole graph was unreadable.
-        // A heatmap colour is deliberate data, so it still wins, but then the
-        // text colour has to be derived from it rather than from the theme.
-        background: data.heatmapColor ?? theme.palette.background.paper,
-        color: data.heatmapColor
-          ? theme.palette.getContrastText(data.heatmapColor)
-          : theme.palette.text.primary,
-        border: `2px solid ${ringColor}`,
-        borderRadius: 1,
-        p: 1,
-        minWidth: 160,
-        maxWidth: 200,
-        boxShadow:
-          data.highlighted || data.onPath
-            ? `0 0 0 3px ${ringColor}44`
-            : selected
-            ? '0 0 0 3px rgba(25,118,210,0.25)'
-            : '0 1px 4px rgba(0,0,0,0.18)',
-        cursor: 'pointer',
-        opacity,
-        transition: prefersReducedMotion ? 'none' : 'opacity 0.2s',
-      })}
-    >
-      <Handle type="target" position={Position.Top} style={{ background: data.color }} />
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.5 }}>
-        <Box
-          sx={{
-            width: 10,
-            height: 10,
-            borderRadius: '50%',
-            background: data.color,
-            flexShrink: 0,
-          }}
-        />
-        <Typography variant="body2" noWrap title={data.label} sx={{
-          fontWeight: 700
-        }}>
-          {data.label}
-        </Typography>
-      </Box>
-      <Typography
-        variant="caption"
-        noWrap
-        sx={{
-          color: "text.secondary",
-          display: "block"
-        }}>
-        {data.vendor}
-      </Typography>
-      <Typography
-        variant="caption"
-        noWrap
-        sx={{
-          color: "text.secondary",
-          display: "block"
-        }}>
-        {data.ip}
-      </Typography>
-      <Handle type="source" position={Position.Bottom} style={{ background: data.color }} />
-    </Box>
-  );
-};
-
-// ---------------------------------------------------------------------------
-// Custom node: external (unmanaged) neighbor
-// ---------------------------------------------------------------------------
-interface ExternalNodeData {
-  label: string;
-  dimmed?: boolean;
-  onPath?: boolean;
-}
-
-const ExternalNode: React.FC<NodeProps<ExternalNodeData>> = ({ data, selected }) => {
-  // Disable opacity transition for users who prefer reduced motion.
-  const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const opacity = data.dimmed ? 0.25 : 1;
-  const borderColor = data.onPath ? '#ffa726' : selected ? '#1976d2' : '#90a4ae';
-
-  return (
-    <Box
-      sx={{
-        background: 'transparent',
-        border: `1.5px dashed ${borderColor}`,
-        borderRadius: 1,
-        p: 0.75,
-        minWidth: 120,
-        maxWidth: 160,
-        cursor: 'pointer',
-        opacity,
-        transition: prefersReducedMotion ? 'none' : 'opacity 0.2s',
-      }}
-    >
-      <Handle type="target" position={Position.Top} style={{ background: '#90a4ae' }} />
-      <Typography
-        variant="caption"
-        noWrap
-        title={data.label}
-        sx={{
-          color: "text.secondary",
-          fontStyle: "italic"
-        }}>
-        {data.label}
-      </Typography>
-      <Handle type="source" position={Position.Bottom} style={{ background: '#90a4ae' }} />
-    </Box>
-  );
-};
-
+// Node and edge components live in components/topology/TopologyNodes.tsx;
+// the graph model and layout in components/topology/graph.ts.
 const nodeTypes: NodeTypes = {
   switchNode: SwitchNode,
   externalNode: ExternalNode,
 };
 
-// ---------------------------------------------------------------------------
-// Graph builder
-// ---------------------------------------------------------------------------
-interface GraphData {
-  nodes: Node[];
-  edges: Edge[];
-}
-
-function buildGraph(switches: Switch[], neighbors: Neighbor[]): GraphData {
-  // Build a lookup: ip_address -> switch id (for matching neighbor IPs)
-  const switchByIp = new Map<string, number>();
-  switches.forEach((sw) => {
-    switchByIp.set(sw.ip_address, sw.id);
-  });
-
-  // Collect external nodes (keyed by neighbor_device + neighbor_ip to dedup)
-  const externalNodeMap = new Map<string, { label: string; key: string }>();
-  const getExternalKey = (n: Neighbor): string =>
-    `ext:${n.neighbor_device ?? ''}:${n.neighbor_ip ?? ''}`;
-
-  // Track edges with a canonical key to deduplicate bidirectional pairs.
-  // Canonical key: sort the two switch ids (or external node keys) so A->B
-  // and B->A produce the same key.
-  const edgeSeen = new Set<string>();
-  const edges: Edge[] = [];
-
-  neighbors.forEach((n) => {
-    const sourceSwitchId = n.switch_id;
-    const neighborSwitchId = n.neighbor_ip
-      ? switchByIp.get(n.neighbor_ip)
-      : undefined;
-
-    const sourceNodeId = `sw-${sourceSwitchId}`;
-    let targetNodeId: string;
-
-    if (neighborSwitchId !== undefined) {
-      // Managed switch neighbor
-      targetNodeId = `sw-${neighborSwitchId}`;
-    } else {
-      // External neighbor
-      const extKey = getExternalKey(n);
-      if (!externalNodeMap.has(extKey)) {
-        externalNodeMap.set(extKey, {
-          label: n.neighbor_device ?? n.neighbor_ip ?? 'Unknown',
-          key: extKey,
-        });
-      }
-      targetNodeId = `ext-${extKey}`;
-    }
-
-    // Build canonical edge key (sort to dedup bidirectional)
-    const [a, b] = [sourceNodeId, targetNodeId].sort();
-    const edgeKey = `${a}|${b}`;
-    if (edgeSeen.has(edgeKey)) return;
-    edgeSeen.add(edgeKey);
-
-    const label =
-      n.local_port && n.neighbor_port
-        ? `${n.local_port} -> ${n.neighbor_port}`
-        : n.local_port ?? '';
-
-    edges.push({
-      id: `edge-${edgeKey}`,
-      source: sourceNodeId,
-      target: targetNodeId,
-      label,
-      labelStyle: { fontSize: 10 },
-      style: { stroke: '#90a4ae', strokeWidth: 1.5 },
-      animated: false,
-    });
-  });
-
-  // Layout: arrange switch nodes in a grid, external nodes below
-  const SWITCH_COLS = 4;
-  const SWITCH_X_GAP = 240;
-  const SWITCH_Y_GAP = 160;
-  const EXTERNAL_Y_START = SWITCH_Y_GAP * Math.ceil(switches.length / SWITCH_COLS) + 80;
-  const EXTERNAL_X_GAP = 200;
-
-  const nodes: Node[] = [];
-
-  switches.forEach((sw, idx) => {
-    const col = idx % SWITCH_COLS;
-    const row = Math.floor(idx / SWITCH_COLS);
-    nodes.push({
-      id: `sw-${sw.id}`,
-      type: 'switchNode',
-      position: { x: col * SWITCH_X_GAP + 40, y: row * SWITCH_Y_GAP + 40 },
-      data: {
-        label: sw.name,
-        vendor: sw.device_type,
-        ip: sw.ip_address,
-        lastScan: sw.last_scan,
-        color: switchFreshnessColor(sw.last_scan),
-      },
-    });
-  });
-
-  let extIdx = 0;
-  externalNodeMap.forEach((ext) => {
-    const col = extIdx % SWITCH_COLS;
-    const row = Math.floor(extIdx / SWITCH_COLS);
-    nodes.push({
-      id: `ext-${ext.key}`,
-      type: 'externalNode',
-      position: {
-        x: col * EXTERNAL_X_GAP + 40,
-        y: EXTERNAL_Y_START + row * 120,
-      },
-      data: { label: ext.label },
-    });
-    extIdx++;
-  });
-
-  return { nodes, edges };
-}
+const edgeTypes: EdgeTypes = {
+  portEdge: PortEdge,
+};
 
 // ---------------------------------------------------------------------------
 // Search/filter helpers
@@ -465,7 +188,7 @@ const SidePanel: React.FC<SidePanelProps> = ({ sw, neighbors, onClose, following
             <Typography variant="body2" sx={{
               color: "text.secondary"
             }}>IP Address</Typography>
-            <Typography variant="body1">{sw.ip_address}</Typography>
+            <Typography variant="mono" component="div">{sw.ip_address}</Typography>
           </Box>
           <Box sx={{ mb: 2 }}>
             <Typography variant="body2" sx={{
@@ -565,6 +288,9 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
   onBookmarkClose,
 }) => {
   const [selectedSwitch, setSelectedSwitch] = useState<Switch | null>(null);
+  const theme = useTheme();
+  const nm = theme.nm;
+  const mode = theme.palette.mode;
   const { fitView, setCenter, setViewport } = useReactFlow();
   const viewport = useViewport();
 
@@ -587,24 +313,32 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
   // Path trace result
   const [tracedPath, setTracedPath] = useState<PathHop[] | null>(null);
 
-  // Stable vlan colour map (persists across renders in this component's lifetime).
-  const vlanColorMap = useMemo(() => new Map<string, string>(), []);
+  // Stable VLAN palette slot per edge (persists for this component's lifetime).
+  const vlanSlotMap = useMemo(() => new Map<string, number>(), []);
 
-  const { nodes: initialNodes, edges: initialEdges } = useMemo(
-    () => buildGraph(switches, neighbors),
-    [switches, neighbors]
-  );
+  const [initialGraph] = useState(() => buildGraph(switches, neighbors));
+  const [nodes, setNodes, onNodesChange] = useNodesState(initialGraph.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<PortEdgeData>(initialGraph.edges);
 
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
-
-  // Sync nodes/edges when data changes.
+  // Sync nodes/edges when data changes. The poll returns new arrays every
+  // 10 s; nodes already on screen keep their position (a drag survives),
+  // only new nodes take a place from the tree layout.
   useEffect(() => {
     const { nodes: n, edges: e } = buildGraph(switches, neighbors);
-    setNodes(n);
+    setNodes((prev) => mergePositions(prev, n));
     setEdges(e);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [switches, neighbors]);
+
+  // Put every node back on the tree layout (undoes manual drags).
+  const handleResetLayout = useCallback(() => {
+    const { nodes: n } = buildGraph(switches, neighbors);
+    setNodes((prev) => {
+      const selected = new Set(prev.filter((p) => p.selected).map((p) => p.id));
+      return n.map((node) => (selected.has(node.id) ? { ...node, selected: true } : node));
+    });
+    window.requestAnimationFrame(() => fitView({ padding: 0.15, duration: 300 }));
+  }, [switches, neighbors, setNodes, fitView]);
 
   // ---------------------------------------------------------------------------
   // Compute the union of all VLANs present across all switches.
@@ -670,15 +404,22 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
     return new Set(tracedPath.map((h) => `sw-${h.switchId}`));
   }, [tracedPath]);
 
-  // Build a map from switch id -> heatmap colour for O(1) lookup below.
-  const switchHeatmapColorMap = useMemo(() => {
-    if (!vlanHeatmapOn) return new Map<number, string>();
-    const m = new Map<number, string>();
+  // Build a map from switch id -> heatmap fill and dominant VLAN for O(1)
+  // lookup below. The fill is a navy ramp step; the VLAN id and share are
+  // written on the node, so the fill is not the only cue.
+  const switchHeatmapMap = useMemo(() => {
+    const m = new Map<number, { fill: string; vlan?: string; density?: number }>();
+    if (!vlanHeatmapOn) return m;
     switches.forEach((sw) => {
-      m.set(sw.id, switchHeatmapColor(sw.vlan_device_counts));
+      const dom = dominantVlan(sw.vlan_device_counts);
+      m.set(sw.id, {
+        fill: switchHeatmapColor(sw.vlan_device_counts, mode),
+        vlan: dom?.vlan,
+        density: dom?.density,
+      });
     });
     return m;
-  }, [vlanHeatmapOn, switches]);
+  }, [vlanHeatmapOn, switches, mode]);
 
   // ---------------------------------------------------------------------------
   // Apply visual overlays (filter dimming, path highlighting, heatmap colours).
@@ -691,11 +432,19 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
         ? !matchedNodeIds.has(node.id)
         : tracedPath !== null && !pathNodeIds.has(node.id);
 
-      // VLAN heatmap background colour for switch nodes.
-      let heatmapColor: string | undefined;
+      // VLAN heatmap fill and label for switch nodes.
+      let heat: Partial<SwitchNodeData> = {};
       if (vlanHeatmapOn && node.type === 'switchNode') {
         const swId = parseInt(node.id.replace('sw-', ''), 10);
-        heatmapColor = switchHeatmapColorMap.get(swId);
+        const h = switchHeatmapMap.get(swId);
+        if (h) {
+          heat = { heatmapColor: h.fill };
+          if (h.vlan !== undefined) {
+            heat.heatmapVlan = h.vlan;
+            heat.heatmapVlanColor = vlanColorFor(h.vlan, mode);
+            heat.heatmapDensity = h.density;
+          }
+        }
       }
 
       return {
@@ -705,11 +454,11 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
           highlighted,
           dimmed,
           onPath,
-          ...(heatmapColor !== undefined ? { heatmapColor } : {}),
+          ...heat,
         },
       };
     });
-  }, [nodes, matchedNodeIds, hasActiveFilter, pathNodeIds, tracedPath, vlanHeatmapOn, switchHeatmapColorMap]);
+  }, [nodes, matchedNodeIds, hasActiveFilter, pathNodeIds, tracedPath, vlanHeatmapOn, switchHeatmapMap, mode]);
 
   // ---------------------------------------------------------------------------
   // Heatmap edge colours.
@@ -734,17 +483,46 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
     return s;
   }, [alerts]);
 
-  const edgesWithHeatmap = useMemo<Edge[]>(() => {
-    if (heatmapMode === 'none') return edges;
+  // ---------------------------------------------------------------------------
+  // Edge routing: facing node sides and staggered label positions, from the
+  // nodes' current positions (so a drag re-routes the edges too).
+  // ---------------------------------------------------------------------------
+  const routedEdges = useMemo<Edge<PortEdgeData>[]>(() => {
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+    const labelT = labelPositions(edges, nodeById);
+    return edges.flatMap((edge) => {
+      const s = nodeById.get(edge.source);
+      const t = nodeById.get(edge.target);
+      if (!s || !t) return [];
+      const linkCount = edge.data?.linkCount ?? 1;
+      return [
+        {
+          ...edge,
+          ...chooseHandles(s, t),
+          data: { ...(edge.data as PortEdgeData), labelT: labelT.get(edge.id) ?? 0.5 },
+          style: { stroke: nm.diagramLinkStrong, strokeWidth: linkStrokeWidth(linkCount) },
+        },
+      ];
+    });
+  }, [edges, nodes, nm]);
 
-    return edges.map((edge) => {
-      let stroke = '#90a4ae';
+  const edgesWithHeatmap = useMemo<Edge<PortEdgeData>[]>(() => {
+    if (heatmapMode === 'none') return routedEdges;
+
+    return routedEdges.map((edge) => {
+      let stroke = nm.diagramLinkStrong;
+      let strokeWidth = 2;
+      let dash = '';
 
       switch (heatmapMode) {
-        case 'utilisation':
+        case 'utilisation': {
           // STUB: random until real interface utilisation metrics ship.
-          stroke = utilisationColor(edge.id);
+          // Navy ramp, and the line gets thicker with load.
+          const ratio = utilisationRatio(edge.id);
+          stroke = edgeRamp(mode, ratio);
+          strokeWidth = rampStrokeWidth(ratio);
           break;
+        }
 
         case 'errors': {
           const srcId = edge.source.startsWith('sw-')
@@ -756,7 +534,10 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
           const hasAlert =
             (srcId !== null && switchIdsWithAlerts.has(srcId)) ||
             (tgtId !== null && switchIdsWithAlerts.has(tgtId));
-          stroke = hasAlert ? '#ef5350' : '#66bb6a';
+          // Status colours mean status; the alert line is also dashed and thicker.
+          stroke = hasAlert ? nm.down : nm.ok;
+          strokeWidth = hasAlert ? 3 : 1.5;
+          dash = hasAlert ? '6 4' : '';
           break;
         }
 
@@ -767,31 +548,37 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
           const tgtSw = edge.target.startsWith('sw-')
             ? switchById.get(parseInt(edge.target.slice(3), 10))
             : null;
-          stroke = lastSeenColor(
-            srcSw?.last_scan ?? null,
-            tgtSw?.last_scan ?? null
-          );
+          // Recent links are dark navy and thick; old links fade and thin out.
+          const recency = lastSeenRecency(srcSw?.last_scan ?? null, tgtSw?.last_scan ?? null);
+          stroke = edgeRamp(mode, recency);
+          strokeWidth = rampStrokeWidth(recency);
           break;
         }
 
         case 'vlan': {
-          // Use the edge id as a stable key for VLAN colour assignment.
-          stroke = vlanColor(edge.id, vlanColorMap);
+          // Use the edge id as a stable key for the palette slot.
+          const slot = vlanSlotFor(edge.id, vlanSlotMap);
+          const palette = vlanPalette(mode);
+          stroke = palette[slot % palette.length];
+          strokeWidth = 2.5;
+          dash = slot >= palette.length ? '6 3' : '';
           break;
         }
       }
 
       return {
         ...edge,
-        style: { ...edge.style, stroke, strokeWidth: 2 },
+        data: { ...(edge.data as PortEdgeData), dash },
+        style: { ...edge.style, stroke, strokeWidth },
       };
     });
-  }, [edges, heatmapMode, switchIdsWithAlerts, switchById, vlanColorMap]);
+  }, [routedEdges, heatmapMode, switchIdsWithAlerts, switchById, vlanSlotMap, mode, nm]);
 
   // ---------------------------------------------------------------------------
-  // Path trace edges: thicken + amber edges on the traced path.
+  // Path trace edges: thicken + accent edges on the traced path. No
+  // animated flow (style language: nothing moves on its own).
   // ---------------------------------------------------------------------------
-  const edgesWithPathHighlight = useMemo<Edge[]>(() => {
+  const edgesWithPathHighlight = useMemo<Edge<PortEdgeData>[]>(() => {
     if (!tracedPath || tracedPath.length < 2) return edgesWithHeatmap;
 
     const pathEdgeIds = new Set<string>();
@@ -806,8 +593,8 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
       if (pathEdgeIds.has(e.id)) {
         return {
           ...e,
-          style: { ...e.style, stroke: '#ffa726', strokeWidth: 3 },
-          animated: true,
+          style: { ...e.style, stroke: nm.accent, strokeWidth: 3.5 },
+          animated: false,
         };
       }
       // Fade non-path edges when a trace is active.
@@ -816,18 +603,21 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
         style: { ...e.style, opacity: 0.15 },
       };
     });
-  }, [edgesWithHeatmap, tracedPath]);
+  }, [edgesWithHeatmap, tracedPath, nm]);
 
-  // VLAN colour map for the HeatmapLegend in VLAN mode.
+  // Edge colour per link label for the HeatmapLegend in VLAN mode.
   const legendVlanColors = useMemo(() => {
     if (heatmapMode !== 'vlan') return undefined;
-    const m = new Map<string, string>();
-    edges.forEach((e) => {
-      const c = vlanColorMap.get(e.id);
-      if (c) m.set(String(e.label ?? e.id), c);
+    const m = new Map<string, { color: string; dash: string }>();
+    edgesWithHeatmap.forEach((e) => {
+      if (!vlanSlotMap.has(e.id)) return;
+      m.set(String(e.label || e.id), {
+        color: String(e.style?.stroke ?? ''),
+        dash: e.data?.dash ?? '',
+      });
     });
     return m;
-  }, [heatmapMode, edges, vlanColorMap]);
+  }, [heatmapMode, edgesWithHeatmap, vlanSlotMap]);
 
   const onNodeClick = useCallback(
     (_event: React.MouseEvent, node: Node) => {
@@ -955,8 +745,13 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
           </RadioGroup>
         </FormControl>
       </Box>
-      {/* VLAN heatmap toggle */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+      {/* VLAN heatmap toggle + layout reset */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexWrap: 'wrap' }}>
+        <Tooltip title="Put every node back on the tree layout">
+          <Button size="small" variant="text" startIcon={<LayoutIcon />} onClick={handleResetLayout}>
+            Reset layout
+          </Button>
+        </Tooltip>
         <FormControlLabel
           control={
             <MuiSwitch
@@ -1044,7 +839,27 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
         or use the Trace path button to find paths between switches.
         Results are also available on the Switches and Neighbors pages.
       </p>
-      <Box sx={{ height: 'calc(100vh - 290px)', width: '100%', position: 'relative' }}>
+      <Box
+        sx={{
+          height: 'calc(100vh - 290px)',
+          width: '100%',
+          position: 'relative',
+          background: nm.surface,
+          border: `1px solid ${nm.border}`,
+          borderRadius: `${nm.radius.card}px`,
+          overflow: 'hidden',
+          // React Flow's zoom controls ship white; give them the theme.
+          '& .react-flow__controls': { boxShadow: 'none', border: `1px solid ${nm.border}`, borderRadius: '8px', overflow: 'hidden' },
+          '& .react-flow__controls-button': {
+            background: nm.surfaceRaised,
+            borderBottom: `1px solid ${nm.border}`,
+            color: nm.text,
+            fill: nm.text,
+            '&:hover': { background: nm.surfaceBand },
+            '& svg': { fill: 'currentColor' },
+          },
+        }}
+      >
         <ReactFlow
           nodes={nodesWithOverlays}
           edges={edgesWithPathHighlight}
@@ -1052,20 +867,22 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
           onEdgesChange={onEdgesChange}
           onNodeClick={onNodeClick}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           fitView
           fitViewOptions={{ padding: 0.15 }}
           minZoom={0.2}
           maxZoom={2}
           deleteKeyCode={null}
+          nodesConnectable={false}
         >
-          <Background color="#e0e0e0" gap={20} />
-          <Controls onFitView={handleFitView} />
+          <Background color={nm.diagramLink} gap={20} />
+          <Controls onFitView={handleFitView} showInteractive={false} />
           <TopologyMiniMap
             nodeColor={(node) => {
               if (node.type === 'switchNode') {
-                return (node.data as SwitchNodeData).color;
+                return nm[FRESHNESS[(node.data as SwitchNodeData).freshness ?? 'never'].tone];
               }
-              return '#90a4ae';
+              return nm.diagramNode;
             }}
           />
         </ReactFlow>
@@ -1202,14 +1019,6 @@ export const Topology: React.FC<TopologyProps> = ({ onNavigate }) => {
           />
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-            <Box sx={{ width: 12, height: 12, borderRadius: '50%', background: '#66bb6a' }} />
-            <Typography variant="caption">Scanned &lt;1h</Typography>
-            <Box sx={{ width: 12, height: 12, borderRadius: '50%', background: '#ffa726', ml: 1 }} />
-            <Typography variant="caption">Scanned &lt;24h</Typography>
-            <Box sx={{ width: 12, height: 12, borderRadius: '50%', background: '#ef5350', ml: 1 }} />
-            <Typography variant="caption">Stale/Never</Typography>
-          </Box>
 
           {/* Path trace button */}
           <Tooltip title="Trace L2 path between two switches">
@@ -1271,6 +1080,10 @@ export const Topology: React.FC<TopologyProps> = ({ onNavigate }) => {
             </span>
           </Tooltip>
         </Box>
+      </Box>
+      {/* Freshness legend: ring style + icon + words, never colour alone. */}
+      <Box sx={{ mb: 1.5 }}>
+        <FreshnessLegend />
       </Box>
       <ReactFlowProvider>
         <TopologyInner

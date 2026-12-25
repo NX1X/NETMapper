@@ -101,6 +101,24 @@ version number means and how deprecations work.
   "not set". A colour with less than 3:1 contrast on the page ground is
   darkened (light mode) or lightened (dark mode) until it reaches 3:1; the
   settings page says when that happens.
+- **New look for the Topology and the charts.** Every chart takes its
+  colours from one place (`frontend/src/theme/dataviz.ts`): navy first,
+  then the subtle ink, then eight earthy colours. Status colours appear only
+  where they mean status, and the churn lines also differ by dash. Grid
+  lines, axes and legends use the theme colours in light and dark mode.
+  On the Topology, a switch's ring shows scan freshness by line style
+  (solid under 1 hour, dashed under 24 hours, dotted for older or never)
+  and by an icon with a text label, not by colour alone. A legend above the
+  canvas explains them. Links no longer animate; a traced path is a thick
+  accent line. A link line gets wider when two switches share more than one
+  link. Heatmaps use a navy ramp, and edge heatmaps also scale the line
+  width. The VLAN heatmap writes the dominant VLAN and its share on each
+  node. The VLAN edge colours are a new palette of eight earthy colours.
+  Each clears 3:1 on the page in both modes and avoids the status hues.
+  Each pair stays apart with simulated colour blindness (tested in
+  `frontend/src/theme/dataviz.test.ts`). The canvas, zoom controls,
+  mini-map and legends follow dark mode.
+
 - **Scheduled scans are on by default.** The default of
   `NETMAPPER_SCHEDULER_ENABLED` is now `true`, so saved scan schedules run
   after a restart without extra setup.
@@ -138,6 +156,27 @@ version number means and how deprecations work.
   Statistics and the Dashboard now use the theme's text and paper colours:
   the series colours on a white panel failed the text contrast check, and
   in dark mode the label was light text on white.
+
+### Fixed
+
+- **Topology: the layout is a tree, not a grid.** The core switch (a name
+  with "core" or "spine", else the switch with the most switch links) is at
+  the top. Its neighbours sit one level below, and so on. External
+  neighbours hang under the switch that sees them. Switches with no link go
+  in a grid under the tree. **Reset layout** puts every node back on the
+  tree.
+- **Topology: links no longer loop around a node.** Each link now leaves
+  and enters a node on the facing side (top, bottom, left or right). Before,
+  every link left the bottom of one node and entered the top of the other,
+  so a link to a node above made a loop.
+- **Topology: a dragged node no longer jumps back.** The page reloads its
+  data every 10 seconds and used to rebuild every position. Nodes now keep
+  their position and selection across reloads; only new nodes get a place.
+- **Topology: link labels of sibling links no longer touch.** Labels such as
+  "Uplink1 -> Downlink10" and "Uplink1 -> Downlink11" now sit at staggered
+  points along their links. Each label shows its two ports on two lines,
+  and long names are shortened (`GigabitEthernet1/0/1` to `Gi1/0/1`). The
+  full text stays in the label's tooltip.
 
 ## [0.2.1] - 2026-12-24
 

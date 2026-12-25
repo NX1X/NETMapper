@@ -7,7 +7,7 @@
 
 import React, { useState } from 'react';
 import { MiniMap as RFMiniMap, type Node } from 'reactflow';
-import { IconButton, Tooltip, Box } from '@mui/material';
+import { IconButton, Tooltip, Box, useTheme } from '@mui/material';
 import { Map as MapIcon, MapOutlined as MapOutlinedIcon } from '@mui/icons-material';
 
 interface TopologyMiniMapProps {
@@ -17,6 +17,7 @@ interface TopologyMiniMapProps {
 
 export const TopologyMiniMap: React.FC<TopologyMiniMapProps> = ({ nodeColor }) => {
   const [visible, setVisible] = useState(true);
+  const nm = useTheme().nm;
 
   return (
     <>
@@ -36,9 +37,10 @@ export const TopologyMiniMap: React.FC<TopologyMiniMapProps> = ({ nodeColor }) =
             onClick={() => setVisible((v) => !v)}
             aria-label={visible ? 'hide mini-map' : 'show mini-map'}
             sx={{
-              background: '#fff',
-              border: '1px solid rgba(0,0,0,0.12)',
-              '&:hover': { background: '#f5f5f5' },
+              background: nm.surfaceRaised,
+              color: nm.text,
+              border: `1px solid ${nm.border}`,
+              '&:hover': { background: nm.surfaceBand },
             }}
           >
             {visible ? <MapIcon fontSize="small" /> : <MapOutlinedIcon fontSize="small" />}
@@ -49,11 +51,16 @@ export const TopologyMiniMap: React.FC<TopologyMiniMapProps> = ({ nodeColor }) =
       {visible && (
         <RFMiniMap
           nodeColor={nodeColor}
+          nodeStrokeColor={nm.diagramNode}
+          maskColor={nm.mode === 'dark' ? 'rgba(20, 24, 30, 0.6)' : 'rgba(247, 244, 238, 0.6)'}
           pannable
           zoomable
           style={{
             bottom: 48,
             right: 10,
+            background: nm.surfaceRaised,
+            border: `1px solid ${nm.border}`,
+            borderRadius: 8,
           }}
         />
       )}
