@@ -112,11 +112,12 @@ jobs:
       # --target production: the stage the release publishes. The scan must
       # see what users run, not the development stage with its test tools.
       # The database image (nx1x/netmapper-postgres) builds with deploy/ as
-      # the context, because it copies deploy/postgres-init/ too.
+      # the context, because it copies deploy/postgres-init/ too. The
+      # frontend gets docs/ as the named context "docs" (bundled guides).
       - name: Build Docker images
         run: |
           docker build --target production -t netmapper:security-scan backend
-          docker build -t netmapper-frontend:security-scan frontend
+          docker build --build-context docs=docs -t netmapper-frontend:security-scan frontend
           docker build -f deploy/postgres/Dockerfile -t netmapper-postgres:security-scan deploy
 
       - name: Run Trivy on the backend image (block on HIGH/CRITICAL)

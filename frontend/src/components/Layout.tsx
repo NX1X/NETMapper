@@ -334,6 +334,7 @@ export const Layout: React.FC<LayoutProps> = ({
               // telemetry-settings routes to unified Settings page
               { text: 'Settings', value: 'telemetry-settings' },
               { text: 'Legal Documents', value: 'legal' },
+              { text: 'Guides', value: 'docs' },
               // Pages contributed by an edition module.
               ...extensions.pages.map((p) => ({ text: p.title, value: p.id })),
               { text: 'Compare Scans', value: 'scan-diff' },
