@@ -256,7 +256,9 @@ and revocation.
 - `NETMAPPER_COOKIE_SECURE` - see above. Default `true`.
 
 Both rate limits can also be changed as an admin in
-**Settings > Advanced**. A value set in the environment wins.
+**Settings > Advanced**. A value saved there wins over the environment,
+unless `NETMAPPER_SETTINGS_ENV_LOCK` is on (see
+[configuration.md](configuration.md)).
 
 Rotation: setting a new `NETMAPPER_JWT_SECRET` invalidates every
 previously issued session token. Existing user passwords are unaffected.

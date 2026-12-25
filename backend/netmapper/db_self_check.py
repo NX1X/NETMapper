@@ -40,6 +40,15 @@ logger = logging.getLogger(__name__)
 _SKIP_PREFIXES = ("pg_", "information_schema")
 _SKIP_EXACT = {"alembic_version"}
 
+# Tables that a Core migration creates but that Core has no ORM model for.
+# Migration 0029 creates license_records and license_check_attempts as
+# reserved tables for edition plugins; Core never reads or writes them.
+# Without this set, every Core database logs a "not in ORM metadata"
+# warning for both. The tables stay (a patch release does not drop
+# tables). A plugin that maps them puts them in the metadata, and then the
+# normal table and column checks apply.
+_RESERVED_TABLES = frozenset({"license_records", "license_check_attempts"})
+
 
 def _should_skip_table(table_name: str) -> bool:
     if table_name in _SKIP_EXACT:
@@ -128,7 +137,7 @@ def diff_schema(engine: Engine, metadata: MetaData) -> list[SchemaDrift]:
 
     # Tables in DB but not in ORM (stale; usually harmless).
     for tname in live_tables:
-        if tname not in orm_tables:
+        if tname not in orm_tables and tname not in _RESERVED_TABLES:
             drift.append(
                 SchemaDrift(
                     severity="warn",

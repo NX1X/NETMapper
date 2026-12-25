@@ -1,12 +1,35 @@
-:root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
-  line-height: 1.5;
+/* Self-hosted fonts, vendored unmodified from the makers' release archives
+   (the same files as the website). docs/fonts.md lists the sources and the
+   checksums. No font CDN: the app also runs on air-gapped installs. */
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("/fonts/source-sans-3/SourceSans3VF-Upright.ttf.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/source-serif-4/SourceSerif4Display-Semibold.ttf.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
   font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono/IBMPlexMono-Regular-Latin1.woff2") format("woff2");
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02;
+}
 
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
-
+/* Colours, the font stack and the --nm-* variables come from the MUI theme
+   (src/theme): CssBaseline writes them for the active mode. The var()
+   fallbacks below are the light values, for the moment before it mounts. */
+:root {
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -27,6 +50,40 @@
   border: 0;
 }
 
+/* Sienna accessibility widget (public/vendor/sienna/sienna.js, see
+   docs/sienna.md). Sienna sets its styles with !important in its own
+   <style>, so these rules use !important and a more specific selector.
+   Same rules as the website, on the app's --nm-* tokens:
+   - The button takes the primary button colours of the active mode.
+   - No shadow, and at least 44px on small screens (Sienna draws 42px).
+   - The focus outline is offset, so it sits on the page ground. */
+.asw-container .asw-menu-btn {
+  background: var(--nm-brand, #1f3a5f) !important;
+  outline: 3px solid var(--nm-brand, #1f3a5f) !important;
+  box-shadow: none !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+}
+
+.asw-container .asw-menu-btn svg {
+  fill: var(--nm-on-brand, #ffffff) !important;
+}
+
+.asw-container .asw-menu-btn:hover {
+  background: var(--nm-brand-hover, #0f2440) !important;
+}
+
+.asw-container .asw-menu-btn:focus-visible {
+  outline: 3px solid var(--nm-focus, #1f3a5f) !important;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .asw-container .asw-menu-btn:hover {
+    transform: none !important;
+  }
+}
+
 /* Skip-to-content link - visible only on keyboard focus. */
 .skip-link {
   position: absolute;
@@ -34,24 +91,22 @@
   left: 0;
   z-index: 9999;
   padding: 8px 16px;
-  background: #1976d2;
-  color: #fff;
+  background: var(--nm-brand, #1f3a5f);
+  color: var(--nm-on-brand, #ffffff);
   font-weight: 600;
   text-decoration: none;
-  border-radius: 0 0 4px 0;
+  border-radius: 0 0 8px 0;
 }
 .skip-link:focus-visible {
   top: 0;
-  outline: 3px solid #ff9800;
-  outline-offset: 2px;
 }
 
-/* Global :focus-visible ring - ensures keyboard users can
-   see focus on any interactive element regardless of component library
-   defaults. MUI components that already draw their own focus ring are
-   not affected because they set outline themselves. */
+/* Global :focus-visible ring: 2px, offset 2px, navy in light mode and pale
+   navy in dark mode. It never follows the admin accent, so a poor accent
+   choice cannot hide focus. MUI components that draw their own ring set
+   outline themselves. */
 *:focus-visible {
-  outline: 3px solid #1976d2;
+  outline: 2px solid var(--nm-focus, #1f3a5f);
   outline-offset: 2px;
 }
 
@@ -84,12 +139,8 @@
 }
 
 a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-a:hover {
-  color: #535bf2;
+  color: var(--nm-brand, #1f3a5f);
+  text-underline-offset: 3px;
 }
 
 /* Block, not the Vite-template flex/center: a flex body sized #root to its
@@ -103,41 +154,4 @@ body {
 #root {
   width: 100%;
   min-height: 100vh;
-}
-
-h1 {
-  font-size: 3.2em;
-  line-height: 1.1;
-}
-
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  background-color: #1a1a1a;
-  cursor: pointer;
-  transition: border-color 0.25s;
-}
-button:hover {
-  border-color: #646cff;
-}
-button:focus,
-button:focus-visible {
-  outline: 4px auto -webkit-focus-ring-color;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
-  }
-  a:hover {
-    color: #747bff;
-  }
-  button {
-    background-color: #f9f9f9;
-  }
 }

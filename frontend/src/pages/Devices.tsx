@@ -41,11 +41,13 @@ import {
   History as HistoryIcon,
   AutoFixHigh as ClassifyIcon,
   LocalOffer as TagIcon,
-  HelpOutlined as HelpIcon,
+  // Book icon for the help panel; the "?" next to the title is the hint.
+  MenuBookOutlined as HelpIcon,
   FilterList as FilterListIcon,
   DeviceHub as ClassifyUnclassifiedIcon,
 } from '@mui/icons-material';
 import { ContextHelpDrawer } from '../components/ContextHelpDrawer';
+import { FeatureHint } from '../components/FeatureHint';
 import { PageTour } from '../components/PageTour';
 import { getTourForPage, isTourSeen } from '../hooks/usePageTours';
 import { PageSettingsLink } from '../components/PageSettingsLink';
@@ -56,6 +58,8 @@ import {
 } from '@mui/x-data-grid';
 import { deviceApi, switchApi, deviceKindApi, ApiError } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
+import { useStartScanAction } from '../hooks/useScanAction';
 import type { Device, DevicesBulkTagResponse, Switch, EntityStatus } from '../types';
 import { STATUS_FILTER_OPTIONS } from '../components/statusChipOptions';
 import { DeviceTimelineDrawer } from '../components/DeviceTimelineDrawer';
@@ -66,6 +70,12 @@ import { DeviceKindOverrideMenu } from '../components/DeviceKindOverrideMenu';
 import { usePreference } from '../hooks/usePreference';
 import { EmptyState } from '../components/EmptyState';
 import { makeDeviceColumns, OS_FAMILY_LABEL, type TagMap } from './Devices.columns';
+import { NewMark } from '../components/NewMark';
+import { useLastVisit } from '../hooks/useLastVisit';
+import { getHashParam } from '../utils/hashParams';
+import { PrintButton } from '../components/print/PrintButton';
+import { PrintTable } from '../components/print/PrintTable';
+import { DEVICE_PRINT_COLUMNS } from '../components/print/printColumns';
 
 const EMPTY_TAG_MAP: TagMap = {};
 
@@ -150,15 +160,28 @@ interface DevicesProps {
 }
 
 export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
+  // Delete, bulk actions, tagging and re-classify need devices:write.
+  const { can } = usePermissions();
+  const canWrite = can('devices:write');
+  // "Start Scan" for the empty state (undefined without scan:trigger).
+  const scanAction = useStartScanAction();
   // Read switch_id from hash query string on mount and on hashchange.
   const [switchIdFilter, setSwitchIdFilter] = useState<number | null>(() =>
     parseSwitchIdFromHash()
   );
 
+  // "New since your last visit": ?new=1 (Dashboard link) shows only devices
+  // first seen after the previous visit; every such row gets a "New" mark.
+  const { isNew } = useLastVisit();
+  const [newOnly, setNewOnly] = useState<boolean>(() => getHashParam('new') !== null);
+
   // Keep switchIdFilter in sync if the hash changes while the page is mounted
   // (e.g. back/forward navigation changes ?switch_id).
   useEffect(() => {
-    const onHashChange = () => setSwitchIdFilter(parseSwitchIdFromHash());
+    const onHashChange = () => {
+      setSwitchIdFilter(parseSwitchIdFromHash());
+      setNewOnly(getHashParam('new') !== null);
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -187,6 +210,9 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
         };
         setSearchQuery(labelMap[family] ?? family);
       }
+      // ?search=X (for example from an alert's "Why" panel).
+      const search = getHashParam('search');
+      if (search) setSearchQuery(search);
     };
     applyFromHash();
     window.addEventListener('hashchange', applyFromHash);
@@ -248,7 +274,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [tourActive, setTourActive] = useState(false);
-  const devicesTourSteps = getTourForPage('devices') ?? [];
+  const devicesTourSteps = getTourForPage('devices', can) ?? [];
 
   // Auto-fire the tour on first visit.
   useEffect(() => {
@@ -437,14 +463,20 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
           setKindMenuDevice(device);
         },
         tagMap,
+        canWrite,
+        isNew,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onNavigate, tagMap],
+    [onNavigate, tagMap, canWrite, isNew],
   );
 
   const filteredDevices = useMemo(() => {
     if (!devices) return [];
     let result = devices;
+
+    if (newOnly) {
+      result = result.filter((device) => isNew(device.first_seen));
+    }
 
     // Text search filter
     if (searchQuery) {
@@ -515,7 +547,29 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
     }
 
     return result;
-  }, [devices, searchQuery, tagFilter, quickFilters, tagMap, statusFilter]);
+  }, [devices, searchQuery, tagFilter, quickFilters, tagMap, statusFilter, newOnly, isNew]);
+
+  // Paper: the rows of the current filter, last seen first (the grid's
+  // default order), and a caption that names the filter.
+  const devicePrintRows = useMemo(
+    () =>
+      [...filteredDevices].sort(
+        (a, b) => new Date(b.last_seen).getTime() - new Date(a.last_seen).getTime(),
+      ),
+    [filteredDevices],
+  );
+  const devicePrintFilter = [
+    filteredBySwitchName ? `switch ${filteredBySwitchName}` : null,
+    searchQuery ? `search "${searchQuery}"` : null,
+    statusFilter !== 'all' ? `status ${statusFilter}` : null,
+    tagFilter.length > 0 ? `tags ${tagFilter.join(', ')}` : null,
+    quickFilters.size > 0 ? `quick filters ${[...quickFilters].join(', ')}` : null,
+  ]
+    .filter(Boolean)
+    .join('; ');
+  const devicePrintCaption = devicePrintFilter
+    ? `Devices (filter: ${devicePrintFilter})`
+    : 'Devices (all)';
 
   if (error) {
     return (
@@ -530,16 +584,28 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
 
   // Mobile card view (rendered below sm breakpoint instead of DataGrid).
   const renderMobileCards = () => (
-    <Stack spacing={1.5} data-testid="device-card-list">
+    <Stack spacing={1.5} data-testid="device-card-list" data-no-print="true">
       {filteredDevices.length === 0 && (
-        <Typography
-          align="center"
-          sx={{
-            color: "text.secondary",
-            py: 4
-          }}>
-          No devices match your search.
-        </Typography>
+        (devices?.length ?? 0) === 0 ? (
+          <EmptyState
+            compact
+            drawing="devices"
+            title="No devices yet"
+            description={
+              can('scan:trigger')
+                ? 'Run a scan to discover devices on your network.'
+                : 'Devices appear here after the next scan.'
+            }
+            action={scanAction}
+          />
+        ) : (
+          <EmptyState
+            compact
+            drawing="search"
+            title="No devices match your filters"
+            description="Adjust the search, tag, or status filters to see more devices."
+          />
+        )
       )}
       {filteredDevices.map((device) => {
         const familyKey = (device.os_family || 'unknown').toLowerCase();
@@ -554,8 +620,9 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
                   alignItems: "flex-start"
                 }}>
                 <Box>
-                  <Typography variant="subtitle2" sx={{ fontFamily: 'monospace' }}>
+                  <Typography variant="mono" component="div" sx={{ fontWeight: 600 }}>
                     {device.mac_address}
+                    {isNew(device.first_seen) && <NewMark />}
                   </Typography>
                   <Typography variant="body2" sx={{
                     color: "text.secondary"
@@ -626,11 +693,13 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
                     <HistoryIcon />
                   </IconButton>
                 </Tooltip>
-                <Tooltip title="Delete device">
-                  <IconButton color="error" size="small" onClick={() => handleDelete(device.id)} aria-label={`Delete device ${device.mac_address}`}>
-                    <DeleteIcon />
-                  </IconButton>
-                </Tooltip>
+                {canWrite && (
+                  <Tooltip title="Delete device">
+                    <IconButton color="error" size="small" onClick={() => handleDelete(device.id)} aria-label={`Delete device ${device.mac_address}`}>
+                      <DeleteIcon />
+                    </IconButton>
+                  </Tooltip>
+                )}
               </Box>
             </CardContent>
           </Card>
@@ -648,9 +717,12 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
           alignItems: "center",
           mb: 3
         }}>
-        <Typography variant="h4" component="h1">
-          Devices
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Devices
+          </Typography>
+          <FeatureHint hint="devices" />
+        </Box>
         <Box
           data-no-print="true"
           sx={{
@@ -673,32 +745,36 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
               <HelpIcon />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Classify only devices that have not yet been categorised (device_kind is null)">
-            <span>
-              <Button
-                variant="outlined"
-                startIcon={<ClassifyUnclassifiedIcon />}
-                onClick={handleClassifyUnclassified}
-                disabled={classifyingUnclassified}
-                aria-label="Re-classify all unclassified"
-              >
-                {classifyingUnclassified ? 'Classifying...' : 'Re-classify all unclassified'}
-              </Button>
-            </span>
-          </Tooltip>
-          <Tooltip title="Re-run OS and vendor classification on all devices (admin only)">
-            <span data-tour="devices-reclassify">
-              <Button
-                variant="outlined"
-                startIcon={<ClassifyIcon />}
-                onClick={() => setClassifyConfirmOpen(true)}
-                disabled={classifying}
-                aria-label="Re-classify all devices"
-              >
-                {classifying ? 'Classifying...' : 'Re-classify all'}
-              </Button>
-            </span>
-          </Tooltip>
+          {canWrite && (
+            <Tooltip title="Classify only devices that have not yet been categorised (device_kind is null)">
+              <span>
+                <Button
+                  variant="outlined"
+                  startIcon={<ClassifyUnclassifiedIcon />}
+                  onClick={handleClassifyUnclassified}
+                  disabled={classifyingUnclassified}
+                  aria-label="Re-classify all unclassified"
+                >
+                  {classifyingUnclassified ? 'Classifying...' : 'Re-classify all unclassified'}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
+          {canWrite && (
+            <Tooltip title="Re-run OS and vendor classification on all devices (admin only)">
+              <span data-tour="devices-reclassify">
+                <Button
+                  variant="outlined"
+                  startIcon={<ClassifyIcon />}
+                  onClick={() => setClassifyConfirmOpen(true)}
+                  disabled={classifying}
+                  aria-label="Re-classify all devices"
+                >
+                  {classifying ? 'Classifying...' : 'Re-classify all'}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
           <Tooltip title="Download all devices as a CSV file" describeChild>
             <Button
               variant="outlined"
@@ -709,6 +785,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
               Export CSV
             </Button>
           </Tooltip>
+          <PrintButton title="Print the devices of the current filter, or save them as a PDF" />
           <Tooltip title="Refresh the device list">
             <span>
               <Button
@@ -739,6 +816,21 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
             color="primary"
             variant="outlined"
             aria-label="Remove switch filter"
+          />
+        </Box>
+      )}
+      {newOnly && (
+        <Box data-no-print="true" data-testid="new-filter-banner" sx={{ mb: 2 }}>
+          <Chip
+            icon={<FilterListIcon />}
+            label="New since your last visit"
+            onDelete={() => {
+              window.location.hash = '#/devices';
+              setNewOnly(false);
+            }}
+            color="primary"
+            variant="outlined"
+            aria-label="Remove last visit filter"
           />
         </Box>
       )}
@@ -930,23 +1022,30 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
         <Paper sx={{ width: '100%' }}>
           {(devices?.length ?? 0) === 0 ? (
             <EmptyState
+              drawing="devices"
               title="No devices yet"
-              description="Run a scan to discover devices on your network."
+              description={
+                can('scan:trigger')
+                  ? 'Run a scan to discover devices on your network.'
+                  : 'Devices appear here after the next scan.'
+              }
+              action={scanAction}
             />
           ) : (
             <EmptyState
+              drawing="search"
               title="No devices match your filters"
               description="Adjust the search, tag, or status filters to see more devices."
             />
           )}
         </Paper>
       ) : (
-        <Paper sx={{ height: 600, width: '100%' }}>
+        <Paper sx={{ height: 600, width: '100%' }} data-no-print="true">
           <DataGrid
             rows={filteredDevices}
             columns={columns}
             loading={loading}
-            checkboxSelection
+            checkboxSelection={canWrite}
             disableRowSelectionOnClick
             onRowSelectionModelChange={(newModel: GridRowSelectionModel) => {
               // Pass the visible (filtered) rows so the "select all" header
@@ -975,6 +1074,15 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
           />
         </Paper>
       )}
+      {/* Paper and PDF: all devices of the current filter, last seen first. */}
+      <PrintTable
+        caption={devicePrintCaption}
+        columns={DEVICE_PRINT_COLUMNS}
+        rows={devicePrintRows}
+        rowKey={(d) => d.id}
+        emptyText="No devices match the filter."
+        data-testid="devices-print-table"
+      />
       <DeviceTimelineDrawer
         device={historyDevice}
         open={historyOpen}

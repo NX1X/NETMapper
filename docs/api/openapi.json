@@ -415,6 +415,15 @@
           "default": {
             "title": "Default"
           },
+          "env_locked": {
+            "title": "Env Locked"
+          },
+          "env_set": {
+            "title": "Env Set"
+          },
+          "env_value": {
+            "title": "Env Value"
+          },
           "env_var": {
             "title": "Env Var"
           },
@@ -488,7 +497,7 @@
         "type": "object"
       },
       "AdminSettingsUpdateRequest": {
-        "description": "Request body for PUT /admin/settings.\n\nA partial map of setting key to new value. Keys absent from the map are\nleft alone, so the UI can save one field without resending the form.",
+        "description": "Request body for PUT /admin/settings.\n\nA partial map of setting key to new value. Keys absent from the map are\nleft alone, so the UI can save one field without resending the form.\nA value of ``null`` deletes the stored value, so the setting goes back\nto its environment variable or the default.",
         "properties": {
           "values": {
             "additionalProperties": true,
@@ -503,11 +512,18 @@
         "type": "object"
       },
       "AdminTelemetryToggleRequest": {
-        "description": "Request body for PUT /admin/telemetry.",
+        "description": "Request body for PUT /admin/telemetry.\n\n``null`` deletes the stored value, so the switch goes back to\n``NETMAPPER_TELEMETRY_ENABLED`` or the default.",
         "properties": {
           "telemetry_enabled": {
-            "title": "Telemetry Enabled",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telemetry Enabled"
           }
         },
         "required": [
@@ -517,13 +533,19 @@
         "type": "object"
       },
       "AdminTelemetryToggleResponse": {
-        "description": "Response for GET /admin/telemetry and PUT /admin/telemetry.\n\n``source`` says where the effective value came from and ``env_locked``\nis True when ``NETMAPPER_TELEMETRY_ENABLED`` overrides the stored row.\n``destination_configured`` is False when neither a PostHog key and host\nnor a collector URL is set; the ping is then never sent, even when\nenabled.",
+        "description": "Response for GET /admin/telemetry and PUT /admin/telemetry.\n\n``source`` says where the effective value came from. ``env_set`` is True\nwhen ``NETMAPPER_TELEMETRY_ENABLED`` has a valid value, and ``env_value``\nis that value (null when unset). ``env_locked`` is True only when\n``NETMAPPER_SETTINGS_ENV_LOCK`` is on and the env var is set: the switch\nis then read-only. Without the lock a saved value wins over the env var.\n``destination_configured`` is False when neither a PostHog key and host\nnor a collector URL is set; the ping is then never sent, even when\nenabled.",
         "properties": {
           "destination_configured": {
             "title": "Destination Configured"
           },
           "env_locked": {
             "title": "Env Locked"
+          },
+          "env_set": {
+            "title": "Env Set"
+          },
+          "env_value": {
+            "title": "Env Value"
           },
           "source": {
             "title": "Source"
@@ -973,6 +995,9 @@
           },
           "title": {
             "title": "Title"
+          },
+          "why": {
+            "description": "Why the alert fired, read from context.why. Null for alerts with no recorded details."
           }
         },
         "required": [
@@ -1222,6 +1247,11 @@
           "alert_type": {
             "title": "Alert Type"
           },
+          "canonical_type": {
+            "description": "The supported type this rule maps to (aliases resolved), or null.",
+            "readOnly": true,
+            "title": "Canonical Type"
+          },
           "conditions": {
             "title": "Conditions"
           },
@@ -1246,6 +1276,11 @@
           "severity": {
             "title": "Severity"
           },
+          "supported": {
+            "description": "False when the evaluator does not know the type: the rule never fires.",
+            "readOnly": true,
+            "title": "Supported"
+          },
           "throttle_per_minute": {
             "title": "Throttle Per Minute"
           },
@@ -1261,7 +1296,9 @@
           "is_active",
           "notification_channel_ids",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "supported",
+          "canonical_type"
         ],
         "title": "AlertRuleResponse",
         "type": "object"
@@ -1281,6 +1318,145 @@
           "channels"
         ],
         "title": "AlertRuleTestResponse",
+        "type": "object"
+      },
+      "AlertRuleTypeInfo": {
+        "description": "One supported alert rule type (GET /alert-rule-types).",
+        "properties": {
+          "aliases": {
+            "title": "Aliases"
+          },
+          "conditions": {
+            "title": "Conditions"
+          },
+          "description": {
+            "title": "Description"
+          },
+          "label": {
+            "title": "Label"
+          },
+          "type": {
+            "title": "Type"
+          }
+        },
+        "required": [
+          "type",
+          "label",
+          "description",
+          "conditions",
+          "aliases"
+        ],
+        "title": "AlertRuleTypeInfo",
+        "type": "object"
+      },
+      "AlertWhy": {
+        "description": "Why an alert fired, in plain words.\n\nStored at creation time in ``Alert.context[\"why\"]``. Null for alerts\ncreated before this field existed. Every field except ``summary`` may\nbe null.",
+        "properties": {
+          "condition": {
+            "title": "Condition"
+          },
+          "model": {},
+          "observed": {
+            "title": "Observed"
+          },
+          "rule": {},
+          "source": {
+            "description": "anomaly_scoring, anomaly_detector, alert_rule or rule_test",
+            "title": "Source"
+          },
+          "started_at": {
+            "title": "Started At"
+          },
+          "summary": {
+            "description": "One plain sentence; the notification line",
+            "title": "Summary"
+          },
+          "target": {},
+          "threshold": {
+            "title": "Threshold"
+          },
+          "unit": {
+            "title": "Unit"
+          },
+          "version": {
+            "title": "Version"
+          },
+          "window": {
+            "title": "Window"
+          }
+        },
+        "required": [
+          "summary"
+        ],
+        "title": "AlertWhy",
+        "type": "object"
+      },
+      "AlertWhyModel": {
+        "description": "For statistical anomalies: the model and what it expected.",
+        "properties": {
+          "actual": {
+            "title": "Actual"
+          },
+          "expected": {
+            "title": "Expected"
+          },
+          "expected_high": {
+            "title": "Expected High"
+          },
+          "expected_low": {
+            "title": "Expected Low"
+          },
+          "label": {
+            "title": "Label"
+          },
+          "name": {
+            "description": "Scorer kind, for example ewma, stl, changepoint",
+            "title": "Name"
+          },
+          "reason": {
+            "title": "Reason"
+          },
+          "score": {
+            "title": "Score"
+          },
+          "unit": {
+            "title": "Unit"
+          }
+        },
+        "title": "AlertWhyModel",
+        "type": "object"
+      },
+      "AlertWhyRule": {
+        "description": "The alert rule that fired the alert.",
+        "properties": {
+          "id": {
+            "title": "Id"
+          },
+          "name": {
+            "title": "Name"
+          }
+        },
+        "title": "AlertWhyRule",
+        "type": "object"
+      },
+      "AlertWhyTarget": {
+        "description": "The object the alert is about.",
+        "properties": {
+          "id": {
+            "title": "Id"
+          },
+          "name": {
+            "title": "Name"
+          },
+          "port": {
+            "title": "Port"
+          },
+          "type": {
+            "description": "device, switch, port or network",
+            "title": "Type"
+          }
+        },
+        "title": "AlertWhyTarget",
         "type": "object"
       },
       "AnomalyFinding": {
@@ -1604,6 +1780,15 @@
       "AuditRetentionResponse": {
         "description": "Response body for GET /admin/audit-log/retention.",
         "properties": {
+          "env_locked": {
+            "title": "Env Locked"
+          },
+          "env_set": {
+            "title": "Env Set"
+          },
+          "env_value": {
+            "title": "Env Value"
+          },
           "last_prune_at": {
             "title": "Last Prune At"
           },
@@ -1615,6 +1800,9 @@
           },
           "retention_days": {
             "title": "Retention Days"
+          },
+          "saved": {
+            "title": "Saved"
           },
           "source": {
             "title": "Source"
@@ -2917,6 +3105,41 @@
         "title": "NeighborResponse",
         "type": "object"
       },
+      "NewSinceSummary": {
+        "description": "Counts of what changed since ``since``. Null = no permission.",
+        "properties": {
+          "alerts_new": {
+            "description": "Alerts created since then (alerts:read)",
+            "title": "Alerts New"
+          },
+          "alerts_resolved": {
+            "description": "Alerts acknowledged since then (alerts:read)",
+            "title": "Alerts Resolved"
+          },
+          "devices_new": {
+            "description": "Devices first seen since then (devices:read)",
+            "title": "Devices New"
+          },
+          "scans_finished": {
+            "description": "Scans that finished since then (devices:read)",
+            "title": "Scans Finished"
+          },
+          "since": {
+            "description": "The previous visit. Null on the first visit.",
+            "title": "Since"
+          },
+          "switch_ids_changed": {
+            "description": "Ids of those switches (at most 200)",
+            "title": "Switch Ids Changed"
+          },
+          "switches_changed": {
+            "description": "Switches whose status changed, or that were added (switches:read)",
+            "title": "Switches Changed"
+          }
+        },
+        "title": "NewSinceSummary",
+        "type": "object"
+      },
       "NotificationChannelCreate": {
         "properties": {
           "config": {
@@ -3828,6 +4051,9 @@
           "switch_count": {
             "title": "Switch Count"
           },
+          "switch_ids": {
+            "title": "Switch Ids"
+          },
           "trigger": {
             "title": "Trigger"
           }
@@ -3866,6 +4092,9 @@
           "status": {
             "title": "Status"
           },
+          "switch_ids": {
+            "title": "Switch Ids"
+          },
           "switches_done": {
             "title": "Switches Done"
           },
@@ -3903,6 +4132,30 @@
           "status"
         ],
         "title": "ScanQueued",
+        "type": "object"
+      },
+      "ScanRequest": {
+        "description": "Optional body of POST /scan.\n\n``switch_ids`` limits the scan to these switches. Missing, null or an\nempty list means all active switches (the behaviour without a body).\nDuplicate ids are removed. Every id must name an existing, active\nswitch, or the request fails before a scan starts.",
+        "properties": {
+          "switch_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Switch ids to scan. Missing or empty = all active switches. Duplicates are removed.",
+            "title": "Switch Ids"
+          }
+        },
+        "title": "ScanRequest",
         "type": "object"
       },
       "ScanScheduleCreate": {
@@ -4069,6 +4322,131 @@
           "detail"
         ],
         "title": "SchemaDriftItem",
+        "type": "object"
+      },
+      "SearchHit": {
+        "description": "One search result.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "mac_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mac Address"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "switch_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Switch Id"
+          },
+          "type": {
+            "enum": [
+              "switch",
+              "device",
+              "port",
+              "vlan",
+              "alert"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "vlan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vlan"
+          }
+        },
+        "required": [
+          "type",
+          "label"
+        ],
+        "title": "SearchHit",
+        "type": "object"
+      },
+      "SearchResponse": {
+        "description": "Results grouped by type, in the order switches, devices, ports, VLANs, alerts.",
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SearchHit"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "query",
+          "results"
+        ],
+        "title": "SearchResponse",
         "type": "object"
       },
       "ServiceUserCreate": {
@@ -5110,6 +5488,30 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VisitStateResponse": {
+        "description": "The caller's visit state.",
+        "properties": {
+          "last_seen_at": {
+            "title": "Last Seen At"
+          },
+          "new_visit": {
+            "description": "True when this call started a new visit",
+            "title": "New Visit"
+          },
+          "previous_visit_at": {
+            "description": "Baseline for 'new'. Null on the first visit.",
+            "title": "Previous Visit At"
+          },
+          "summary": {}
+        },
+        "required": [
+          "last_seen_at",
+          "new_visit",
+          "summary"
+        ],
+        "title": "VisitStateResponse",
         "type": "object"
       },
       "VlanArpPriorityCreate": {
@@ -6321,7 +6723,7 @@
     },
     "/admin/audit-log/prune": {
       "post": {
-        "description": "Trigger an immediate AuditLog prune using the configured retention_days.\n\nReads the effective retention_days at call time (env -> LogSetting ->\ndefault; not cached). Deletes in batches of 10K to avoid long-running\ntransactions on Postgres. The prune itself is audit-logged (meta-audit)\nfor traceability. Admin-only + CSRF-protected.\n\nReturns ``{deleted: int, retention_days: int}``.",
+        "description": "Trigger an immediate AuditLog prune using the configured retention_days.\n\nReads the effective retention_days at call time (saved LogSetting ->\nenv -> LogSetting -> default; not cached). Deletes in batches of 10K to\navoid long-running transactions on Postgres. The prune itself is\naudit-logged (meta-audit) for traceability. Admin-only + CSRF-protected.\n\nReturns ``{deleted: int, retention_days: int}``.",
         "operationId": "prune_admin_audit_log_admin_audit_log_prune_post",
         "parameters": [
           {
@@ -6408,7 +6810,7 @@
     },
     "/admin/audit-log/prune-now": {
       "post": {
-        "description": "Trigger an immediate AuditLog prune using the configured retention_days.\n\nThis is the canonical endpoint name. It works like\n``POST /admin/audit-log/prune`` and both are kept for\nbackward compatibility, but only this one checks the legal hold.\n\nReads the effective retention_days at call time (env -> LogSetting ->\ndefault; not cached).  Deletes in batches of 10K.  Admin-only + CSRF.\n\nReturns HTTP 423 when legal_hold_active is True.\n\nReturns ``{deleted: int, retention_days: int}``.",
+        "description": "Trigger an immediate AuditLog prune using the configured retention_days.\n\nThis is the canonical endpoint name. It works like\n``POST /admin/audit-log/prune`` and both are kept for\nbackward compatibility, but only this one checks the legal hold.\n\nReads the effective retention_days at call time (saved LogSetting ->\nenv -> LogSetting -> default; not cached).  Deletes in batches of 10K.\nAdmin-only + CSRF.\n\nReturns HTTP 423 when legal_hold_active is True.\n\nReturns ``{deleted: int, retention_days: int}``.",
         "operationId": "prune_now_admin_audit_log_admin_audit_log_prune_now_post",
         "parameters": [
           {
@@ -6495,7 +6897,7 @@
     },
     "/admin/audit-log/retention": {
       "get": {
-        "description": "Return the current audit-log retention settings and last-prune metadata.\n\n``retention_days`` is the effective value (resolved from env ->\nLogSetting -> default).  ``source`` reports where the value came from:\n``\"env\"`` if ``NETMAPPER_AUDIT_RETENTION_DAYS`` is set, ``\"db\"`` if the\n``log_settings`` singleton row is present, or ``\"default\"`` (90 days).\n\n``last_prune_at`` / ``last_prune_count`` are derived from the most recent\n``audit_log.prune`` row written by the prune job itself.  Both are null\nif no prune has ever run.\n\nAdmin-only.  No CSRF required (read-only GET).",
+        "description": "Return the current audit-log retention settings and last-prune metadata.\n\n``retention_days`` is the effective value: a value saved on the Logs\npage, then ``NETMAPPER_AUDIT_RETENTION_DAYS``, then the seeded\n``log_settings`` row, then the default (90 days).  With\n``NETMAPPER_SETTINGS_ENV_LOCK`` on, the env var comes first.\n``source`` reports where the value came from: ``\"db\"``, ``\"env\"`` or\n``\"default\"``.  ``env_set``, ``env_value``, ``env_locked`` and ``saved``\nlet the UI explain the order.\n\n``last_prune_at`` / ``last_prune_count`` are derived from the most recent\n``audit_log.prune`` row written by the prune job itself.  Both are null\nif no prune has ever run.\n\nAdmin-only.  No CSRF required (read-only GET).",
         "operationId": "get_audit_log_retention_admin_audit_log_retention_get",
         "parameters": [
           {
@@ -7055,7 +7457,7 @@
         ]
       },
       "patch": {
-        "description": "Update log level and/or retention_days. Admin-only.\n\nNOTE: level changes require a process restart to take full effect in a\nmulti-worker deployment. In a single-worker setup the Python root logger\nlevel is updated immediately by the startup hook and this PATCH; a restart\nis still recommended for Gunicorn / multi-worker uvicorn deployments.",
+        "description": "Update log level and/or retention_days. Admin-only.\n\nNOTE: level changes require a process restart to take full effect in a\nmulti-worker deployment. In a single-worker setup the Python root logger\nlevel is updated immediately by the startup hook and this PATCH; a restart\nis still recommended for Gunicorn / multi-worker uvicorn deployments.\n\nA saved ``retention_days`` wins over ``NETMAPPER_AUDIT_RETENTION_DAYS``.\n``\"retention_days\": null`` removes the saved mark, so retention follows\nthe env var again (or this row when the env var is unset). Saving the env\nvalue itself removes the mark too. With ``NETMAPPER_SETTINGS_ENV_LOCK``\non and the env var set, a retention change is refused with 409. The\naudit row records the retention in force before and after.",
         "operationId": "patch_log_settings_admin_log_settings_patch",
         "parameters": [
           {
@@ -8028,7 +8430,7 @@
     },
     "/admin/settings": {
       "get": {
-        "description": "Return all settings, each with where its current value came from.\n\n``source`` is \"env\", \"database\" or \"default\". A setting with\n``pinned_by_env`` is read-only here: the environment variable named in\n``env_var`` wins, and the UI greys the field out rather than letting an\nadmin make a change that would have no effect.",
+        "description": "Return all settings, each with where its current value came from.\n\n``source`` is \"database\", \"env\" or \"default\". A value saved here wins\nover the environment variable named in ``env_var``, which is the start\nvalue. ``env_set`` and ``env_value`` let the UI say which value a saved\none overrides (``env_value`` is never sent for a secret).\n\nWith ``NETMAPPER_SETTINGS_ENV_LOCK`` on (``env_locked``), the\nenvironment wins instead. A setting its env var sets is then\n``pinned_by_env`` and read-only, and the UI greys the field out rather\nthan letting an admin make a change that would have no effect.",
         "operationId": "get_admin_settings_admin_settings_get",
         "parameters": [
           {
@@ -8081,7 +8483,7 @@
         ]
       },
       "put": {
-        "description": "Validate and store the supplied settings, then return the full list.\n\nAll or nothing: if any value is unknown, the wrong type, out of range or\npinned by an environment variable, nothing is written and the response is\n400 naming the offending key. That stops a form save from applying half of\nitself.\n\nA value equal to the default deletes the stored row, so \"reset to default\"\nand \"never changed\" are one state rather than two.\n\nAdmin-only, CSRF-gated, and audited in the same transaction as the write.\nThe audit row carries the old and the new value of each key. A secret\n(the metrics token) is recorded only as \"set\" or \"not set\", before and\nafter, so its value never reaches the audit log.",
+        "description": "Validate and store the supplied settings, then return the full list.\n\nAll or nothing: if any value is unknown, the wrong type or out of range,\nnothing is written and the response is 400 naming the offending key.\nWith ``NETMAPPER_SETTINGS_ENV_LOCK`` on, a key its environment variable\nsets is refused the same way. That stops a form save from applying half\nof itself.\n\nA saved value wins over the environment variable. ``null`` deletes the\nstored row, so the setting goes back to the environment value or the\ndefault. A value equal to that base value deletes the row too, so \"set\nback\" and \"never changed\" are one state rather than two.\n\nAdmin-only, CSRF-gated, and audited in the same transaction as the write.\nThe audit row carries, for each key, the value in force before and\nafter the write, and lists the keys whose stored value was cleared. A\nsecret (the metrics token) is recorded only as \"set\" or \"not set\",\nbefore and after, so its value never reaches the audit log.",
         "operationId": "put_admin_settings_admin_settings_put",
         "parameters": [
           {
@@ -8231,7 +8633,7 @@
     },
     "/admin/telemetry": {
       "get": {
-        "description": "Return the effective anonymous-statistics switch for this installation.\n\nResolution order: ``NETMAPPER_TELEMETRY_ENABLED`` env var, then the\nSystemSettings key ``telemetry_enabled``, then the default (on).",
+        "description": "Return the effective anonymous-statistics switch for this installation.\n\nResolution order: the SystemSettings key ``telemetry_enabled``, then the\n``NETMAPPER_TELEMETRY_ENABLED`` env var, then the default (on). With\n``NETMAPPER_SETTINGS_ENV_LOCK`` on, the env var comes first.",
         "operationId": "get_admin_telemetry_admin_telemetry_get",
         "parameters": [
           {
@@ -8284,7 +8686,7 @@
         ]
       },
       "put": {
-        "description": "Write the anonymous-statistics switch to SystemSettings.\n\nStores ``telemetry_enabled`` = \"true\" or \"false\" in the system_settings\ntable.  The daily 05:30 ping job reads this value before sending.\nReturns 409 when ``NETMAPPER_TELEMETRY_ENABLED`` is set, because the\nenvironment wins over the stored row and the write would have no effect.\nAdmin-only + CSRF-gated.  Writes an audit row in the same transaction.",
+        "description": "Write the anonymous-statistics switch to SystemSettings.\n\nStores ``telemetry_enabled`` = \"true\" or \"false\" in the system_settings\ntable.  The daily 05:30 ping job reads this value before sending.  A\nsaved value wins over ``NETMAPPER_TELEMETRY_ENABLED``.  ``null``, or a\nvalue equal to the env var, deletes the stored row, so the switch\nfollows the env var (or the default) again.\n\nReturns 409 only when ``NETMAPPER_SETTINGS_ENV_LOCK`` is on and the env\nvar is set, because the environment then wins and the write would have\nno effect.  Admin-only + CSRF-gated.  Writes an audit row with the old\nand the new effective value in the same transaction.",
         "operationId": "put_admin_telemetry_admin_telemetry_put",
         "parameters": [
           {
@@ -10057,7 +10459,7 @@
     },
     "/alert-rule-templates": {
       "get": {
-        "description": "Return the list of pre-built alert rule templates. Any authenticated user.",
+        "description": "Return the list of pre-built alert rule templates. Any authenticated user.\n\nEach template has ``supported``: false means the evaluator cannot fire\nits type yet (``arp.growth``: NETMapper keeps no per-scan ARP count).",
         "operationId": "list_alert_rule_templates_alert_rule_templates_get",
         "parameters": [
           {
@@ -10103,6 +10505,65 @@
           }
         ],
         "summary": "Pre-built alert rule templates",
+        "tags": [
+          "alerting"
+        ]
+      }
+    },
+    "/alert-rule-types": {
+      "get": {
+        "description": "Return the alert rule types that fire, with their conditions.\n\nRules are checked after every scan. ``device.offline`` rules with\n``minutes_offline`` are also checked once a minute. A rule with any\nother type is stored but never fires. Any authenticated user.",
+        "operationId": "list_alert_rule_types_alert_rule_types_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlertRuleTypeInfo"
+                  },
+                  "title": "Response List Alert Rule Types Alert Rule Types Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Alert rule types the evaluator supports",
         "tags": [
           "alerting"
         ]
@@ -10164,7 +10625,7 @@
         "summary": "List Alert Rules"
       },
       "post": {
-        "description": "Create an alert rule. Requires alert_rules:write permission.",
+        "description": "Create an alert rule. Requires alert_rules:write permission.\n\n``alert_type`` must be a supported type or alias (see\n``GET /alert-rule-types``); other values return 422.",
         "operationId": "create_alert_rule_alert_rules_post",
         "parameters": [
           {
@@ -16915,6 +17376,180 @@
         ]
       }
     },
+    "/me/visit": {
+      "post": {
+        "description": "Record that the caller is here and return the \"new since\" summary.\n\nThe web app calls this when it opens, when its tab becomes visible and\nevery few minutes while visible. The server writes ``last_seen_at`` at\nmost once per 5 minutes. After a gap of 30 minutes or more the call\nstarts a new visit: ``previous_visit_at`` becomes the old\n``last_seen_at``. Not audited.",
+        "operationId": "post_visit_me_visit_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Record a visit and get what is new since the previous one",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/me/visit/mark-seen": {
+      "post": {
+        "description": "Set ``previous_visit_at`` to now, so nothing shows as new. Not audited.",
+        "operationId": "post_visit_mark_seen_me_visit_mark_seen_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Mark everything as seen",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/me/welcome-seen": {
       "post": {
         "description": "Set welcome_seen=True for the calling user.\n\nIdempotent: calling this multiple times is safe - only the first call\nwrites a DB change and an AuditLog row. Subsequent calls are no-ops\n(still return 204, no duplicate audit rows).\n\nCSRF required (mutating endpoint). Returns 204 No Content on success.",
@@ -18013,7 +18648,7 @@
     },
     "/scan": {
       "post": {
-        "description": "Trigger a manual network scan. Requires scan:trigger permission. Returns 202 immediately.\n\nReturns HTTP 202 with ``{scan_id, status: 'queued'}`` without blocking.\nThe actual scan runs in a FastAPI BackgroundTask after the response is\nsent.  Poll ``GET /scans/{scan_id}`` for progress.\n\nReturns HTTP 409 if a scan is already in progress (status pending or\nrunning) - returns the existing scan_id so the caller can poll that one\ninstead of starting a duplicate.\n\nThe concurrency lock is implemented as a synchronous DB read inside the\nrequest session: SELECT ... WHERE status IN ('pending','running') LIMIT 1.\nOn SQLite (single-writer WAL) this is safe because only one HTTP worker\ncan write the 'pending' row.  On Postgres the advisory lock or\ntransaction isolation would be the belt-and-suspenders, but for the\nexpected scan frequency (operator-triggered, rare) a simple status check\nis sufficient and avoids cross-platform DDL.",
+        "description": "Trigger a manual network scan. Requires scan:trigger permission. Returns 202 immediately.\n\nReturns HTTP 202 with ``{scan_id, status: 'queued'}`` without blocking.\nThe actual scan runs in a FastAPI BackgroundTask after the response is\nsent.  Poll ``GET /scans/{scan_id}`` for progress.\n\nThe optional body ``{\"switch_ids\": [...]}`` limits the scan to these\nswitches. No body, null or an empty list scans all active switches.\nDuplicates are removed. An id with no switch returns 404; a disabled\nswitch returns 400. ``scan:trigger`` covers every switch, so there is no\nper-switch permission check. A scoped scan counts against the cooldown\nand the hourly budget like a full scan, and takes the same global lock.\n\nReturns HTTP 409 if a scan is already in progress (status pending or\nrunning) - returns the existing scan_id so the caller can poll that one\ninstead of starting a duplicate.\n\nThe concurrency lock is implemented as a synchronous DB read inside the\nrequest session: SELECT ... WHERE status IN ('pending','running') LIMIT 1.\nOn SQLite (single-writer WAL) this is safe because only one HTTP worker\ncan write the 'pending' row.  On Postgres the advisory lock or\ntransaction isolation would be the belt-and-suspenders, but for the\nexpected scan frequency (operator-triggered, rare) a simple status check\nis sufficient and avoids cross-platform DDL.",
         "operationId": "scan_network_scan_post",
         "parameters": [
           {
@@ -18065,6 +18700,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ScanRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -18824,6 +19476,84 @@
           }
         ],
         "summary": "Get Scan Progress"
+      }
+    },
+    "/search": {
+      "get": {
+        "description": "Find objects whose name, address or text contains ``q``.\n\nCase-insensitive substring match. Groups the user has no read\npermission for are left out. Read-only; no CSRF token needed.",
+        "operationId": "search_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Search switches, devices, ports, VLANs and alerts",
+        "tags": [
+          "search"
+        ]
       }
     },
     "/ssh-host-keys": {

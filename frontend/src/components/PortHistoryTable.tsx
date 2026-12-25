@@ -6,6 +6,7 @@ import React, { useCallback } from 'react';
 import { Box, Paper, Typography } from '@mui/material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { switchPortHistoryApi } from '../services/api';
+import { MONO_CLASS } from '../theme/tokens';
 import { usePolling } from '../hooks/usePolling';
 import { RelativeDate } from './RelativeDate';
 import { EmptyState } from './EmptyState';
@@ -29,7 +30,7 @@ const PORT_HISTORY_COLUMNS: GridColDef<PortHistoryRow>[] = [
     flex: 1,
     minWidth: 150,
     renderCell: (params) => (
-      <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+      <Typography variant="mono">
         {params.value as string}
       </Typography>
     ),
@@ -38,6 +39,7 @@ const PORT_HISTORY_COLUMNS: GridColDef<PortHistoryRow>[] = [
     field: 'port',
     headerName: 'Port',
     width: 130,
+    cellClassName: MONO_CLASS,
     valueGetter: (_value: unknown, row: PortHistoryRow) => row.port ?? '-',
   },
   {

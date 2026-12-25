@@ -35,5 +35,7 @@ in `.env` or in the shell. Details: [docs/operations/upgrade.md](../docs/operati
 | `export-openapi.sh` | Writes Core's OpenAPI schema to `docs/api/openapi.json` (plugins off, sorted keys). Run it with the backend venv active after an API change; `--check` exits 1 when the file is stale. `backend/tests/test_openapi_snapshot.py` fails on drift. |
 | `changelog-section.sh` | Prints the `CHANGELOG.md` section of one version (`scripts/changelog-section.sh 0.1.3`); exits 1 if it is missing or empty. The release workflow checks it before building and puts it first in the GitHub Release notes. |
 
+| `terraform-floci.sh` | Runs `terraform init`, `plan`, `apply` and `destroy` for one cloud module (`aws`, `azure`, `gcp`, `oci`) against a local Floci emulator, and checks for PostgreSQL 18 in the plan. Dev and CI only. See [docs/development/terraform-floci.md](../docs/development/terraform-floci.md). |
+
 Lab tooling (containerlab topologies, vendor-default credentials) lives in
 `dev/lab/`, not here.

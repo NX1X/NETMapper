@@ -6,7 +6,6 @@
 //   - "Prune now" click calls auditLogApi.pruneNow and shows a success toast.
 //   - Legal hold banner + disabled prune button + 423 toast.
 
-import React from 'react';
 import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Admin } from './Admin';

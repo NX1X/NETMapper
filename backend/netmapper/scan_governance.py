@@ -160,7 +160,9 @@ def enforce_user_hourly_budget(db: Session, user_id: int) -> None:
     """Raise ``ScanGovernanceViolation`` if the user hit their hourly budget.
 
     Uses the AuditLog to count ``scan.trigger`` rows attributed to the
-    user in the last 60 minutes.
+    user in the last 60 minutes. ``POST /scan`` writes exactly one such row
+    per request; the end of the scan is ``scan.complete``, which does not
+    count, so a manual scan counts once.
     """
     limit = scan_user_hourly_limit()
     if limit <= 0:

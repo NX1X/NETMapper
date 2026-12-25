@@ -22,6 +22,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { Devices } from './Devices';
 import { ToastProvider } from '../components/ToastProvider';
+import { ADMIN, VIEWER, asUser } from '../test/permissions';
+import type { PermissionsUser } from '../contexts/permissionsContextValue';
 
 // Devices.tsx uses useToast for bulk-tag / classify feedback. Existing render() calls don't wrap in ToastProvider; override
 // the render helper for every test in this file.
@@ -312,6 +314,49 @@ describe('<Devices /> - mobile card view', () => {
   it('card list shows the device MAC address', async () => {
     render(<Devices />);
     expect(await screen.findByText('AA:BB:CC:DD:EE:FF')).toBeInTheDocument();
+  });
+});
+
+// ----------------------------------------------------------------
+// Permissions: a viewer (no devices:write) gets no write actions
+// ----------------------------------------------------------------
+describe('<Devices /> - permissions', () => {
+  const renderAs = (user: PermissionsUser) => {
+    const Perm = asUser(user);
+    return rtlRender(
+      <ToastProvider>
+        <Perm>
+          <Devices />
+        </Perm>
+      </ToastProvider>,
+    );
+  };
+
+  beforeEach(() => {
+    mockIsMobile = true;
+    setupPolling([mockDeviceWithClassification]);
+  });
+
+  afterEach(() => {
+    mockIsMobile = false;
+  });
+
+  it('hides delete and re-classify from a viewer', async () => {
+    renderAs(VIEWER);
+    expect(await screen.findByText('AA:BB:CC:DD:EE:FF')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /delete device/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /re-classify all devices/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /re-classify all unclassified/i })).not.toBeInTheDocument();
+    // Read-only actions stay.
+    expect(screen.getByRole('button', { name: /view history for device/i })).toBeInTheDocument();
+    expect(screen.getByText('Export CSV')).toBeInTheDocument();
+  });
+
+  it('shows delete and re-classify to an admin', async () => {
+    renderAs(ADMIN);
+    expect(await screen.findByRole('button', { name: /delete device/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /re-classify all devices/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /re-classify all unclassified/i })).toBeInTheDocument();
   });
 });
 

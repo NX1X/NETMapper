@@ -240,7 +240,7 @@ class TestBulkRescan:
             .all()
         )
         assert len(rescan_audit) >= 1
-        # The overall audit count grew (rescan + scan.trigger).
+        # The overall audit count grew (rescan + scan.complete).
         assert test_db.query(AuditLog).count() > before_audit
 
     def test_bulk_rescan_no_switch_id(self, client, test_db):

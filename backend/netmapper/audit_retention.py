@@ -1,13 +1,23 @@
 """audit_retention.py - Daily AuditLog pruning job.
 
 Design notes:
-- Retention is resolved at each call from three sources, in priority order:
-  1. ``NETMAPPER_AUDIT_RETENTION_DAYS`` env var (int, if set and > 0).
-  2. ``LogSetting.retention_days`` DB row (legacy operator setting via the
-     /admin/log-settings endpoint).
-  3. ``DEFAULT_RETENTION_DAYS`` constant (90 days - enterprise default).
+- Retention is resolved at each call, in priority order:
+  1. ``LogSetting.retention_days``, when an admin saved it through
+     /admin/log-settings. A value saved in the UI wins.
+  2. ``NETMAPPER_AUDIT_RETENTION_DAYS`` env var (the start value).
+  3. ``LogSetting.retention_days`` that nobody saved (the seeded row).
+  4. ``DEFAULT_RETENTION_DAYS`` constant (90 days).
+  With ``NETMAPPER_SETTINGS_ENV_LOCK`` on, step 1 is skipped, so the env
+  var wins as in releases before 0.3.0.
   Not cached at startup so an env var or DB change takes effect on the
   next scheduled prune without a restart.
+- Why a saved marker. Migration 0017 seeds the ``LogSetting`` row, so the
+  row exists on every install whether or not an admin chose its value.
+  Letting the seeded row win would silently replace an env value such as
+  365 with the seeded 90 on upgrade, and delete audit history. So a save
+  through the API also writes the SystemSettings key
+  ``audit_retention_saved``, and only a marked row wins over the env var.
+  Saving the env value itself, or clearing with ``null``, removes the mark.
 - ``retention_days <= 0`` means "opt-out" - pruning is skipped entirely
   (useful for compliance regimes that require indefinite retention).
 - Deletes AuditLog rows in batches of ``PRUNE_BATCH_SIZE`` rows to avoid
@@ -41,22 +51,22 @@ logger = logging.getLogger(__name__)
 DEFAULT_RETENTION_DAYS: int = 90
 PRUNE_BATCH_SIZE: int = 10_000
 
-# Env var name for the operator-level override.
+# Env var name for the start value.
 _ENV_VAR = "NETMAPPER_AUDIT_RETENTION_DAYS"
+
+# SystemSettings key that marks LogSetting.retention_days as saved by an
+# admin, so it wins over the env var. See the module notes.
+SAVED_KEY = "audit_retention_saved"
 
 
 def get_retention_config() -> Tuple[int, str]:
-    """Return ``(retention_days, source)`` using the three-source priority.
+    """Return ``(retention_days, source)`` from the env var or the default.
 
-    Sources (checked in order):
-    1. ``NETMAPPER_AUDIT_RETENTION_DAYS`` env var.
-    2. ``LogSetting.retention_days`` (resolved in the caller's DB session;
-       callers that need the DB source should use ``_get_retention_days``
-       instead, which accepts a session).
-    3. ``DEFAULT_RETENTION_DAYS`` (90).
-
-    This function only checks the env var.  The full three-source resolution
-    happens in ``_get_retention_days``, which additionally queries the DB.
+    This function only checks ``NETMAPPER_AUDIT_RETENTION_DAYS``, then falls
+    back to ``DEFAULT_RETENTION_DAYS`` (90).  It ignores the database, so it
+    is not the value in force: a value saved through the API wins over the
+    env var.  Use ``_get_retention_days`` with a session for the full order
+    (see the module notes).
 
     Returns:
         ``(days, source)`` where source is one of ``"env"`` or ``"default"``.
@@ -76,39 +86,83 @@ def get_retention_config() -> Tuple[int, str]:
     return DEFAULT_RETENTION_DAYS, "default"
 
 
+def env_retention_days() -> Optional[int]:
+    """The ``NETMAPPER_AUDIT_RETENTION_DAYS`` value, or None if unset or invalid."""
+    raw = os.environ.get(_ENV_VAR, "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        logger.warning(
+            "audit_retention: %s=%r is not a valid integer; ignoring",
+            _ENV_VAR,
+            raw,
+        )
+        return None
+
+
+def retention_saved(db: Session) -> bool:
+    """True when an admin saved ``LogSetting.retention_days`` (see the module notes)."""
+    from netmapper.database import SystemSettings  # noqa: PLC0415
+
+    row = db.query(SystemSettings).filter(SystemSettings.key == SAVED_KEY).first()
+    return row is not None and row.value == "true"
+
+
+def mark_retention_saved(db: Session, saved: bool) -> None:
+    """Set or remove the saved mark. The caller commits."""
+    from netmapper.database import SystemSettings  # noqa: PLC0415
+
+    row = db.query(SystemSettings).filter(SystemSettings.key == SAVED_KEY).first()
+    if saved:
+        if row is None:
+            db.add(SystemSettings(key=SAVED_KEY, value="true"))
+        else:
+            row.value = "true"
+    elif row is not None:
+        db.delete(row)
+
+
 def _get_retention_days(db: Session) -> Tuple[int, str]:
-    """Resolve retention_days from env -> DB -> default.
+    """Resolve retention_days: saved row -> env -> seeded row -> default.
 
     Returns ``(days, source)`` where source is ``"env"``, ``"db"``, or
-    ``"default"``.  Always re-queries the DB (not cached) so a live change
-    takes effect on the next prune without a restart.
+    ``"default"``.  With ``NETMAPPER_SETTINGS_ENV_LOCK`` on, the env var
+    wins over a saved row.  Always re-queries the DB (not cached) so a live
+    change takes effect on the next prune without a restart.
     """
-    # 1. Env var wins if set.
-    raw = os.environ.get(_ENV_VAR, "").strip()
-    if raw:
-        try:
-            days = int(raw)
-            return days, "env"
-        except ValueError:
-            logger.warning(
-                "audit_retention: %s=%r is not a valid integer; ignoring",
-                _ENV_VAR,
-                raw,
-            )
+    from netmapper import settings_registry  # noqa: PLC0415
 
-    # 2. LogSetting DB row.
+    env_days = env_retention_days()
+
+    row = None
+    saved = False
     try:
         row = db.query(LogSetting).filter(LogSetting.id == 1).first()
-        if row is not None:
-            return int(row.retention_days), "db"
+        if row is not None and env_days is not None:
+            saved = retention_saved(db)
     except Exception:  # noqa: BLE001
         logger.warning(
-            "audit_retention: failed to read LogSetting; falling back to %d days",
-            DEFAULT_RETENTION_DAYS,
+            "audit_retention: failed to read LogSetting; falling back to %s",
+            "the env var" if env_days is not None else f"{DEFAULT_RETENTION_DAYS} days",
             exc_info=True,
         )
+        row = None
 
-    # 3. Hardcoded default.
+    # 1. A value saved in the UI wins, unless the lock is on.
+    if row is not None and saved and not settings_registry.env_lock_enabled():
+        return int(row.retention_days), "db"
+
+    # 2. The env var.
+    if env_days is not None:
+        return env_days, "env"
+
+    # 3. The LogSetting row, saved or seeded.
+    if row is not None:
+        return int(row.retention_days), "db"
+
+    # 4. Hardcoded default.
     return DEFAULT_RETENTION_DAYS, "default"
 
 

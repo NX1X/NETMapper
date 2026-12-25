@@ -6,9 +6,17 @@
 > GitHub issues.
 
 The module creates one Hetzner Cloud server that runs the release Docker
-Compose stack: PostgreSQL 16, the backend and the frontend. With a domain
+Compose stack: PostgreSQL 18, the backend and the frontend. With a domain
 name, it also runs the HTTPS overlay (nginx and certbot). The stack is the
 same as a [Docker Compose install](../../docs/install/docker-compose.md).
+The database is the `nx1x/netmapper-postgres` image in `postgres_image`,
+PostgreSQL 18 from 0.2.0 on, pinned by version and digest like Compose.
+
+A server that runs a 0.1.x stack has PostgreSQL 16 data. Back it up and
+follow the PostgreSQL 18 part of
+[docs/operations/upgrade.md](../../docs/operations/upgrade.md#020-postgresql-18)
+before you set 0.2.0 or later images. See also
+[docs/operations/restore.md](../../docs/operations/restore.md).
 
 ## Provider
 

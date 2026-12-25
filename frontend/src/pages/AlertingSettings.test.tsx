@@ -96,13 +96,24 @@ const openChannelDialogWithType = async (
   await user.click(option);
 };
 
+// The alert type is a select of the supported types: open it and pick one.
+const pickAlertType = async (
+  user: ReturnType<typeof fastUser>,
+  dialog: HTMLElement,
+  label: string
+) => {
+  await user.click(within(dialog).getByRole('combobox', { name: /alert type/i }));
+  const listbox = await screen.findByRole('listbox');
+  await user.click(within(listbox).getByText(label));
+};
+
 const mockRules = [
   { id: 1, name: 'Offline rule', alert_type: 'device.offline', severity: 'warning',
     is_active: true, notification_channel_ids: [10], conditions: null, description: null,
     throttle_per_minute: null,
     created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z' },
   { id: 2, name: 'Fail rule', alert_type: 'scan.failed', severity: 'critical',
-    is_active: true, notification_channel_ids: [], conditions: null, description: null,
+    is_active: true, notification_channel_ids: [] as number[], conditions: null, description: null,
     throttle_per_minute: 5,
     created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z' },
   { id: 3, name: 'New device rule', alert_type: 'device.new', severity: 'info',
@@ -365,8 +376,7 @@ describe('<AlertingSettings /> - templates, throttling, quiet hours', () => {
     // re-render of the dialog per keystroke (slow on a loaded CI runner).
     const nameInput = within(dialog).getByLabelText(/^name/i);
     fireEvent.change(nameInput, { target: { value: 'Test Rule' } });
-    const alertTypeInput = within(dialog).getByLabelText(/alert type/i);
-    fireEvent.change(alertTypeInput, { target: { value: 'device.offline' } });
+    await pickAlertType(user, dialog, 'Device offline');
 
     const throttleInput = within(dialog).getByLabelText(/max deliveries per minute/i);
     fireEvent.change(throttleInput, { target: { value: '0' } });
@@ -389,7 +399,7 @@ describe('<AlertingSettings /> - templates, throttling, quiet hours', () => {
 
     // One change event per field instead of one re-render per keystroke.
     fireEvent.change(within(dialog).getByLabelText(/^name/i), { target: { value: 'Throttled Rule' } });
-    fireEvent.change(within(dialog).getByLabelText(/alert type/i), { target: { value: 'device.offline' } });
+    await pickAlertType(user, dialog, 'Device offline');
     const throttleInput = within(dialog).getByLabelText(/max deliveries per minute/i);
     fireEvent.change(throttleInput, { target: { value: '3' } });
     expect(throttleInput).toHaveValue(3);

@@ -1,3 +1,13 @@
+# The guides (docs/ at the repository root), bundled into the app so the
+# in-app help shows the guides of this version (frontend/docs-bundle.ts).
+# docs/ is outside this build context, so the build gets it as a named
+# context:
+#   docker build --build-context docs=docs -f frontend/Dockerfile frontend
+# Compose (additional_contexts) and the workflows pass it. Without it this
+# empty stage stands in, nothing is pulled, and the build stops with a
+# message that names the missing context.
+FROM scratch AS docs
+
 # Build stage
 #
 # Both base images (node here, nginx-unprivileged below) are pinned by tag
@@ -22,6 +32,9 @@ RUN npm ci --ignore-scripts --no-fund --no-audit
 
 # Copy source code
 COPY . .
+
+# The guides: /docs is ../docs of /app, where docs-bundle.ts looks.
+COPY --from=docs / /docs/
 
 # Version shown in the UI footer (Login, ForgotPassword, ResetPassword).
 # Vite inlines VITE_APP_VERSION at build time. The release workflow passes

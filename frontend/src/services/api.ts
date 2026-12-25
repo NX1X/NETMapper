@@ -20,6 +20,7 @@ import type {
   DashboardStats,
   Neighbor,
   AppAlert,
+  VisitState,
   NotificationChannel,
   NotificationChannelInput,
   AlertRule,
@@ -332,9 +333,15 @@ export interface SwitchHealth {
 export const scanApi = {
   // POST /scan -> 202 ScanQueued immediately. Throws ApiError with status 409
   // if a scan is already running; the ApiError.data field carries the JSON
-  // body including the existing scan_id.
-  start: (): Promise<ScanQueued> =>
-    request<ScanQueued>('/scan', { method: 'POST' }),
+  // body including the existing scan_id. With switchIds (non-empty), only
+  // those switches are scanned; without, all active switches.
+  start: (switchIds?: number[]): Promise<ScanQueued> =>
+    request<ScanQueued>(
+      '/scan',
+      switchIds && switchIds.length > 0
+        ? { method: 'POST', body: { switch_ids: switchIds } }
+        : { method: 'POST' },
+    ),
 
   // GET /scans/{scan_id} -> ScanProgress (polling endpoint).
   // Accepts an optional AbortSignal forwarded from useStartScan's
@@ -632,6 +639,18 @@ export const welcomeApi = {
   },
 };
 
+// "New since your last visit" (/me/visit). The server writes the visit
+// time at most once per 5 minutes, so calling record() often is cheap.
+export const visitApi = {
+  // POST /me/visit -> VisitState (CSRF gated)
+  record: (): Promise<VisitState> =>
+    request<VisitState>('/me/visit', { method: 'POST' }),
+
+  // POST /me/visit/mark-seen -> VisitState (CSRF gated)
+  markSeen: (): Promise<VisitState> =>
+    request<VisitState>('/me/visit/mark-seen', { method: 'POST' }),
+};
+
 // User profile API (/me/profile GET + PUT)
 export const userProfileApi = {
   // GET /me/profile -> UserProfile
@@ -916,8 +935,9 @@ export const logSettingsApi = {
 };
 
 // Operator-tunable settings (/admin/settings). Admin only. Every value
-// resolves env > database > default; a row with pinned_by_env is read-only
-// because the environment variable wins over anything stored.
+// resolves database > env > default: a value saved here wins, and the env
+// var is the start value. With NETMAPPER_SETTINGS_ENV_LOCK on (env_locked),
+// env wins instead and a row with pinned_by_env is read-only.
 export interface AdminSetting {
   key: string;
   group: string;
@@ -928,7 +948,14 @@ export interface AdminSetting {
   value: number | boolean | string | null;
   default: number | boolean | string | null;
   source: 'env' | 'database' | 'default';
+  // True only when the lock is on and env_var is set.
   pinned_by_env: boolean;
+  // env_var has a value (the start value).
+  env_set?: boolean;
+  // NETMAPPER_SETTINGS_ENV_LOCK is on.
+  env_locked?: boolean;
+  // Parsed env value of a plain setting; always null for a secret.
+  env_value?: number | boolean | string | null;
   env_var: string;
   minimum: number | null;
   maximum: number | null;
@@ -946,7 +973,8 @@ export const adminSettingsApi = {
     request<{ settings: AdminSetting[] }>('/admin/settings'),
 
   // PUT /admin/settings (admin+CSRF). Partial map of key to new value;
-  // all or nothing, so a 400 means nothing was written.
+  // all or nothing, so a 400 means nothing was written. null clears the
+  // stored value (back to the .env value or the default).
   update: (
     values: Record<string, number | boolean | string | null>,
   ): Promise<{ settings: AdminSetting[] }> =>
@@ -1200,28 +1228,30 @@ export const totpLoginApi = {
 
 // Bootstrap status (first-run onboarding heuristic).
 // Derives setup-completion state from existing API calls. No dedicated
-// backend endpoint is required - we call the four existing list APIs
-// and check counts. All calls are fire-and-settle; a single failure
-// returns false for that step (non-fatal).
+// backend endpoint is required - we call the existing list APIs and check
+// counts. All calls are fire-and-settle; a single failure returns false for
+// that step (non-fatal). The first-run guide reads it.
 export const bootstrapApi = {
   /**
-   * Returns BootstrapStatus by calling /switches, /notification-channels,
-   * /scan-schedules, and /me/ai-configs in parallel. Each step reports
-   * true when the corresponding list is non-empty. Network errors per-step
-   * return false for that step (non-fatal so the wizard still renders).
+   * Returns BootstrapStatus by calling /switches, /scan-history (newest
+   * row only), /notification-channels and /scan-schedules in parallel.
+   * Each step reports true when the corresponding list is non-empty. A
+   * scan counts as run when the history has a row or a switch has a
+   * last-scan time. Network errors per-step return false for that step
+   * (non-fatal so the guide still renders).
    */
   getStatus: async (): Promise<BootstrapStatus> => {
-    const [switches, channels, schedules, aiConfigs] = await Promise.all([
+    const [switches, history, channels, schedules] = await Promise.all([
       request<Switch[]>('/switches').catch(() => [] as Switch[]),
+      request<unknown[]>('/scan-history', { params: { limit: 1 } }).catch(() => [] as unknown[]),
       request<NotificationChannel[]>('/notification-channels').catch(() => [] as NotificationChannel[]),
       request<ScanSchedule[]>('/scan-schedules').catch(() => [] as ScanSchedule[]),
-      request<UserAIConfig[]>('/me/ai-configs').catch(() => [] as UserAIConfig[]),
     ]);
     return {
       has_switch: switches.length > 0,
+      has_scan: history.length > 0 || switches.some((s) => Boolean(s.last_scan)),
       has_notification_channel: channels.length > 0,
       has_scan_schedule: schedules.length > 0,
-      has_ai_config: aiConfigs.length > 0,
     };
   },
 };
@@ -1232,42 +1262,43 @@ export const bootstrapApi = {
 // wizard never fails. Other errors are surfaced to the caller.
 //
 // The three starter rules below cover the most common real-world alert
-// conditions without requiring the user to know the exact condition syntax:
-//   1. switch_unreachable - fires when SSH to a switch fails during a scan.
-//   2. scan_failure       - fires when a scan completes with status=error.
-//   3. device_count_spike - fires when the active device count increases > 20%
-//      in a single scan cycle (possible rogue-device flood or data-centre move).
-//
-// condition semantics must match the backend AlertRule.conditions schema.
+// conditions without requiring the user to know the exact condition syntax.
+// Each type must be one the backend evaluator supports (see
+// pages/alertRuleTypes.ts); the API rejects other types with 422.
+//   1. switch.unreachable - fires when NETMapper cannot connect to a switch.
+//   2. scan.failed        - fires when a scan fails for every switch.
+//   3. device.new with vendor null - fires for a new device with no known vendor.
+// A sudden growth in device count is reported by anomaly detection
+// (device_count_spike), not by an alert rule.
 export const sampleAlertRulesApi = {
   createStarters: async (): Promise<{ created: number; skipped: number }> => {
     const STARTER_RULES: AlertRuleInput[] = [
       {
         name: 'Switch unreachable',
-        alert_type: 'switch_unreachable',
+        alert_type: 'switch.unreachable',
         severity: 'critical',
-        description: 'Fires when a switch fails to respond during a scan.',
-        is_active: true,
-        notification_channel_ids: [],
-        conditions: { threshold_hours: 6 },
-      },
-      {
-        name: 'Scan failure',
-        alert_type: 'scan_failure',
-        severity: 'warning',
-        description: 'Fires when a scan completes with status=error.',
+        description: 'Fires when NETMapper cannot connect to a switch during a scan.',
         is_active: true,
         notification_channel_ids: [],
         conditions: null,
       },
       {
-        name: 'Device count spike',
-        alert_type: 'device_count_spike',
+        name: 'Scan failure',
+        alert_type: 'scan.failed',
         severity: 'warning',
-        description: 'Fires when active device count increases more than 20% in one scan.',
+        description: 'Fires when a scan fails for every switch or stops with an error.',
         is_active: true,
         notification_channel_ids: [],
-        conditions: { spike_percent: 20, window_hours: 24 },
+        conditions: null,
+      },
+      {
+        name: 'New device with unknown vendor',
+        alert_type: 'device.new',
+        severity: 'warning',
+        description: 'Fires when a new device appears whose vendor is not known.',
+        is_active: true,
+        notification_channel_ids: [],
+        conditions: { vendor: null },
       },
     ];
 
@@ -1351,9 +1382,11 @@ export const telemetryApi = {
 
   /**
    * PUT /admin/telemetry - turn installation-wide anonymous statistics on or off.
-   * Admin + CSRF. Throws ApiError 409 when NETMAPPER_TELEMETRY_ENABLED locks it.
+   * null clears the saved value, so NETMAPPER_TELEMETRY_ENABLED or the default
+   * applies again. Admin + CSRF. Throws ApiError 409 when
+   * NETMAPPER_SETTINGS_ENV_LOCK is on and NETMAPPER_TELEMETRY_ENABLED is set.
    */
-  adminSet: (enabled: boolean): Promise<AdminTelemetryStatus> =>
+  adminSet: (enabled: boolean | null): Promise<AdminTelemetryStatus> =>
     request<AdminTelemetryStatus>('/admin/telemetry', {
       method: 'PUT',
       body: { telemetry_enabled: enabled },

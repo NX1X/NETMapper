@@ -25,13 +25,17 @@ import {
 } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
+  ArrowDownward as PortDownIcon,
+  ArrowUpward as PortUpIcon,
   Edit as EditIcon,
+  RemoveCircleOutlineOutlined as PortOtherIcon,
   PlayArrow as ScanIcon,
   Terminal as TerminalIcon,
 } from '@mui/icons-material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
-import { switchesApi, switchApi, ApiError } from '../services/api';
+import { switchesApi, switchApi, neighborApi, ApiError } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
 import { RelativeDate } from '../components/RelativeDate';
 import { EmptyState } from '../components/EmptyState';
 import { TruncatedCell } from '../components/TruncatedCell';
@@ -40,8 +44,13 @@ import { PortTrafficPanel } from '../components/PortTrafficPanel';
 import { SwitchHealthPanel } from '../components/SwitchHealthPanel';
 import { HostKeyErrorAlert } from '../components/HostKeyErrorAlert';
 import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
+import { FeatureHint } from '../components/FeatureHint';
 import { SSH_HOST_KEY_PANEL_ID } from '../utils/sshHostKey';
-import type { Switch, PortEntry } from '../types';
+import type { Switch, PortEntry, Neighbor } from '../types';
+import type { StartScanOptions } from '../hooks/useStartScan';
+import { PrintButton } from '../components/print/PrintButton';
+import { PrintTable } from '../components/print/PrintTable';
+import { NEIGHBOR_PRINT_COLUMNS, PORT_PRINT_COLUMNS } from '../components/print/printColumns';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -53,12 +62,18 @@ function formatSpeed(mbps: number | null): string {
   return `${mbps} Mbps`;
 }
 
+// The word is the label; an arrow icon is the second cue, because up and
+// down have about the same luminance in the status colours.
 function operStatusChip(status: string) {
   const lower = status.toLowerCase();
-  if (lower === 'up') return <Chip label={status} color="success" size="small" />;
-  if (lower === 'down') return <Chip label={status} color="error" size="small" />;
+  if (lower === 'up') {
+    return <Chip icon={<PortUpIcon />} label={status} color="success" size="small" data-testid="oper-status-up" />;
+  }
+  if (lower === 'down') {
+    return <Chip icon={<PortDownIcon />} label={status} color="error" size="small" data-testid="oper-status-down" />;
+  }
   // lower_layer_down, testing, dormant, not_present etc.
-  return <Chip label={status} color="warning" size="small" />;
+  return <Chip icon={<PortOtherIcon />} label={status} color="warning" size="small" data-testid="oper-status-other" />;
 }
 
 // ---------------------------------------------------------------------------
@@ -74,7 +89,7 @@ interface SwitchDetailProps {
   /** Open the edit-switch dialog for this switch. */
   onEdit: (sw: Switch) => void;
   /** Trigger a scan (provided by App.tsx's useStartScan). */
-  handleScan: () => Promise<void>;
+  handleScan: (options?: StartScanOptions) => Promise<void>;
   scanning: boolean;
   /** Shows trust / forget / fetch on the SSH host key panel. */
   canManageSshHostKeys?: boolean;
@@ -104,7 +119,7 @@ const MetadataCard: React.FC<MetadataCardProps> = ({ sw }) => (
           <Typography variant="caption" sx={{
             color: "text.secondary"
           }}>IP Address</Typography>
-          <Typography variant="body1" sx={{ fontFamily: 'monospace' }}>{sw.ip_address}</Typography>
+          <Typography variant="mono" component="div" sx={{ fontSize: '0.9375rem' }}>{sw.ip_address}</Typography>
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <Typography variant="caption" sx={{
@@ -158,7 +173,7 @@ const PORT_COLUMNS: GridColDef<PortEntry>[] = [
     headerName: 'Name',
     flex: 1,
     minWidth: 120,
-    renderCell: (params) => <TruncatedCell value={params.value as string} />,
+    renderCell: (params) => <TruncatedCell value={params.value as string} mono />,
   },
   {
     field: 'oper_status',
@@ -230,7 +245,7 @@ const PortCards: React.FC<PortCardsProps> = ({ ports }) => {
                 justifyContent: "space-between",
                 alignItems: "flex-start"
               }}>
-              <Typography variant="subtitle2">{p.name}</Typography>
+              <Typography variant="mono" component="div" sx={{ fontWeight: 600 }}>{p.name}</Typography>
               {operStatusChip(p.oper_status)}
             </Box>
             <Divider sx={{ my: 0.5 }} />
@@ -268,6 +283,10 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
   const [activeTab, setActiveTab] = useState(0);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
+  // Edit and scan show only with the permission; the API checks on its own.
+  const { can } = usePermissions();
+  const canWrite = can('switches:write');
+  const canScan = can('scan:trigger');
 
   const {
     data: switches,
@@ -289,15 +308,21 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
     error: portsError,
   } = usePolling<PortEntry[]>(fetchPorts, { interval: 60000 });
 
+  // LLDP/CDP neighbors, for the printed page only (the screen links to the
+  // Neighbors page). Fetched once, so the data is there when the user prints.
+  const fetchNeighbors = useCallback(
+    () => neighborApi.getBySwitch(switchId),
+    [switchId]
+  );
+  const { data: neighbors } = usePolling<Neighbor[]>(fetchNeighbors, { interval: 0 });
+
   const handlePortScan = async () => {
     setScanBusy(true);
     setScanError(null);
     try {
-      // The global scan API scans all switches; for now trigger the global
-      // scan which already includes this switch. The scan endpoint does not
-      // support per-switch scope in POST /scan; handleScan is the App-level
-      // hook that shows the progress chip.
-      await handleScan();
+      // Scans only this switch, as the tooltip says. handleScan is the
+      // App-level hook that shows the progress chip.
+      await handleScan({ switchIds: [switchId] });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setScanError('A scan is already in progress. Wait for it to finish.');
@@ -308,6 +333,10 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
       setScanBusy(false);
     }
   };
+
+  // "Scan now" in the SSH host key panel scans only this switch, through
+  // the same App-level scan flow (progress chip, 409 handling).
+  const handleHostKeyScan = () => handleScan({ switchIds: [switchId] });
 
   if (switchLoading && !sw) {
     return (
@@ -359,9 +388,12 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
             <ArrowBackIcon />
           </IconButton>
         </Tooltip>
-        <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
-          {sw.name}
-        </Typography>
+        <Box sx={{ flexGrow: 1, display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+          <Typography variant="h4" component="h1">
+            {sw.name}
+          </Typography>
+          <FeatureHint hint="switch-detail" />
+        </Box>
         <Box
           sx={{
             display: "flex",
@@ -386,35 +418,40 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
               </Button>
             </span>
           </Tooltip>
-          <Tooltip title="Edit switch credentials and settings">
-            <Button
-              variant="outlined"
-              startIcon={<EditIcon />}
-              onClick={() => onEdit(sw)}
-              aria-label="edit credentials"
-            >
-              Edit credentials
-            </Button>
-          </Tooltip>
-          <Tooltip title="Run a port scan against this switch">
-            <span>
+          <PrintButton title="Print this switch (details, host key, ports, neighbors) or save it as a PDF" />
+          {canWrite && (
+            <Tooltip title="Edit switch credentials and settings">
               <Button
-                variant="contained"
-                startIcon={
-                  scanBusy || scanning ? (
-                    <CircularProgress size={16} color="inherit" />
-                  ) : (
-                    <ScanIcon />
-                  )
-                }
-                onClick={handlePortScan}
-                disabled={scanBusy || scanning}
-                aria-label="run port scan"
+                variant="outlined"
+                startIcon={<EditIcon />}
+                onClick={() => onEdit(sw)}
+                aria-label="edit credentials"
               >
-                Run port scan
+                Edit credentials
               </Button>
-            </span>
-          </Tooltip>
+            </Tooltip>
+          )}
+          {canScan && (
+            <Tooltip title="Run a port scan against this switch">
+              <span>
+                <Button
+                  variant="contained"
+                  startIcon={
+                    scanBusy || scanning ? (
+                      <CircularProgress size={16} color="inherit" />
+                    ) : (
+                      <ScanIcon />
+                    )
+                  }
+                  onClick={handlePortScan}
+                  disabled={scanBusy || scanning}
+                  aria-label="run port scan"
+                >
+                  Run port scan
+                </Button>
+              </span>
+            </Tooltip>
+          )}
         </Box>
       </Box>
       {scanError && (
@@ -453,6 +490,8 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
           target={{ kind: 'switch', id: sw.id }}
           canManage={canManageSshHostKeys}
           onChanged={() => void switchRefetch()}
+          onScanNow={canScan ? handleHostKeyScan : undefined}
+          scanning={scanBusy || scanning}
         />
       )}
       {/* Ports section */}
@@ -477,10 +516,12 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
             <CircularProgress size={28} />
           </Box>
         ) : (
-          <PortCards ports={ports ?? []} />
+          <Box data-no-print="true">
+            <PortCards ports={ports ?? []} />
+          </Box>
         )
       ) : (
-        <Paper sx={{ height: 400, width: '100%', mb: 3 }} data-testid="ports-datagrid">
+        <Paper sx={{ height: 400, width: '100%', mb: 3 }} data-testid="ports-datagrid" data-no-print="true">
           <DataGrid
             rows={ports ?? []}
             columns={PORT_COLUMNS}
@@ -490,7 +531,11 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
               noRowsOverlay: () => (
                 <EmptyState
                   title="No port data"
-                  description="Run a scan to populate port information for this switch."
+                  description={
+                    canScan
+                      ? 'Run a scan to populate port information for this switch.'
+                      : 'Port information appears here after the next scan.'
+                  }
                 />
               ),
             }}
@@ -506,6 +551,23 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
           />
         </Paper>
       )}
+      {/* Paper and PDF: every port, then the LLDP/CDP neighbors. */}
+      <PrintTable
+        caption={`Ports of ${sw.name}`}
+        columns={PORT_PRINT_COLUMNS}
+        rows={[...(ports ?? [])].sort((a, b) => a.if_index - b.if_index)}
+        rowKey={(p) => p.if_index}
+        emptyText="No port data."
+        data-testid="ports-print-table"
+      />
+      <PrintTable
+        caption={`LLDP/CDP neighbors of ${sw.name}`}
+        columns={NEIGHBOR_PRINT_COLUMNS}
+        rows={Array.isArray(neighbors) ? neighbors : []}
+        rowKey={(n) => n.id}
+        emptyText="No neighbors found."
+        data-testid="neighbors-print-table"
+      />
       {/* Port History */}
       <Typography variant="h6" gutterBottom sx={{ mt: 3 }}>
         Port History
@@ -519,10 +581,10 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
         <PortTrafficPanel switchId={switchId} />
       </Box>
       {/* Related views */}
-      <Typography variant="h6" gutterBottom sx={{ mt: 2 }}>
+      <Typography variant="h6" gutterBottom sx={{ mt: 2 }} data-no-print="true">
         Related views
       </Typography>
-      <Paper sx={{ mb: 3 }}>
+      <Paper sx={{ mb: 3 }} data-no-print="true">
         <Tabs
           value={activeTab}
           onChange={(_e, v: number) => setActiveTab(v)}

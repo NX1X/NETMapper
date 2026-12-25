@@ -51,10 +51,13 @@ import {
   VisibilityOff as VisibilityOffIcon,
   BugReport as TestFireIcon,
   AutoAwesome as TemplateIcon,
+  WarningAmber as WarningIcon,
 } from '@mui/icons-material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { notificationChannelApi, alertRuleApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
+import { EmptyState } from '../components/EmptyState';
 import type {
   NotificationChannel,
   NotificationChannelInput,
@@ -65,6 +68,14 @@ import type {
 import { ALERT_SEVERITIES, NOTIFICATION_CHANNEL_TYPES } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 import { AlertRuleDryRunDialog } from '../components/AlertRuleDryRunDialog';
+import { FeatureHint } from '../components/FeatureHint';
+import {
+  SUPPORTED_ALERT_RULE_TYPES,
+  UNSUPPORTED_RULE_NOTE,
+  alertTypeLabel,
+  canonicalAlertType,
+  isRuleSupported,
+} from './alertRuleTypes';
 import {
   buildEmailChannelConfig,
   emailFieldsFromConfig,
@@ -574,7 +585,7 @@ const TemplateDialog: React.FC<TemplateDialogProps> = ({
       )}
       {!loading && templates.length > 0 && (
         <List disablePadding>
-          {templates.map((tpl) => (
+          {templates.filter((tpl) => tpl.supported !== false).map((tpl) => (
             <ListItem
               key={tpl.rule_type}
               disablePadding
@@ -639,6 +650,11 @@ const TemplateDialog: React.FC<TemplateDialogProps> = ({
 // ---------------------------------------------------------------------------
 
 export const AlertingSettings: React.FC = () => {
+  // Channel changes need notifications:manage, rule changes alert_rules:write.
+  // Dry run and test fire stay: the API allows them for every reader.
+  const { can } = usePermissions();
+  const canManageChannels = can('notifications:manage');
+  const canWriteRules = can('alert_rules:write');
   const {
     data: channels,
     loading: channelsLoading,
@@ -821,7 +837,7 @@ export const AlertingSettings: React.FC = () => {
     setRuleForm({
       ...emptyRule,
       name: tpl.name,
-      alert_type: tpl.rule_type,
+      alert_type: canonicalAlertType(tpl.rule_type) ?? tpl.rule_type,
       severity: tpl.severity,
       conditions: null,
     });
@@ -1018,10 +1034,13 @@ export const AlertingSettings: React.FC = () => {
   };
 
   /** How many rules reference a given channel id. */
+  // Rules whose type the backend cannot fire (older rows with odd types).
+  const unsupportedRules = (rules || []).filter((r) => !isRuleSupported(r));
+
   const rulesUsingChannel = (channelId: number): AlertRule[] =>
     (rules || []).filter((r) => r.notification_channel_ids.includes(channelId));
 
-  const channelColumns: GridColDef<NotificationChannel>[] = [
+  const allChannelColumns: GridColDef<NotificationChannel>[] = [
     {
       field: 'is_active',
       headerName: 'Status',
@@ -1145,6 +1164,10 @@ export const AlertingSettings: React.FC = () => {
       ),
     },
   ];
+  // Send test, edit and delete all need notifications:manage.
+  const channelColumns = canManageChannels
+    ? allChannelColumns
+    : allChannelColumns.filter((col) => col.field !== 'actions');
 
   const ruleColumns: GridColDef<AlertRule>[] = [
     {
@@ -1164,8 +1187,34 @@ export const AlertingSettings: React.FC = () => {
     {
       field: 'alert_type',
       headerName: 'Alert Type',
-      width: 150,
+      width: 230,
       filterable: true,
+      renderCell: (params) => {
+        const type = (params.value as string) || '';
+        if (isRuleSupported(params.row)) {
+          return (
+            <Tooltip title={type}>
+              <span>{alertTypeLabel(type)}</span>
+            </Tooltip>
+          );
+        }
+        return (
+          <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
+            <span>{type}</span>
+            <Tooltip title={UNSUPPORTED_RULE_NOTE}>
+              <Chip
+                size="small"
+                color="warning"
+                variant="outlined"
+                icon={<WarningIcon />}
+                label="Never fires"
+                aria-label={UNSUPPORTED_RULE_NOTE}
+                data-testid={`rule-unsupported-${params.row.id}`}
+              />
+            </Tooltip>
+          </Box>
+        );
+      },
     },
     {
       field: 'severity',
@@ -1281,15 +1330,17 @@ export const AlertingSettings: React.FC = () => {
               </IconButton>
             </span>
           </Tooltip>
-          <Tooltip title="Delete rule">
-            <IconButton
-              color="error"
-              size="small"
-              onClick={() => handleDeleteRule(params.row.id)}
-            >
-              <DeleteIcon />
-            </IconButton>
-          </Tooltip>
+          {canWriteRules && (
+            <Tooltip title="Delete rule">
+              <IconButton
+                color="error"
+                size="small"
+                onClick={() => handleDeleteRule(params.row.id)}
+              >
+                <DeleteIcon />
+              </IconButton>
+            </Tooltip>
+          )}
         </Box>
       ),
     },
@@ -1310,11 +1361,12 @@ export const AlertingSettings: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" sx={{
-        mb: 3
-      }}>
-        Alerting Settings
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 3 }}>
+        <Typography variant="h4" component="h1">
+          Alerting Settings
+        </Typography>
+        <FeatureHint hint="alerting-settings" />
+      </Box>
       {/* Notification Channels */}
       <Box
         sx={{
@@ -1331,15 +1383,17 @@ export const AlertingSettings: React.FC = () => {
             display: "flex",
             gap: 2
           }}>
-          <Tooltip title="Add a new notification channel">
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={openChannelDialog}
-            >
-              Add Channel
-            </Button>
-          </Tooltip>
+          {canManageChannels && (
+            <Tooltip title="Add a new notification channel">
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={openChannelDialog}
+              >
+                Add Channel
+              </Button>
+            </Tooltip>
+          )}
           <Button
             variant="outlined"
             startIcon={<RefreshIcon />}
@@ -1354,6 +1408,23 @@ export const AlertingSettings: React.FC = () => {
         <Alert severity="error" sx={{ mb: 4 }}>
           Failed to load notification channels: {channelsError.message}
         </Alert>
+      ) : !channelsLoading && (channels?.length ?? 0) === 0 ? (
+        <Paper sx={{ width: '100%', mb: 4 }}>
+          <EmptyState
+            drawing="channel"
+            title="No notification channels"
+            description={
+              canManageChannels
+                ? 'Add a channel so alert rules can send email, Slack, Teams, webhook or Telegram messages.'
+                : 'Ask an administrator to add a notification channel.'
+            }
+            action={
+              canManageChannels
+                ? { label: 'Add your first channel', onClick: openChannelDialog }
+                : undefined
+            }
+          />
+        </Paper>
       ) : (
         <Paper sx={{ height: 360, width: '100%', mb: 4 }}>
           <DataGrid
@@ -1386,24 +1457,28 @@ export const AlertingSettings: React.FC = () => {
             gap: 2
           }}>
           {/* Use template button */}
-          <Tooltip title="Pre-fill the rule form from a template">
-            <Button
-              variant="outlined"
-              startIcon={<TemplateIcon />}
-              onClick={openTemplateDialog}
-            >
-              Use template...
-            </Button>
-          </Tooltip>
-          <Tooltip title="Add a new alert rule">
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={openRuleDialog}
-            >
-              Add Rule
-            </Button>
-          </Tooltip>
+          {canWriteRules && (
+            <Tooltip title="Pre-fill the rule form from a template">
+              <Button
+                variant="outlined"
+                startIcon={<TemplateIcon />}
+                onClick={openTemplateDialog}
+              >
+                Use template...
+              </Button>
+            </Tooltip>
+          )}
+          {canWriteRules && (
+            <Tooltip title="Add a new alert rule">
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={openRuleDialog}
+              >
+                Add Rule
+              </Button>
+            </Tooltip>
+          )}
           <Button
             variant="outlined"
             startIcon={<RefreshIcon />}
@@ -1414,10 +1489,36 @@ export const AlertingSettings: React.FC = () => {
           </Button>
         </Box>
       </Box>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+        Rules are checked after every scan. Offline rules with minutes_offline are
+        also checked every minute.
+      </Typography>
+      {unsupportedRules.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="unsupported-rules-note">
+          {UNSUPPORTED_RULE_NOTE}: {unsupportedRules.map((r) => r.name).join(', ')}.
+          Delete {unsupportedRules.length === 1 ? 'it' : 'them'} and add a rule with a
+          supported type.
+        </Alert>
+      )}
       {rulesError ? (
         <Alert severity="error">
           Failed to load alert rules: {rulesError.message}
         </Alert>
+      ) : !rulesLoading && (rules?.length ?? 0) === 0 ? (
+        <Paper sx={{ width: '100%' }}>
+          <EmptyState
+            drawing="rule"
+            title="No alert rules"
+            description={
+              canWriteRules
+                ? 'Add a rule to decide which changes NETMapper reports as alerts.'
+                : 'Ask an administrator to add an alert rule.'
+            }
+            action={
+              canWriteRules ? { label: 'Add your first rule', onClick: openRuleDialog } : undefined
+            }
+          />
+        </Paper>
       ) : (
         <Paper sx={{ height: 360, width: '100%' }}>
           <DataGrid
@@ -1584,6 +1685,7 @@ export const AlertingSettings: React.FC = () => {
             />
             <TextField
               fullWidth
+              select
               label="Alert Type"
               value={ruleForm.alert_type}
               onChange={(e) =>
@@ -1591,10 +1693,24 @@ export const AlertingSettings: React.FC = () => {
               }
               error={!!ruleErrors.alert_type}
               helperText={
-                ruleErrors.alert_type || 'e.g. new_device, device_offline'
+                ruleErrors.alert_type ||
+                SUPPORTED_ALERT_RULE_TYPES.find((o) => o.type === ruleForm.alert_type)
+                  ?.description ||
+                'What the rule reacts to.'
               }
+              slotProps={{
+                select: {
+                  renderValue: (value) => alertTypeLabel(String(value)),
+                },
+              }}
               required
-            />
+            >
+              {SUPPORTED_ALERT_RULE_TYPES.map((opt) => (
+                <MenuItem key={opt.type} value={opt.type}>
+                  <ListItemText primary={opt.label} secondary={opt.description} />
+                </MenuItem>
+              ))}
+            </TextField>
             <TextField
               fullWidth
               select

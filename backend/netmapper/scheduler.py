@@ -10,8 +10,8 @@ Design choices:
   ``AsyncIOScheduler`` would block the request loop too. The BackgroundScheduler
   isolates them on its own thread, and the request loop is never starved.
 
-* **Two separate gates.** ``NETMAPPER_SCHEDULER_ENABLED=true`` controls
-  whether *scan schedules* fire. It does NOT control whether the scheduler
+* **Two separate gates.** ``NETMAPPER_SCHEDULER_ENABLED`` (on by default)
+  controls whether *scan schedules* fire. It does NOT control whether the scheduler
   runs, because the same APScheduler also carries maintenance jobs that have
   nothing to do with scanning: the daily telemetry ping, audit-log and
   tool-run pruning, anomaly scoring, the weekly IEEE vendor refresh and the
@@ -97,9 +97,10 @@ def is_testing() -> bool:
 def is_enabled() -> bool:
     """Return True iff scan schedules should be registered.
 
-    Resolved through the settings registry: ``NETMAPPER_SCHEDULER_ENABLED``
-    wins, then the value stored from Settings > Advanced, then the default
-    (off). A change in the UI applies on the next restart, which is why the
+    Resolved through the settings registry: the value stored from Settings >
+    Advanced wins, then ``NETMAPPER_SCHEDULER_ENABLED``, then the default
+    (on). With ``NETMAPPER_SETTINGS_ENV_LOCK`` on, the environment variable
+    wins. A change in the UI applies on the next restart, which is why the
     setting is flagged ``restart_required``.
 
     This answers "should scan schedules fire?", not "should the scheduler
@@ -179,7 +180,7 @@ def _run_scheduled_scan_for_switch(switch_id: int) -> None:
         )
     except (
         Exception
-    ):  # noqa: BLE001 - never let APScheduler's executor swallow this silently
+    ) as exc:  # noqa: BLE001 - never let APScheduler's executor swallow this silently
         logger.warning(
             "scheduler: scheduled scan for switch_id=%s raised",
             switch_id,
@@ -189,6 +190,7 @@ def _run_scheduled_scan_for_switch(switch_id: int) -> None:
             db.rollback()
         except Exception:  # noqa: BLE001
             pass
+        _scan_crash_alerts(db, exc)
     finally:
         db.close()
 
@@ -237,7 +239,7 @@ def _run_scheduled_scan_for_all(schedule_id: int) -> None:
             request_ip=None,
             switch_ids=None,  # None = all active switches
         )
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.warning(
             "scheduler: scheduled all-switch scan for schedule_id=%s raised",
             schedule_id,
@@ -247,8 +249,25 @@ def _run_scheduled_scan_for_all(schedule_id: int) -> None:
             db.rollback()
         except Exception:  # noqa: BLE001
             pass
+        _scan_crash_alerts(db, exc)
     finally:
         db.close()
+
+
+def _scan_crash_alerts(db, exc: BaseException) -> None:
+    """Fire scan.failed and credential.decrypt_failed rules for a crashed run.
+
+    The crashed run's scan record was rolled back, so there is no scan id.
+    ``evaluate_scan_crash`` never raises; the guard is for the import.
+    """
+    try:
+        from netmapper import alert_rules  # noqa: PLC0415
+
+        alert_rules.evaluate_scan_crash(db, scan_id=None, error=exc)
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "scheduler: alert rules for a crashed scan failed", exc_info=True
+        )
 
 
 def _start_scheduler_as_leader() -> None:

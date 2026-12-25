@@ -16,10 +16,13 @@ import { Refresh as RefreshIcon, FilterList as FilterListIcon } from '@mui/icons
 import { DataGrid, type GridColDef, GridToolbar } from '@mui/x-data-grid';
 import { neighborApi, switchApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
+import { useStartScanAction } from '../hooks/useScanAction';
 import type { Neighbor, Switch } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 import { EmptyState } from '../components/EmptyState';
 import { TruncatedCell } from '../components/TruncatedCell';
+import { MONO_CLASS } from '../theme/tokens';
 
 // Parse switch_id from hash query string e.g. '#/neighbors?switch_id=42'.
 function parseSwitchIdFromHash(): number | null {
@@ -35,6 +38,9 @@ function parseSwitchIdFromHash(): number | null {
 }
 
 export const Neighbors: React.FC = () => {
+  const { can } = usePermissions();
+  // "Start Scan" for the empty state (undefined without scan:trigger).
+  const scanAction = useStartScanAction();
   // Read switch_id from hash query string on mount and on hashchange.
   const [switchIdFromHash, setSwitchIdFromHash] = useState<number | null>(() =>
     parseSwitchIdFromHash()
@@ -114,6 +120,7 @@ export const Neighbors: React.FC = () => {
       headerName: 'Local Port',
       width: 140,
       filterable: true,
+      cellClassName: MONO_CLASS,
     },
     {
       field: 'neighbor_device',
@@ -135,7 +142,7 @@ export const Neighbors: React.FC = () => {
       filterable: true,
       renderCell: (params) =>
         params.value ? (
-          <TruncatedCell value={params.value as string} />
+          <TruncatedCell value={params.value as string} mono />
         ) : (
           <Typography color="textSecondary">-</Typography>
         ),
@@ -325,10 +332,24 @@ export const Neighbors: React.FC = () => {
           has no row children and fails the axe aria-required-children rule. */}
       {filteredNeighbors.length === 0 && !loading ? (
         <Paper sx={{ width: '100%' }}>
-          <EmptyState
-            title="No neighbors discovered"
-            description="Run a scan to discover LLDP/CDP neighbors on your network."
-          />
+          {(neighbors?.length ?? 0) > 0 ? (
+            <EmptyState
+              drawing="search"
+              title="No neighbors match your filters"
+              description="Change the search or the switch filter to see more neighbors."
+            />
+          ) : (
+            <EmptyState
+              drawing="neighbors"
+              title="No neighbors discovered"
+              description={
+                can('scan:trigger')
+                  ? 'Run a scan to discover LLDP/CDP neighbors on your network.'
+                  : 'LLDP/CDP neighbors appear here after the next scan.'
+              }
+              action={scanAction}
+            />
+          )}
         </Paper>
       ) : (
       <Paper sx={{ height: 600, width: '100%' }}>

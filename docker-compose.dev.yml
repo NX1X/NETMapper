@@ -122,6 +122,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      # The guides from docs/, bundled into the app (frontend/docs-bundle.ts).
+      additional_contexts:
+        docs: ./docs
     restart: unless-stopped
     depends_on:
       backend:

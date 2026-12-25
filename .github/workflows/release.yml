@@ -192,6 +192,9 @@ jobs:
           # Only the frontend Dockerfile declares APP_VERSION (the UI footer);
           # the backend and postgres get an empty list.
           build-args: ${{ matrix.image == 'frontend' && format('APP_VERSION={0}', steps.version.outputs.version) || '' }}
+          # The frontend bundles the guides from docs/ (in-app help), which
+          # is outside its context: pass it as the named context "docs".
+          build-contexts: ${{ matrix.image == 'frontend' && 'docs=./docs' || '' }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=${{ matrix.image }}
@@ -332,58 +335,18 @@ jobs:
             echo
             echo "Full history: [CHANGELOG.md](https://github.com/NX1X/NETMapper/blob/v${VERSION}/CHANGELOG.md)."
             echo
-            echo "## Install"
+            echo "## Install and upgrade"
             echo
-            echo "One command on a host with Docker (downloads the compose files, fills in"
-            echo "this release and fresh secrets, starts the stack, creates the admin):"
+            echo "- New install: [install guide](https://netmapper.nx1xlab.dev/docs/install)."
+            echo "- Upgrade: [upgrade guide](https://netmapper.nx1xlab.dev/docs/operations#upgrade)."
+            echo "  Read the breaking changes in \"What's changed\" above first."
             echo
-            echo '```bash'
-            echo "curl -fsSL https://netmapper.nx1xlab.dev/install.sh | bash"
-            echo '```'
-            echo
-            echo "Or download \`netmapper-quickstart-${VERSION}.zip\` below: unzip, fill the five"
-            echo "secrets in \`.env\` (\`POSTGRES_PASSWORD\`, \`POSTGRES_OWNER_PASSWORD\`,"
-            echo "\`POSTGRES_APP_PASSWORD\`, \`NETMAPPER_JWT_SECRET\`, \`NETMAPPER_ENCRYPTION_KEY\`),"
-            echo "\`docker compose up -d\`."
-            echo
-            echo "Or download only \`docker-compose.yml\` below. It works on its own. Write"
-            echo "\`.env\` next to it with the keys in \`env.example\`"
-            echo "(https://github.com/NX1X/NETMapper/blob/main/docs/install/docker-compose.md#minimal-env)."
-            echo
-            echo "Upgrading an existing install: in the directory with \`docker-compose.yml\`,"
-            echo "run the upgrade script with the four values of this release:"
-            echo
-            echo '```bash'
-            echo "scripts/upgrade.sh ${VERSION} ${BACKEND_DIGEST} ${FRONTEND_DIGEST} ${POSTGRES_DIGEST}"
-            echo '```'
-            echo
-            echo "From 0.1.2 or earlier, the \`db\` service changes its image: see"
-            echo "\"0.1.3: the db image changes\" in docs/operations/upgrade.md."
-            echo
-            echo "The installer and the quickstart zip put \`scripts/\` there. If your install has"
-            echo "no \`scripts/\` folder, download \`netmapper-lib.sh\`, \`backup.sh\`, \`restore.sh\`,"
-            echo "\`upgrade.sh\` and \`rollback.sh\` from this release into \`scripts/\`. Check them"
-            echo "against \`SHA256SUMS\`, then run \`chmod +x scripts/*.sh\`."
-            echo
-            echo "The installer verifies every file it downloads against \`SHA256SUMS\` below."
-            echo "Rather not pipe a script into bash? Check it yourself first:"
-            echo
-            echo '```bash'
-            echo "BASE=https://github.com/NX1X/NETMapper/releases/download/v${VERSION}"
-            echo "curl -fsSLO \$BASE/install.sh"
-            echo "curl -fsSL  \$BASE/install.sh.sha256 | sha256sum -c -"
-            echo "cosign verify-blob install.sh \\"
-            echo "  --bundle <(curl -fsSL \$BASE/install.sh.cosign.bundle) \\"
-            echo "  --certificate-identity-regexp '^https://github.com/NX1X/NETMapper/' \\"
-            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
-            echo "bash install.sh"
-            echo '```'
+            echo "The guides use the four values of this release under \"Images\" below."
             echo
             echo "## Images"
             echo
-            echo "Pinned by version and digest. Put these lines in \`.env\` and run"
-            echo '`docker compose up -d`'
-            echo "(add \`-f docker-compose.https.yml\` for TLS):"
+            echo "Pinned by version and digest. The four values of this release, as they go"
+            echo "into \`.env\`:"
             echo
             echo '```'
             echo "NETMAPPER_VERSION=${VERSION}"
@@ -409,7 +372,7 @@ jobs:
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo '```'
             echo
-            echo "SBOMs (SPDX) are attached below. Upgrade steps: \"What's changed\" above and docs/operations/upgrade.md."
+            echo "SBOMs (SPDX) are attached below."
             echo
             echo "## SHA256SUMS"
             echo

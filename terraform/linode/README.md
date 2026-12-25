@@ -11,7 +11,7 @@
 | Resource | Type | Notes |
 |---|---|---|
 | LKE cluster | `linode_lke_cluster` | `g6-standard-2` nodes x 2 by default. |
-| Managed PostgreSQL 16 | `linode_database_postgresql_v2` | `g6-nanode-1` by default; 1 node. |
+| Managed PostgreSQL 18 | `linode_database_postgresql_v2` | `g6-nanode-1` by default; 1 node. |
 | Object Storage bucket | `linode_object_storage_bucket` | Private; used for SBOM artifact storage. |
 | Docker Hub pull secret | `kubernetes_secret_v1` | Only when you set Docker Hub credentials. Not needed for the public Core images. |
 | Database Secret | `kubernetes_secret_v1` | `netmapper-db`. Key `database-url` is the runtime role `netmapper_app` (`DATABASE_URL`). Key `database-migration-url` is the owner role `netmapper_owner` (`DATABASE_MIGRATION_URL`). Passwords URL-encoded, `sslmode=require`. The root user is never used by the app. |
@@ -43,6 +43,20 @@ You choose both passwords (`postgres_owner_password`, `postgres_app_password`).
 > **`postgres_allow_list` is required.** It has no default, and `0.0.0.0/0`
 > is refused. List your workstation IP for the bootstrap, and the LKE node
 > IPs for the backend (see step 5).
+
+## PostgreSQL 18
+
+The module creates Managed PostgreSQL 18 (`engine_id = "postgresql/18"`),
+the version that the Compose file and the Helm chart run. The engines API
+(`GET https://api.linode.com/v4/databases/engines`) lists `postgresql/18`,
+and [Database engines and plans](https://techdocs.akamai.com/cloud-computing/docs/database-engines-plans)
+lists versions 15 to 18 (both checked on 2026-12-25).
+
+**Warning:** a cluster created on PostgreSQL 16 by an older version of this
+module gets an in-place major version upgrade on the next apply. Back up
+the database first. See [docs/operations/restore.md](../../docs/operations/restore.md)
+and the PostgreSQL 18 part of
+[docs/operations/upgrade.md](../../docs/operations/upgrade.md#020-postgresql-18).
 
 ## Cost estimate (default sizes, us-east region, 2026-06 pricing)
 

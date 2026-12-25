@@ -9,8 +9,22 @@ healthy (`GET /ready` returns `{"status":"ok","database":"ok"}`).
 ## 1. Create the first admin user
 
 The API ships with no users. Until at least one admin user exists, every
-mutating endpoint returns 401 and the login page has nothing to authenticate
-against.
+mutating endpoint returns 401.
+
+**In the web app.** While no user exists, the web app shows a first-time
+setup step instead of the sign-in form. It asks for a one-time setup code.
+The Docker installer (`install.sh`) prints the code when it finishes. The
+backend also prints it
+to its log at each start, on a line that begins with `NETMAPPER SETUP CODE:`:
+
+```bash
+docker compose logs backend | grep "SETUP CODE"
+```
+
+The code works once, and a backend restart makes a new one. Enter it with
+the admin username and password.
+
+**From the command line.** The command needs no setup code.
 
 **Docker Compose:**
 
@@ -44,10 +58,19 @@ but avoid this on shared machines.
 Open the frontend at <http://localhost/> (the release stack) or at
 your configured ingress host. Enter the admin credentials you just created.
 
-On first login, if the welcome modal is enabled, you will see a four-step
-onboarding flow covering: what NETMapper is, how to add a switch, how to
-connect an AI provider (optional), and how to run your first scan. Dismiss it
-with "Don't show again" to mark it done.
+On first login, the first-run guide opens. It has five steps: add a switch,
+run the first scan, look at Devices and Topology, set a scan schedule, and
+add an alert channel (optional). Each step links to its page and its guide.
+A step is marked done by itself when the data exists, for example when the
+first switch is saved.
+
+Click "Close" to see the guide again at the next login. Click "Don't show
+again" to stop it. A card on the Dashboard shows the progress until the
+required steps are done. To open the guide again, open the account menu at
+the top right and click **First-run guide**.
+
+A user whose role cannot do a step sees where to look instead. For example,
+a viewer reads "Browse the switches" instead of "Add your first switch".
 
 ---
 
@@ -66,7 +89,7 @@ to a rule.
 
 ## 4. Add the first switch
 
-Go to **Switches** and click **Add switch**. Required fields:
+Go to **Switches** in the side menu and click **Add Switch**. Required fields:
 
 | Field | Notes |
 |-------|-------|
@@ -74,14 +97,15 @@ Go to **Switches** and click **Add switch**. Required fields:
 | IP address | Management IP of the switch |
 | Username | SSH username |
 | Password or SSH key | SSH password, or a private key with an optional passphrase (both encrypted at rest with `NETMAPPER_ENCRYPTION_KEY`) |
-| Device type | Vendor/OS - must match a registered scanner in `ScannerFactory` |
+| Device type | Vendor/OS - must match a registered scanner in `ScannerFactory`. Leave it blank to detect the vendor from the SSH banner. |
 
 A switch uses either password authentication or SSH key authentication
 (`auth_method` is `password` or `ssh_key`).
 
-After saving, click **Scan now** (or use `POST /scan`) to run the first
-discovery. The scan runs asynchronously; the AppBar shows a live progress
-chip. Once it finishes, go to **Devices** to see discovered devices.
+After saving, click **Start Scan** at the top of the **Switches** or
+**Dashboard** page (or use `POST /scan`) to run the first discovery. The
+scan runs in the background; a chip in the top bar shows its progress. Once
+it finishes, go to **Devices** to see discovered devices.
 
 ---
 
@@ -103,13 +127,15 @@ User roles:
 
 ## 6. Configure scan schedules (optional)
 
-Open **Schedules** and create a schedule with an interval. You can target a
+Open **Settings** in the side menu, then the **Schedules** tab, and create a
+schedule with an interval. You can target a
 specific switch or enable "Scan all switches" to include every active switch
 automatically.
 
-Scheduled scans need `NETMAPPER_SCHEDULER_ENABLED=true`. The release compose
-file sets it. The application default is `false`, so on bare-metal set it in
-`/etc/netmapper/.env` or in **Settings > Advanced**. The
+Scheduled scans are on by default (`NETMAPPER_SCHEDULER_ENABLED`). To turn
+them off, change the setting in **Settings > Advanced**, or set
+`NETMAPPER_SCHEDULER_ENABLED=false` in `.env` (on bare-metal,
+`/etc/netmapper/.env`). Both apply on the next restart. The
 separate `NETMAPPER_AUTO_SCAN_ENABLED` switch in **Settings > Advanced** can
 also turn scheduled scans off.
 

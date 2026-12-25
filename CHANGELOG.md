@@ -10,6 +10,537 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+- **CI: the frontend test files are type-checked.** The "Frontend tests"
+  job runs `tsc -p tsconfig.test.json`, with the same strict options as the
+  app code. The 62 type errors in the test files (unused imports, fixtures
+  that did not match their types) are fixed. One fixture now uses string
+  VLAN ids, as the type says.
+- **CI: the migration check is named "Alembic on Postgres 18".** The job
+  already ran on PostgreSQL 18; only its old name said 16.
+
+## [0.3.0] - 2026-12-25
+
+0.3.0 gives the whole web app a new look: new colours, fonts, buttons,
+tables, charts and Topology. A first-run guide leads new users through
+the first steps. Ctrl+K searches switches, devices, ports, VLANs and
+alerts. Pages print cleanly, and each new alert says why it fired.
+Alert rules now fire after each scan and send to their own channels. To
+upgrade, run `scripts/upgrade.sh` with the four values of this release.
+No credential rotation is needed.
+
+**Upgrade notes (Breaking):**
+
+- A value saved in Settings now wins over `.env`. To keep the old order,
+  set `NETMAPPER_SETTINGS_ENV_LOCK=true` and restart the backend. After
+  the upgrade, look for "Overrides .env value" in **Settings > Advanced**
+  and **Settings > Telemetry**.
+- Scheduled scans are on by default; installs from the release compose
+  file or the Helm chart see no change.
+- The end of a manual scan now writes the audit action `scan.complete`,
+  so a filter or script that reads scan results from `scan.trigger` must
+  read `scan.complete`.
+- A frontend image that you build yourself now needs `docs/` as a build
+  context: `docker build --build-context docs=docs -f frontend/Dockerfile frontend`.
+- Terraform modules now create PostgreSQL 18, so back up first: OCI
+  replaces an existing PostgreSQL 16 DB system, and its data is lost.
+- Alert rules that you created before now fire after each scan, so check
+  their channels and throttle first. A script that creates a rule with a
+  type outside `GET /alert-rule-types` now gets HTTP 422.
+- Migration `0060_scan_history_switch_ids` adds the column
+  `scan_history.switch_ids`, and `scripts/upgrade.sh` runs it for you.
+
+### Changed
+
+- **Docs screenshots show the 0.3.0 look.** The five README screenshots
+  now show the new theme, captured against a mock lab. Seven new captures
+  join them in `docs/screenshots/`: the first-run guide, the alert Why
+  panel, the Ctrl+K palette, a feature hint card, the inventory report,
+  the Dashboard in dark mode and the Dashboard on a phone. The E2E visual
+  snapshot spec makes them: it builds six mock switches, scans them and
+  writes `docs-<name>.png` with no masks, so the next theme change can
+  refresh them from the CI artifact.
+- **Viewers see only the actions they can run.** The web UI now hides
+  buttons, menu entries and pages that the signed-in user's permissions
+  do not allow. Before, a viewer saw them and got a 403 on click. The
+  server still checks every request; this changes only what is shown.
+  - **Start Scan** (Dashboard, Switches, switch detail, command palette)
+    needs `scan:trigger`.
+  - **Add Switch, Import switches, Edit and Delete** need
+    `switches:write`. **Delete device, bulk actions, tagging and
+    re-classify** need `devices:write`.
+  - **New schedule** and the schedule row actions need
+    `schedules:manage`. **Add Channel, Send test, Edit and Delete** on
+    notification channels need `notifications:manage`. **Add Rule, Use
+    template and Delete rule** need `alert_rules:write`.
+  - **Acknowledge** and **Delete** on alerts need `alerts:acknowledge` and
+    `alerts:write`. The **Deliveries** column shows only to admins.
+  - **AI Chat**, **AI settings** and the AI tab in Settings need
+    `ai:query`. **Retired Assets** and **Anomaly Results** show only to
+    admins.
+  - The setup checklist and the first-run wizard show only the steps the
+    user can do. A viewer who has no switches yet sees "Ask an
+    administrator to add a switch" instead. The welcome dialog and empty
+    pages no longer tell a viewer to add a switch or run a scan.
+  - A bookmark to AI Chat, Retired Assets or Anomaly Results opens a short
+    notice for a user who may not use the page.
+- **Terraform: PostgreSQL 18 in every module.** All Terraform modules now
+  use PostgreSQL 18, the same major version as Compose and Helm. Before,
+  they used PostgreSQL 16.
+  - Managed services: AWS RDS, Azure Flexible Server, Google Cloud SQL,
+    OCI Database with PostgreSQL, DigitalOcean and Linode all offer 18
+    today. Each module README names its source.
+  - Proxmox and vSphere install `postgresql-18` from the PGDG apt
+    repository. Hetzner and Nutanix run the `nx1x/netmapper-postgres`
+    image, PostgreSQL 18 from 0.2.0 on.
+  - **Back up first.** A database that an older module created on
+    PostgreSQL 16 changes on the next apply:
+    - OCI replaces the DB system, and its data is lost.
+    - AWS, Azure, Google Cloud, DigitalOcean and Linode run an in-place
+      major version upgrade.
+    - Proxmox and vSphere keep PostgreSQL 16 until you recreate the
+      database container or VM, which destroys its data.
+    - See each module README, `docs/operations/restore.md` and the
+      PostgreSQL 18 part of `docs/operations/upgrade.md`.
+  - The DigitalOcean and Linode modules no longer set
+    `NETMAPPER_SCHEDULER_ENABLED`, because scheduled scans are on by default.
+- **Breaking:** a value saved in Settings now wins over `.env`. The `.env`
+  value is the start value. The order is: the saved value, then `.env`,
+  then the default. This holds for every setting in **Settings >
+  Advanced**, the telemetry switch and audit log retention.
+  - Who is affected: deployments that set a knob in `.env` and expect it to
+    override the UI. A value saved in the UI before the variable was added
+    to `.env` now wins again. Check **Settings > Advanced** and **Settings >
+    Telemetry** after the upgrade.
+  - A field that `.env` sets stays editable. It says "Set in .env as
+    NETMAPPER_X. A value saved here wins." **Use .env value** deletes the
+    saved value. The API takes `null` for the same thing.
+  - To keep the old behaviour, set `NETMAPPER_SETTINGS_ENV_LOCK=true` and
+    restart the backend. `.env` then wins, and those fields are read-only.
+  - Audit retention: only a value saved from this release on wins over
+    `NETMAPPER_AUDIT_RETENTION_DAYS`. The seeded value of older installs
+    does not, so the upgrade does not shorten retention.
+  - The metrics token: a saved token wins over `NETMAPPER_METRICS_TOKEN`,
+    so you can replace a leaked `.env` token from the UI. A saved token
+    that cannot be read still refuses every request.
+  - Saving the `.env` value itself deletes the saved value. With `.env` at
+    72, you can still save the default of 24.
+  - The audit row of each change records the value that was in force
+    before and after, and which saved values were cleared.
+  - The JWT secret, the encryption key and the database URL stay
+    `.env`-only. No credential rotation is needed. See
+    [docs/operations/upgrade.md](docs/operations/upgrade.md).
+
+- **New look for buttons, cards, tables and forms.** Buttons are pills with
+  no shadow, 40px tall (44px on touch screens); secondary buttons have a
+  raised fill and a strong edge. Cards, panels, the top bar and the side
+  menu are flat with a 1px border. Menus, dialogs and tooltips float on one
+  soft shadow. The active page in the side menu has navy text, bold, and a
+  2px accent bar; the active tab has a 2px accent line. Status chips and
+  alerts use the status fill with the status colour for text or the 4px
+  left edge. Inputs have a strong outline and a 2px navy outline on focus.
+  Tables and data grids have a header band, row lines, a band on hover, and
+  a navy bar on selected rows. Every control shows the same 2px navy focus
+  ring (pale navy in dark mode), never the accent colour. Button ripples are
+  off. KPI numbers on the Dashboard and Admin tiles are now in the body text
+  colour; the tile colour stays on the icon.
+- **New look across the pages: status marks, KPI tiles, mono data and
+  headings.** Every status mark (online, offline, warning, port up and
+  down, SSH host key state, scan diff panels) uses the theme status colours
+  and also has a word and an icon of its own shape. Online and offline have
+  about the same luminance, so colour is never the only cue. KPI tiles on
+  the Dashboard, Statistics and Admin pages show the number in the serif KPI
+  font in the body text colour. MAC and IP addresses, port names, tokens
+  and SSH host key fingerprints use IBM Plex Mono from the theme. Page
+  titles use one heading style. Leftover fixed colours that broke dark
+  mode are gone: the import preview rows, the maintenance window error box
+  and the page tour highlight.
+- **New palette and fonts, the same as the website.** The web app uses the
+  Field Notebook colours: navy (`#1f3a5f`, pale navy `#a9c1e0` in dark
+  mode) on a warm paper ground (`#f7f4ee`, ink `#14181e` in dark mode), and
+  earthy status colours for online, warning and offline. Text is Source
+  Sans 3, page titles are Source Serif 4, and data can use IBM Plex Mono.
+  The three font files are vendored unmodified from Adobe and IBM (SIL OFL
+  1.1) in `frontend/public/fonts/`, with their licences and checksums; see
+  `docs/fonts.md`. No font CDN, so air-gapped installs keep working. Corners
+  are rounder (12px) and only menus and dialogs keep a shadow. The global
+  focus ring is now 2px in navy (pale navy in dark mode).
+- **The organization accent colour now only marks things.** In
+  **Settings > Organization**, "Accent colour" marks the active page and
+  items that need attention. It no longer replaces the navy of buttons,
+  links and the top bar. The default is amber (`#c77700`, `#e29a2f` in dark
+  mode). A stored `#1565c0` or `#1976d2`, the old default blue, counts as
+  "not set". A colour with less than 3:1 contrast on the page ground is
+  darkened (light mode) or lightened (dark mode) until it reaches 3:1; the
+  settings page says when that happens.
+- **New look for the Topology and the charts.** Every chart takes its
+  colours from one place (`frontend/src/theme/dataviz.ts`): navy first,
+  then the subtle ink, then eight earthy colours. Status colours appear only
+  where they mean status, and the churn lines also differ by dash. Grid
+  lines, axes and legends use the theme colours in light and dark mode.
+  On the Topology, a switch's ring shows scan freshness by line style
+  (solid under 1 hour, dashed under 24 hours, dotted for older or never)
+  and by an icon with a text label, not by colour alone. A legend above the
+  canvas explains them. Links no longer animate; a traced path is a thick
+  accent line. A link line gets wider when two switches share more than one
+  link. Heatmaps use a navy ramp, and edge heatmaps also scale the line
+  width. The VLAN heatmap writes the dominant VLAN and its share on each
+  node. The VLAN edge colours are a new palette of eight earthy colours.
+  Each clears 3:1 on the page in both modes and avoids the status hues.
+  Each pair stays apart with simulated colour blindness (tested in
+  `frontend/src/theme/dataviz.test.ts`). The canvas, zoom controls,
+  mini-map and legends follow dark mode.
+
+- **Scheduled scans are on by default.** The default of
+  `NETMAPPER_SCHEDULER_ENABLED` is now `true`, so saved scan schedules run
+  after a restart without extra setup.
+  - The release `docker-compose.yml` and the Helm chart no longer set the
+    variable. Compose passes it through empty, so the default or the value
+    saved in Settings applies.
+  - Installs that ran the release compose file or the Helm chart see no
+    change: both set it to `true` before.
+  - Bare-metal installs and the dev compose file did not set it, so their
+    scheduled scans were off. They now run after the upgrade.
+  - To turn scheduled scans off, change it in **Settings > Advanced**, or set
+    `NETMAPPER_SCHEDULER_ENABLED=false` in `.env`. Restart the backend.
+
+- **New look for the sign-in screens and the brand mark.** The sign-in,
+  forgot password and reset password screens use an outlined card. Its hero
+  is navy in light mode and the band colour in dark mode, and every text
+  pair in it meets AA contrast. The NETMapper mark takes its colours from
+  the theme: navy rings (pale navy in dark mode) and the brand amber sweep,
+  even when an admin picks another accent. The favicon and app icons were
+  already the website's icons and stay as they are. The browser bar follows
+  the top bar colour of each mode. After the upgrade, the service worker
+  renews its cache once (`netmapper-v3`), so installed apps drop the old
+  look.
+- **New look for the first-admin setup step and the Welcome dialog, with
+  corrected steps and links.** The setup step on the sign-in card has a
+  serif title, a short note on where the one-time setup code is (the
+  `install.sh` output or the backend log line `NETMAPPER SETUP CODE:`), the
+  password rules under the password field, and an outlined error next to
+  the button. The Welcome dialog has a serif title and three numbered steps.
+  The steps now match the app: **Start Scan** is at the top of the
+  Dashboard and Switches pages (there is no scan icon in the top bar), and
+  schedules are in **Settings > Schedules**. Each step links to its guide in
+  `docs/`. `docs/admin/first-time-setup.md` describes the web setup step
+  and uses the same button and menu names.
+
+- **Consistent empty states.** Every list, table and chart that can be empty
+  now shows the same placeholder: a small line drawing, one plain sentence,
+  and the one next action when the user may do it. This covers Devices,
+  Switches, Neighbors, Topology, Alerts, Schedules, notification channels,
+  alert rules, DHCP sources, Compare Scans and the Dashboard and Statistics
+  charts.
+  - The action is a real button or link, for example **Add your first
+    switch**, **Start Scan** or **Review alert rules**. Users without the
+    permission get the "Ask an administrator" sentence and no button.
+  - Schedules showed two empty messages at once; it now shows one.
+  - A filter that hides every row now says so, instead of "No switches
+    configured".
+
+- **"Scan now" after Trust scans only that switch, and it is also offered
+  after Forget.** In the **SSH host key** panel of a switch, **Scan now**
+  used to scan all active switches. It now scans that one switch, through
+  the same scan flow and progress chip. After **Forget key**, the panel
+  also offers **Scan now**, so the next connection pins a key at once
+  (`accept-new`) or stores it as pending (`strict`). If a scan already
+  runs, the panel joins that scan, which may not include the switch. The
+  DHCP source dialog has no **Scan now**, as before.
+
+- **"Run port scan" on the switch page scans only that switch.** It used
+  to scan all active switches, although its tooltip said "against this
+  switch".
+
+### Added
+
+- **Alert rules fire.** Before this change, alert rules were stored and
+  shown, but they never fired by themselves: only anomaly detection
+  created alerts. Now NETMapper checks every active rule after each scan.
+  It creates one alert per match, with a plain-language why, and sends it
+  only to the rule's own active channels. The rule throttle applies.
+  - Supported types: `device.new`, `device.offline`, `device.online`,
+    `device.moved` (other switch), `device.moved_port` (same switch, other
+    port), `device.ip_changed`, `scan.failed`, `switch.unreachable` and
+    `credential.decrypt_failed`. Older names such as `new_device` and
+    `device_offline` still work. `GET /alert-rule-types` lists them.
+  - Conditions: `vlans`, `switch_ids`, `vendor` (`null` means unknown
+    vendor only), `minutes_offline` and `include_partial`. NETMapper checks
+    `minutes_offline` rules once a minute and fires once per offline period.
+  - Safety limits: no `device.new` alerts on the first successful scan, and
+    at most 50 alerts per rule per scan plus one summary alert.
+  - The API now refuses a new rule with an unsupported type (HTTP 422).
+    Older rules with other types still load and save. The rule response has
+    a new `supported` field, and the Alerting settings page marks such rules
+    **Never fires**. The alert type field is now a list of the supported
+    types.
+  - The first-run starter rules now use supported types. "Device count
+    spike" is replaced by "New device with unknown vendor"; anomaly
+    detection still reports a device count spike.
+- **Why an alert fired.** Every new alert stores a plain-language reason:
+  the rule or detector, the condition and threshold, the observed value,
+  the time window, the device, switch or port it concerns, and when it
+  started. Statistical anomalies (EWMA, STL, change-point and the others)
+  also store the model's reason and the expected range against the actual
+  value.
+  - On the Alerts page, **Why** on a row opens the details, with links to
+    the alert rules and to the affected devices.
+  - Alerts created before this release show "No details recorded for this
+    alert".
+  - Notifications add one line `Why: <summary>` to the message. PagerDuty
+    sends only the title, so it gets no line.
+  - The generic webhook gets a new top-level `why` field. Its other fields
+    are unchanged, so existing receivers keep working.
+  - `GET /alerts` and `GET /alerts/{id}` return a new `why` field. The data
+    lives in the existing `context` column (`context.why`); there is no
+    migration. See `docs/alerts.md`.
+- **New since your last visit.** The Dashboard shows a small card with the
+  new devices, new and resolved alerts, switches that changed state and
+  finished scans since your previous visit. Each count links to a filtered
+  list. Devices and Alerts mark new rows with **New**. **Mark all as seen**
+  clears the marks.
+  - The last visit is per user and kept on the server, in the existing
+    user preferences table; there is no migration. The server writes it at
+    most once per 5 minutes. A gap of 30 minutes or more starts a new
+    visit.
+  - New routes: `POST /me/visit` and `POST /me/visit/mark-seen`. Counts
+    follow the user's permissions. Neither route writes an audit row.
+
+- **First-run guide.** One guided path for a new user after the first
+  login. It replaces the Welcome dialog, the first-run wizard and the
+  Dashboard setup checklist.
+  - Five steps: add a switch, run the first scan, look at Devices and
+    Topology, set a scan schedule, and add an alert channel (optional).
+    Each step links to its page and its guide. **Start Scan** and **Add
+    starter alert rules** work from the guide.
+  - Steps are marked done by themselves from real data: switches, scan
+    history, schedules and notification channels. The Devices and Topology
+    step is done when the user opens one of them after a scan.
+  - The guide shows "N of M steps done" and the next step. A Dashboard card
+    shows the same progress until the required steps are done.
+  - **Close** hides it until the next login. **Don't show again** stops it.
+    The account menu entry **First-run guide** opens it at any time.
+  - The state is kept per user on the server (view preference
+    `first_run_guide`). No secrets are stored.
+  - A user whose role cannot do a step sees where to look instead, as the
+    Welcome dialog did for viewers.
+
+- **Ctrl+K search.** The command palette now searches switches (name, IP),
+  devices (MAC, IP, hostname, vendor), ports, VLANs and alerts, next to
+  pages, settings and actions such as "Run scan now" and "Add switch".
+  Ctrl+K or Cmd+K opens it on every page, and so does "/" when the focus
+  is not in a text field. Results are grouped by type, with MAC and IP
+  addresses in the mono face. Before you type, it shows your recent
+  items (kept per user in the browser). Arrow keys move, Enter opens and
+  Escape closes and returns the focus. The palette uses the ARIA combobox
+  and listbox pattern. Entries and result groups you have no permission
+  for are hidden. A switch or port opens the switch page, a VLAN opens the
+  topology map filtered to it, and a device opens its timeline. The data
+  comes from the new read-only `GET /search?q=` route. It needs a
+  signed-in user, and each group needs the read permission of its own
+  list route. `q` is 2 to 100 characters, at most 10 rows per group, and
+  the route allows 120 requests per minute per client IP. The palette
+  waits 250 ms after the last key and cancels older requests. Reverse
+  proxy users: the frontend nginx config now also forwards `/search`.
+- **Table density: Comfortable or Compact.** The account menu has a
+  "Table density" choice, and the palette has a command for it. Compact
+  shows more rows: DataGrid compact rows, small table cells and dense
+  lists. On touch screens Compact keeps rows and list items at least
+  44 px tall. Colours do not change, so contrast stays the same in light
+  and dark mode. The choice is saved per user in the browser, like the
+  theme mode. A table that sets its own density keeps it.
+
+- **Dev and CI: Terraform check against local cloud emulators.** The new
+  `scripts/terraform-floci.sh` runs `terraform init`, `plan`, `apply` and
+  `destroy` for the AWS, Azure, GCP and OCI modules against the Floci
+  emulators, with no cloud account. It checks that each module plans and
+  that its PostgreSQL resource asks for version 18. The emulators run in
+  mock mode, pinned by digest, on an internal Docker network with no route
+  out. All credentials are throwaway values. The new workflow
+  `terraform-floci.yml` runs it for each cloud on changes under
+  `terraform/`. It is not a required check. Some resources are plan only
+  because the emulators do not support them, for example the OCI database
+  on PostgreSQL 18. See `docs/development/terraform-floci.md` for what each
+  cloud covers and what the check does not prove. Nothing changes in the
+  product images or the shipped compose files.
+
+- **Scan some switches only: `switch_ids` on `POST /scan`.** The optional
+  body `{"switch_ids": [3, 7]}` limits a manual scan to these switches.
+  No body or an empty list scans all active switches, as before.
+  Duplicates are removed. An unknown id answers 404 and a disabled switch
+  400, before any scan starts. A scoped scan takes the same lock and
+  counts against the same cooldown and hourly limit as a full scan. The
+  new `scan_history.switch_ids` column (migration
+  `0060_scan_history_switch_ids`, reversible) stores the scope. The
+  `scan.trigger`, `scan.complete` and `scheduled_scan.run` audit rows,
+  `GET /scans/{id}` and `GET /scan-history` show it (`null` means all
+  active switches).
+
+- **The accessibility widget in the app, and a back to top button.** Every
+  screen, including sign-in, loads the Sienna accessibility widget (bottom
+  left). Users can change text size, spacing, contrast and the font, among
+  other settings. It is the same widget as on the website: release
+  `v2.1.0-nx1x.2`, MIT, vendored unmodified in
+  `frontend/public/vendor/sienna/` with the OpenDyslexic font (SIL OFL
+  1.1). It is self-hosted and loads nothing from another host, so the
+  Content-Security-Policy stays as it was and air-gapped installs keep
+  working. A "back to top" button (bottom right) appears after you scroll
+  down 400 px. It moves focus to the main content and does not animate
+  when you prefer reduced motion. See `docs/sienna.md`.
+
+- **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
+  check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
+  and the dark theme. It also covers Statistics, DHCP Sources, Admin and the
+  login screen. Critical and serious findings still fail the job. The new
+  `frontend/e2e/95-visual-snapshots.spec.ts` takes full-page screenshots of
+  ten screens in both themes. The E2E workflow uploads them as the
+  `visual-snapshots` artifact for 14 days. The screenshots are for review
+  by eye; no pixel comparison fails the job. The chart tooltips on
+  Statistics and the Dashboard now use the theme's text and paper colours:
+  the series colours on a white panel failed the text contrast check, and
+  in dark mode the label was light text on white.
+- **Print views and an inventory report.** The Dashboard, Switches, a
+  switch's detail page, Devices and Alerts now print cleanly, or save as a
+  PDF from the browser's print dialog. Paper is black on white, also in
+  dark mode, without the side menu, top bar, buttons, accessibility widget
+  or back-to-top button. Switches, Devices and Alerts print every row of
+  the current filter as a plain table (at most 2,000 rows, with a note if
+  rows are left out), not one page of the grid. Table headers repeat on
+  each page, rows do not split, and link addresses are not printed. A
+  switch's page also prints its ports and LLDP/CDP neighbors. The last
+  line says "NETMapper <version>, printed <date>" and the organisation
+  name. The new **Inventory report** (Dashboard button) shows the counts,
+  the switch list, the last scan time and the open alerts on one page. See
+  "Print and PDF" in `docs/user-guide.md`. No new dependency.
+- **Dashboard and Alerts on a phone.** At phone width (360 to 430 px) the
+  Dashboard shows the KPI tiles in two columns, and each chart becomes a
+  short list with counts. Alerts show as cards with the severity word and
+  icon, title, object, time and the "why" line if there is one. Actions
+  are buttons with 44 px targets, with no swiping. The top bar fits
+  without the theme word, and nothing scrolls sideways. Desktop is
+  unchanged.
+- **Feature hints, with the guides bundled in the app.** A "?" next to the
+  title of the main pages opens a small card. It says in two sentences what
+  the page does, and links to its guide and to troubleshooting. The pages
+  are Dashboard, Switches, the switch page, Devices, Topology, Statistics,
+  Alerts, Schedules, Alerting settings, DHCP sources, SSH host keys, the
+  Admin console, Advanced settings and Network tools.
+  - The guides ship in the image. The build copies every `docs/**/*.md`
+    file into the app, and nginx serves them under `/help/docs/`. A new
+    guide viewer shows them, so the guides match the version you run and
+    work without internet access. "Open online" opens the same file on
+    GitHub at the release tag.
+  - The new `docs/user-guide.md` has one section for each page.
+  - The card is keyboard accessible: Escape closes it, and focus returns to
+    the "?" button. Every role sees it. The help panel button now shows a
+    book icon, so it does not look like the "?".
+  - All texts and links live in `frontend/src/data/page-help.ts`. A test
+    checks that every link names an existing file and heading.
+  - Image builds need `docs/` as a named build context:
+    `docker build --build-context docs=docs -f frontend/Dockerfile frontend`.
+    Compose and the workflows pass it.
+
+### Fixed
+
+- **My profile, Organization and Compare Scans open again.** The account
+  menu's **My profile**, **Settings > Organization** and **Compare Scans**
+  sent the user to the Dashboard, because the page router did not know these
+  three pages. A test now checks that the router accepts every page the app
+  renders.
+
+- **Terraform Azure: the default PostgreSQL SKU was not valid.** The default
+  `postgres_sku = "Standard_B2s"` failed the azurerm plan check ("is not a
+  valid sku name"). The default is now `B_Standard_B2s`, with the tier prefix
+  the provider needs. A custom value needs the prefix too (`B_`, `GP_` or `MO_`).
+
+- **The help panel linked to website pages that do not exist.** "Open the
+  docs" in the help panel opened `/docs/<page>` on the website, for example
+  `/docs/dashboard`, which returns "not found". It now opens the guide for
+  the page from the guides bundled in the app.
+
+- **The hourly scan limit counted each manual scan twice.** A manual scan
+  wrote a `scan.trigger` audit row when the user asked for it and another
+  when it ended. The limit counted both, so a user was refused at half the
+  configured number. The row at the end of a manual scan now has its own
+  action, `scan.complete`, and only `scan.trigger` counts. The per-user
+  cooldown now starts when the user asks for a scan, not when the scan
+  ends; a running scan still blocks a new one (409). A filter or a
+  script that read the end-of-scan result (device count, status) from
+  `scan.trigger` must now read `scan.complete`. Scheduled scans still
+  write `scheduled_scan.run`. Device bulk rescans now write
+  `scan.complete` instead of `scan.trigger`.
+- **Topology: the layout is a tree, not a grid.** The core switch (a name
+  with "core" or "spine", else the switch with the most switch links) is at
+  the top. Its neighbours sit one level below, and so on. External
+  neighbours hang under the switch that sees them. Switches with no link go
+  in a grid under the tree. **Reset layout** puts every node back on the
+  tree.
+- **Topology: links no longer loop around a node.** Each link now leaves
+  and enters a node on the facing side (top, bottom, left or right). Before,
+  every link left the bottom of one node and entered the top of the other,
+  so a link to a node above made a loop.
+- **Topology: a dragged node no longer jumps back.** The page reloads its
+  data every 10 seconds and used to rebuild every position. Nodes now keep
+  their position and selection across reloads; only new nodes get a place.
+- **Topology: link labels of sibling links no longer touch.** Labels such as
+  "Uplink1 -> Downlink10" and "Uplink1 -> Downlink11" now sit at staggered
+  points along their links. Each label shows its two ports on two lines,
+  and long names are shortened (`GigabitEthernet1/0/1` to `Gi1/0/1`). The
+  full text stays in the label's tooltip.
+
+## [0.2.1] - 2026-12-24
+
+Bug fix and security release for 0.2.0. Nothing breaks, and no step is
+needed during the upgrade: run `scripts/upgrade.sh` with the four values of
+this release. No credential rotation is needed.
+
+### Fixed
+
+- After an admin trusts or forgets an SSH host key, the "key refused"
+  alert goes away at once. NETMapper clears the host key error code on
+  every switch and DHCP source with that host and port. It does this in
+  the same transaction as the audit row, and the audit row lists them.
+- After **Trust this key**, the SSH host key panel on the switch page
+  offers **Scan now**. It uses the normal scan button flow: if a scan
+  already runs, it shows the progress of that scan.
+- A scan whose switches all failed now has the status `failure`, not
+  `success`. A scan where only some switches failed keeps the status
+  `success`. In both cases `error_message` names the failed switches, with
+  the host key code when there is one, and the scan message in the app
+  shows them. The API shape and the status values do not change.
+- The Switches page help now explains SSH host keys and links to the SSH
+  host keys guide.
+- The "last used" time of an API token is now saved. Before, it stayed
+  empty, so you could not see which tokens were still in use. The time is
+  written at most once a minute per token, on its own connection.
+- The schema self-check no longer warns about `license_records` and
+  `license_check_attempts` on a clean database. Migration 0029 creates
+  these reserved tables, and Core has no model for them. The tables stay.
+- A re-run of `install.sh` on a host that already has an admin user now
+  exits 0 and says that an admin exists. Before, it exited 1 after the
+  stack had started. The checks before the start are unchanged.
+- `upgrade.sh` now counts the same tables as `rollback.sh` reads from a
+  backup. It counted the partitioned parent `device_observation` as well,
+  so it showed one table more and counted those rows twice. The data and
+  the copy check were not affected.
+- The log line for a failed AI provider connection test writes the stored
+  config id, not the id from the request path (code scanning,
+  log injection). The path id is already checked as an integer, so no log
+  line could be forged before. No credential rotation or re-deploy needed.
+
+### Changed
+- The anomaly rule `consecutive_missed_scans` counts scans with the status
+  `failure`. Scans whose switches all failed now have that status, so the
+  rule can fire where it stayed silent before.
+- Release notes no longer repeat the install steps. They link to the
+  install and upgrade guides on netmapper.nx1xlab.dev, and keep the
+  release's image values, signatures and checksums.
+
+### Security
+- CI secrets moved from the repository into GitHub environments
+  (`codecov`, `core-boundary`, `snyk`), so only the job that needs a secret
+  can read it. No user impact; no rotation needed.
+
 ## [0.2.0] - 2026-12-24
 
 Database and SSH release. The database image moves from PostgreSQL 16 to

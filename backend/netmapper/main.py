@@ -17,9 +17,10 @@ import threading
 import logging
 import zoneinfo
 from datetime import datetime, timedelta, timezone
-from typing import List, Literal, Optional, Dict, Any
+from typing import Annotated, List, Literal, Optional, Dict, Any, Union
 from fastapi import (
     BackgroundTasks,
+    Body,
     FastAPI,
     Depends,
     File,
@@ -32,7 +33,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 from sqlalchemy import ColumnElement, CursorResult, delete, or_, text, true
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from pydantic import ConfigDict, Field, HttpUrl, model_validator
+from pydantic import ConfigDict, Field, HttpUrl, computed_field, model_validator
 
 # ApiModel is a BaseModel whose datetime fields always serialise as UTC with a
 # "Z" suffix (the DB holds naive UTC). Aliased so every model below inherits it.
@@ -144,6 +145,7 @@ from netmapper.scanners import ScannerFactory  # plugin-based scanner factory
 from netmapper import ssh_host_keys as _ssh_host_keys  # SSH host key store
 from netmapper.ssh_host_keys import HostKeyError
 from netmapper import ssh_host_keys_api as _ssh_host_keys_api  # host key routes
+from netmapper import search_api as _search_api  # GET /search (command palette)
 from netmapper.scanners.snmp_scanner import SNMPScanner
 from netmapper.scanners.mock_snmp_scanner import (
     MockSNMPScanner,
@@ -158,6 +160,9 @@ from netmapper import (
     ai_gateway,
 )  # read-only tool whitelist for AI queries
 from netmapper import outbound as _outbound  # outbound target policy
+from netmapper import alert_why as _alert_why  # plain-language alert "why"
+from netmapper import alert_rules as _alert_rules  # alert rule evaluator
+from netmapper import last_visit as _last_visit  # "new since your last visit"
 from netmapper import redaction as _redaction  # shared secret masking
 from netmapper.redaction import log_safe  # log-injection guard
 from netmapper import (
@@ -227,7 +232,7 @@ _API_DOCS_ENABLED = security.api_docs_enabled()
 app = FastAPI(
     title="NETMapper",
     description="Network Device Scanner for Managed Switches",
-    version="0.2.0",
+    version="0.3.0",
     docs_url="/docs" if _API_DOCS_ENABLED else None,
     redoc_url="/redoc" if _API_DOCS_ENABLED else None,
     openapi_url="/openapi.json" if _API_DOCS_ENABLED else None,
@@ -563,12 +568,35 @@ async def startup_event():
                 exc_info=True,
             )
 
+    # Alert rules with "minutes_offline" depend on time, not on a scan, so
+    # this job checks them once a minute. It does not scan switches, so it
+    # runs even when scheduled scans are off. Other rules run after each scan.
+    try:
+        scan_scheduler._scheduler.add_job(
+            _alert_rules.offline_check_job,
+            trigger="interval",
+            seconds=_alert_rules.OFFLINE_CHECK_INTERVAL_SECONDS,
+            id="alert_rules_offline_check",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        logger.info(
+            "alert_rules: offline check registered every %ds",
+            _alert_rules.OFFLINE_CHECK_INTERVAL_SECONDS,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "alert_rules: failed to register the offline check", exc_info=True
+        )
+
     # Edition plugins register their own startup work and scheduler jobs.
     _extensions.run_startup(app, scan_scheduler._scheduler)
 
     # Daily telemetry ping (05:30 local time).
-    # Gated by telemetry.is_enabled: NETMAPPER_TELEMETRY_ENABLED env, then the
-    # ``telemetry_enabled`` SystemSettings key, then default true (opt-out).
+    # Gated by telemetry.is_enabled: the ``telemetry_enabled`` SystemSettings
+    # key, then NETMAPPER_TELEMETRY_ENABLED env, then default true (opt-out).
+    # NETMAPPER_SETTINGS_ENV_LOCK puts the env var first.
     # No clash with Core jobs: 02:30 anomaly, 03:30 audit/tool prune.
     def _telemetry_daily_ping_job() -> None:
         """APScheduler job: send anonymous telemetry ping if enabled."""
@@ -720,6 +748,10 @@ async def shutdown_event():
 app.include_router(auth_router)
 # SSH host keys: view, trust, forget and probe (ssh_host_keys_api.py).
 app.include_router(_ssh_host_keys_api.router)
+# "New since your last visit": POST /me/visit and /me/visit/mark-seen.
+app.include_router(_last_visit.router)
+# Global search for the command palette (search_api.py).
+app.include_router(_search_api.router)
 
 
 # ============================================
@@ -1019,6 +1051,29 @@ class ScanResult(BaseModel):
     scan_id: Optional[int] = None
 
 
+# At most this many switch ids in one POST /scan request.
+_SCAN_SWITCH_IDS_MAX = 1000
+
+
+class ScanRequest(BaseModel):
+    """Optional body of POST /scan.
+
+    ``switch_ids`` limits the scan to these switches. Missing, null or an
+    empty list means all active switches (the behaviour without a body).
+    Duplicate ids are removed. Every id must name an existing, active
+    switch, or the request fails before a scan starts.
+    """
+
+    switch_ids: Optional[List[Annotated[int, Field(ge=1)]]] = Field(
+        default=None,
+        max_length=_SCAN_SWITCH_IDS_MAX,
+        description=(
+            "Switch ids to scan. Missing or empty = all active switches. "
+            "Duplicates are removed."
+        ),
+    )
+
+
 class ScanQueued(BaseModel):
     """Response model for the async POST /scan.
 
@@ -1052,6 +1107,8 @@ class ScanProgressResponse(BaseModel):
     device_count: Optional[int] = None
     error_message: Optional[str] = None
     percent: int
+    # The switches in scope (sorted ids), or None for all active switches.
+    switch_ids: Optional[List[int]] = None
 
 
 class DeviceObservationResponse(BaseModel):
@@ -2075,11 +2132,21 @@ def _run_scan_inner(
     # was not part of this scan) tells us nothing about its devices.
     scanned_ok_switch_ids: set[int] = set()
     any_switch_failed = False
+    # Switches that failed in this run, as "name (code)" or "name", for the
+    # scan status and error message at the end.
+    failed_switches: list[str] = []
+    # The same failures with their reason and the status before this scan,
+    # for the alert rule evaluator (switch.unreachable).
+    failed_info: list[_alert_rules.FailedSwitch] = []
+    # Switch, port and IP of each changed device before this scan, so the
+    # alert rules can tell "other switch" from "other port, same switch".
+    previous_state: dict[int, dict[str, Any]] = {}
     # Count change-events emitted, for the audit log line at the end.
     events_emitted = 0
 
     for switch in switches:
         logger.info(f"📡 Scanning switch: {switch.name} ({switch.ip_address})")
+        previous_switch_status = switch.last_scan_status
 
         # Create scanner using factory (automatically picks right plugin based on device_type)
         try:
@@ -2105,6 +2172,15 @@ def _run_scan_inner(
             switch.last_scan_error_code = None
             switch.last_scan = datetime.now(timezone.utc)
             any_switch_failed = True
+            failed_switches.append(switch.name)
+            failed_info.append(
+                _alert_rules.FailedSwitch(
+                    switch_id=switch.id,
+                    name=switch.name,
+                    error=switch.last_scan_error,
+                    previous_status=previous_switch_status,
+                )
+            )
             # Still count as "done" for progress tracking.
             history.switches_done += 1
             db.commit()
@@ -2155,6 +2231,20 @@ def _run_scan_inner(
             )
             switch.last_scan = datetime.now(timezone.utc)
             any_switch_failed = True
+            failed_switches.append(
+                f"{switch.name} ({switch.last_scan_error_code})"
+                if switch.last_scan_error_code
+                else switch.name
+            )
+            failed_info.append(
+                _alert_rules.FailedSwitch(
+                    switch_id=switch.id,
+                    name=switch.name,
+                    error=switch.last_scan_error,
+                    code=switch.last_scan_error_code,
+                    previous_status=previous_switch_status,
+                )
+            )
             history.switches_done += 1
             db.commit()
             continue
@@ -2285,6 +2375,13 @@ def _run_scan_inner(
                     events_for_this_device.append("moved")
                 if old_ip != ip:
                     events_for_this_device.append("ip_changed")
+                if events_for_this_device:
+                    # setdefault: a MAC seen on two switches in one scan keeps
+                    # its state from before the scan.
+                    previous_state.setdefault(
+                        device.id,
+                        {"switch_id": old_switch_id, "port": old_port, "ip": old_ip},
+                    )
 
                 # Log with enhanced info
                 device_name = hostname or mac
@@ -2408,16 +2505,23 @@ def _run_scan_inner(
 
     # Mark the ScanHistory row finished. The row stays in the same
     # session and is committed together with the rest of the scan below.
-    history.status = "success"
+    # The status is honest about failed switches. There is no "partial"
+    # value (clients know pending, running, success and failure only):
+    # - every switch failed: "failure", error_message names them;
+    # - some switches failed: "success", error_message names the failed ones;
+    # - none failed: "success", error_message NULL.
+    all_failed = bool(switches) and len(failed_switches) == len(switches)
+    history.status = "failure" if all_failed else "success"
+    history.error_message = _scan_failure_message(failed_switches, len(switches))
     history.completed_at = datetime.now(timezone.utc)
     history.switch_count = len(switches)
     history.device_count = len(all_devices)
 
     # Write the audit row INSIDE the same transaction as the scan
     # side-effects so audit + scan land atomically. For manual triggers
-    # the action is ``scan.trigger`` (actor = the calling user); for
+    # the action is ``scan.complete`` (actor = the calling user); for
     # scheduled runs the action is ``scheduled_scan.run`` (actor = None).
-    audit_action = "scan.trigger" if trigger == "manual" else "scheduled_scan.run"
+    audit_action = _scan_finish_audit_action(trigger)
     write_audit(
         db,
         actor=actor,
@@ -2430,6 +2534,10 @@ def _run_scan_inner(
             "devices_found": len(all_devices),
             "events_emitted": events_emitted,
             "trigger": trigger,
+            "switches_failed": len(failed_switches),
+            "status": history.status,
+            # None = all active switches.
+            "switch_ids": history.switch_ids,
         },
         request_ip=request_ip,
     )
@@ -2449,13 +2557,72 @@ def _run_scan_inner(
         f"emitted {events_emitted} change events (scan_id={scan_id})"
     )
 
-    return ScanResult(
-        success=True,
-        message="Scan completed successfully",
+    result = ScanResult(
+        success=not all_failed,
+        message=history.error_message or "Scan completed successfully",
         devices_found=len(all_devices),
         devices=[DeviceResponse.model_validate(d) for d in all_devices],
         scan_id=scan_id,
     )
+
+    # Alert rules run after the scan's commit and never fail the scan:
+    # run_after_scan catches its own errors and rolls back only its work.
+    try:
+        _alert_rules.run_after_scan(
+            db,
+            scan_id=scan_id,
+            history=history,
+            failed_switches=failed_info,
+            previous_state=previous_state,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("alert rules after scan_id=%s failed", scan_id, exc_info=True)
+
+    return result
+
+
+# At most this many switch names in a scan's error message.
+_SCAN_FAILURE_NAMES_MAX = 10
+
+
+def _scan_failure_message(failed: List[str], total: int) -> Optional[str]:
+    """``error_message`` of a finished scan: which switches failed, or None.
+
+    The per-switch reason is on each switch (``last_scan_error``); this
+    message only names them, with the host key code where there is one.
+    """
+    if not failed:
+        return None
+    shown = ", ".join(failed[:_SCAN_FAILURE_NAMES_MAX])
+    more = len(failed) - _SCAN_FAILURE_NAMES_MAX
+    if more > 0:
+        shown += f" and {more} more"
+    if len(failed) == total:
+        noun = "the only switch" if total == 1 else f"all {total} switches"
+        return f"The scan failed for {noun}: {shown}."
+    return f"{len(failed)} of {total} switches failed: {shown}."
+
+
+def _scan_finish_audit_action(trigger: str) -> str:
+    """Audit action of the row written when a scan finishes.
+
+    ``scan.trigger`` is written once, by ``POST /scan`` when the user asks
+    for a scan; the cooldown and the hourly scan limit count those rows.
+    The end of a manual scan is ``scan.complete``, so one scan counts once.
+    A scheduled run has no request row and ends with ``scheduled_scan.run``.
+    """
+    return "scan.complete" if trigger == "manual" else "scheduled_scan.run"
+
+
+def _scan_scope(switch_ids: Optional[List[int]]) -> Optional[List[int]]:
+    """Normalise a scan scope: sorted ids without duplicates, or None.
+
+    None or an empty list means "all active switches" and maps to None,
+    the value stored in ``ScanHistory.switch_ids`` for a full scan.
+    """
+    if not switch_ids:
+        return None
+    return sorted(set(switch_ids))
 
 
 def _run_scan(
@@ -2477,7 +2644,7 @@ def _run_scan(
       history row (consistent with the audit binding rule).
     * Do the per-switch scan loop via _run_scan_inner.
     * Emit the persistent ``AuditLog`` entry. For manual triggers the
-      action is ``scan.trigger`` (actor = the calling user); for scheduled
+      action is ``scan.complete`` (actor = the calling user); for scheduled
       runs the action is ``scheduled_scan.run`` (actor = None, the
       scheduler is not a user).
     * Commit the unit-of-work in one atomic shot.
@@ -2489,15 +2656,18 @@ def _run_scan(
             layer; never passed by an external client).
         request_ip: Optional client IP for the audit row (None for
             scheduled runs).
-        switch_ids: Optional restriction to a single switch (used by the
-            scheduler to run "scan switch X every N seconds"). When None,
-            scans all active switches (existing manual behaviour).
+        switch_ids: Optional restriction to some switches (used by the
+            scheduler to run "scan switch X every N seconds" and by the
+            device bulk rescan). Stored, sorted and without duplicates, in
+            ``ScanHistory.switch_ids``. When None or empty, scans all active
+            switches.
 
     Returns:
         ScanResult with success/devices_found/scan_id populated.
     """
     scan_id = int(time.time() * 1000)
     started_at = datetime.now(timezone.utc)
+    scope = _scan_scope(switch_ids)
 
     actor_label = repr(actor.username) if actor is not None else "scheduler"
     logger.info(
@@ -2515,6 +2685,7 @@ def _run_scan(
         status="running",
         trigger=trigger,
         switches_done=0,
+        switch_ids=scope,
     )
     db.add(history)
     db.flush()
@@ -2522,8 +2693,8 @@ def _run_scan(
     # Get switches (optionally restricted to ``switch_ids`` for the
     # scheduler's per-switch jobs).
     sw_query = db.query(Switch).filter(Switch.is_active == True)  # noqa: E712
-    if switch_ids:
-        sw_query = sw_query.filter(Switch.id.in_(switch_ids))
+    if scope:
+        sw_query = sw_query.filter(Switch.id.in_(scope))
     switches = sw_query.all()
 
     if not switches:
@@ -2535,7 +2706,7 @@ def _run_scan(
         history.switch_count = 0
         history.device_count = 0
 
-        audit_action = "scan.trigger" if trigger == "manual" else "scheduled_scan.run"
+        audit_action = _scan_finish_audit_action(trigger)
         write_audit(
             db,
             actor=actor,
@@ -2549,6 +2720,7 @@ def _run_scan(
                 "events_emitted": 0,
                 "trigger": trigger,
                 "no_switches_configured": True,
+                "switch_ids": scope,
             },
             request_ip=request_ip,
         )
@@ -2641,9 +2813,7 @@ def _run_scan_background(
             history.completed_at = datetime.now(timezone.utc)
             history.switch_count = 0
             history.device_count = 0
-            audit_action = (
-                "scan.trigger" if trigger == "manual" else "scheduled_scan.run"
-            )
+            audit_action = _scan_finish_audit_action(trigger)
             write_audit(
                 db,
                 actor=actor,
@@ -2657,6 +2827,7 @@ def _run_scan_background(
                     "events_emitted": 0,
                     "trigger": trigger,
                     "no_switches_configured": True,
+                    "switch_ids": history.switch_ids,
                 },
                 request_ip=request_ip,
             )
@@ -2697,6 +2868,8 @@ def _run_scan_background(
                 scan_id,
                 exc_info=True,
             )
+        # scan.failed and credential.decrypt_failed rules. Never raises.
+        _alert_rules.evaluate_scan_crash(db, scan_id=scan_id, error=exc)
     finally:
         db.close()
 
@@ -2705,6 +2878,7 @@ def _run_scan_background(
 async def scan_network(
     request: Request,
     background_tasks: BackgroundTasks,
+    body: Optional[ScanRequest] = Body(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("scan:trigger")),
     _csrf: None = Depends(require_csrf),
@@ -2714,6 +2888,13 @@ async def scan_network(
     Returns HTTP 202 with ``{scan_id, status: 'queued'}`` without blocking.
     The actual scan runs in a FastAPI BackgroundTask after the response is
     sent.  Poll ``GET /scans/{scan_id}`` for progress.
+
+    The optional body ``{"switch_ids": [...]}`` limits the scan to these
+    switches. No body, null or an empty list scans all active switches.
+    Duplicates are removed. An id with no switch returns 404; a disabled
+    switch returns 400. ``scan:trigger`` covers every switch, so there is no
+    per-switch permission check. A scoped scan counts against the cooldown
+    and the hourly budget like a full scan, and takes the same global lock.
 
     Returns HTTP 409 if a scan is already in progress (status pending or
     running) - returns the existing scan_id so the caller can poll that one
@@ -2727,6 +2908,30 @@ async def scan_network(
     expected scan frequency (operator-triggered, rare) a simple status check
     is sufficient and avoids cross-platform DDL.
     """
+    # Scope check first: a bad id is a client error, and it must not start
+    # a scan or write an audit row (which would count against the budget).
+    scope = _scan_scope(body.switch_ids if body is not None else None)
+    if scope:
+        found = {
+            row.id: row
+            for row in db.query(Switch.id, Switch.name, Switch.is_active)
+            .filter(Switch.id.in_(scope))
+            .all()
+        }
+        missing = [i for i in scope if i not in found]
+        if missing:
+            raise HTTPException(
+                status_code=404,
+                detail="Switch not found: " + ", ".join(str(i) for i in missing),
+            )
+        disabled = [found[i] for i in scope if not found[i].is_active]
+        if disabled:
+            raise HTTPException(
+                status_code=400,
+                detail="Switch is disabled and cannot be scanned: "
+                + ", ".join(f"{row.name} (id {row.id})" for row in disabled),
+            )
+
     # Governance checks (cooldown + per-user hourly budget)
     # run before the concurrency lock so a spamming user is throttled per
     # user, not just blocked by the global in-flight guard.
@@ -2768,18 +2973,25 @@ async def scan_network(
         status="pending",
         trigger="manual",
         switches_done=0,
+        switch_ids=scope,
     )
     db.add(history)
 
     # Write the audit row for the trigger action (even before the scan runs)
     # so the audit trail is complete regardless of background-task outcome.
+    # ``switch_ids`` is None for a scan of all active switches.
     write_audit(
         db,
         actor=current_user,
         action="scan.trigger",
         target_type=None,
         target_id=None,
-        context={"scan_id": scan_id, "trigger": "manual", "async": True},
+        context={
+            "scan_id": scan_id,
+            "trigger": "manual",
+            "async": True,
+            "switch_ids": scope,
+        },
         request_ip=_request_ip(request),
     )
     db.commit()
@@ -2794,13 +3006,14 @@ async def scan_network(
         actor_id=current_user.id,
         trigger="manual",
         request_ip=_request_ip(request),
-        switch_ids=None,
+        switch_ids=scope,
     )
 
     logger.info(
-        "scan_network: scan_id=%s queued for user=%r",
+        "scan_network: scan_id=%s queued for user=%r switch_ids=%r",
         scan_id,
         current_user.username,
+        scope,
     )
     return ScanQueued(scan_id=scan_id, status="queued")
 
@@ -2840,6 +3053,7 @@ async def get_scan_progress(
         device_count=history.device_count,
         error_message=history.error_message,
         percent=percent,
+        switch_ids=history.switch_ids,
     )
 
 
@@ -3661,6 +3875,96 @@ class AlertRuleResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def supported(self) -> bool:
+        """False when the evaluator does not know the type: the rule never fires."""
+        return _alert_rules.is_supported(self.alert_type)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def canonical_type(self) -> Optional[str]:
+        """The supported type this rule maps to (aliases resolved), or null."""
+        return _alert_rules.canonical_type(self.alert_type)
+
+
+def _check_alert_type(alert_type: str, current: Optional[str] = None) -> None:
+    """Reject an alert type the evaluator does not support (422).
+
+    ``current`` is the rule's stored type: an older rule may keep an
+    unsupported type when another field is edited, so it still saves.
+    """
+    if current is not None and alert_type == current:
+        return
+    if not _alert_rules.is_supported(alert_type):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Unsupported alert_type {alert_type!r}. Supported types: "
+                + ", ".join(_alert_rules.SUPPORTED_ALERT_TYPES)
+                + ". See GET /alert-rule-types."
+            ),
+        )
+
+
+class AlertWhyRule(BaseModel):
+    """The alert rule that fired the alert."""
+
+    id: Optional[int] = None
+    name: Optional[str] = None
+
+
+class AlertWhyTarget(BaseModel):
+    """The object the alert is about."""
+
+    type: Optional[str] = Field(
+        default=None, description="device, switch, port or network"
+    )
+    id: Optional[Union[int, str]] = None
+    name: Optional[str] = None
+    port: Optional[str] = None
+
+
+class AlertWhyModel(BaseModel):
+    """For statistical anomalies: the model and what it expected."""
+
+    name: Optional[str] = Field(
+        default=None, description="Scorer kind, for example ewma, stl, changepoint"
+    )
+    label: Optional[str] = None
+    reason: Optional[str] = None
+    score: Optional[float] = None
+    expected: Optional[float] = None
+    expected_low: Optional[float] = None
+    expected_high: Optional[float] = None
+    actual: Optional[float] = None
+    unit: Optional[str] = None
+
+
+class AlertWhy(BaseModel):
+    """Why an alert fired, in plain words.
+
+    Stored at creation time in ``Alert.context["why"]``. Null for alerts
+    created before this field existed. Every field except ``summary`` may
+    be null.
+    """
+
+    version: int = 1
+    summary: str = Field(description="One plain sentence; the notification line")
+    source: Optional[str] = Field(
+        default=None,
+        description="anomaly_scoring, anomaly_detector, alert_rule or rule_test",
+    )
+    rule: Optional[AlertWhyRule] = None
+    condition: Optional[str] = None
+    threshold: Optional[Union[float, str]] = None
+    observed: Optional[Union[float, str]] = None
+    unit: Optional[str] = None
+    window: Optional[str] = None
+    target: Optional[AlertWhyTarget] = None
+    started_at: Optional[datetime] = None
+    model: Optional[AlertWhyModel] = None
+
 
 class AlertResponse(BaseModel):
     id: int
@@ -3675,8 +3979,26 @@ class AlertResponse(BaseModel):
     acknowledged_at: Optional[datetime] = None
     acknowledged_by: Optional[str] = None
     created_at: datetime
+    why: Optional[AlertWhy] = Field(
+        default=None,
+        description=(
+            "Why the alert fired, read from context.why. Null for alerts "
+            "with no recorded details."
+        ),
+    )
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _fill_why(self) -> "AlertResponse":
+        if self.why is None:
+            raw = _alert_why.get_why(self.context)
+            if raw is not None:
+                try:
+                    self.why = AlertWhy.model_validate(raw)
+                except Exception:  # noqa: BLE001 - a bad blob is "no details"
+                    self.why = None
+        return self
 
 
 # ============================================
@@ -5621,7 +5943,12 @@ async def create_alert_rule(
     current_user: User = Depends(require_permission("alert_rules:write")),
     _csrf: None = Depends(require_csrf),
 ):
-    """Create an alert rule. Requires alert_rules:write permission."""
+    """Create an alert rule. Requires alert_rules:write permission.
+
+    ``alert_type`` must be a supported type or alias (see
+    ``GET /alert-rule-types``); other values return 422.
+    """
+    _check_alert_type(rule.alert_type)
     db_rule = AlertRule(
         name=rule.name,
         description=rule.description,
@@ -5679,6 +6006,7 @@ async def update_alert_rule(
     rule = db.query(AlertRule).filter(AlertRule.id == rule_id).first()
     if not rule:
         raise HTTPException(status_code=404, detail="Alert rule not found")
+    _check_alert_type(update.alert_type, current=rule.alert_type)
 
     rule.name = update.name
     rule.description = update.description
@@ -5757,6 +6085,8 @@ async def patch_alert_rule(
             status_code=422,
             detail=f"severity must be one of {sorted(_VALID_SEVERITIES)}",
         )
+    if patch.alert_type is not None:
+        _check_alert_type(patch.alert_type, current=rule.alert_type)
 
     changed: Dict[str, Any] = {}
     if patch.name is not None:
@@ -5853,6 +6183,7 @@ async def test_alert_rule(
         message=(
             f"This is a synthetic test alert fired via POST /alert-rules/{rule_id}/test."
         ),
+        context={"why": _alert_why.why_for_rule_test(rule.id, rule.name)},
         is_acknowledged=False,
     )
     db.add(synthetic_alert)
@@ -5874,7 +6205,10 @@ async def test_alert_rule(
             config=channel.config or {},
             subject=synthetic_alert.title,
             message=synthetic_alert.message,
-            context={"rule_id": rule.id, "rule_name": rule.name, "test": True},
+            context=_alert_why.attach_why(
+                {"rule_id": rule.id, "rule_name": rule.name, "test": True},
+                synthetic_alert.context["why"],
+            ),
             rule_id=rule.id,
             throttle_per_minute=rule.throttle_per_minute,
             db=db,
@@ -6274,6 +6608,8 @@ class ScanHistoryResponse(BaseModel):
     switch_count: Optional[int] = None
     device_count: Optional[int] = None
     error_message: Optional[str] = None
+    # The switches in scope (sorted ids), or None for all active switches.
+    switch_ids: Optional[List[int]] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -7831,15 +8167,15 @@ def prune_admin_audit_log(
 ):
     """Trigger an immediate AuditLog prune using the configured retention_days.
 
-    Reads the effective retention_days at call time (env -> LogSetting ->
-    default; not cached). Deletes in batches of 10K to avoid long-running
-    transactions on Postgres. The prune itself is audit-logged (meta-audit)
-    for traceability. Admin-only + CSRF-protected.
+    Reads the effective retention_days at call time (saved LogSetting ->
+    env -> LogSetting -> default; not cached). Deletes in batches of 10K to
+    avoid long-running transactions on Postgres. The prune itself is
+    audit-logged (meta-audit) for traceability. Admin-only + CSRF-protected.
 
     Returns ``{deleted: int, retention_days: int}``.
     """
-    # Resolve retention_days for the response with the same env -> DB ->
-    # default order the prune uses (audit_retention reads it again
+    # Resolve retention_days for the response with the same order the
+    # prune uses (audit_retention reads it again
     # internally - no caching between the two calls is intentional).
     retention_days, _source = audit_retention._get_retention_days(db)
 
@@ -7881,6 +8217,14 @@ class AuditRetentionResponse(BaseModel):
 
     retention_days: int
     source: str  # "env" | "db" | "default"
+    # NETMAPPER_AUDIT_RETENTION_DAYS has a valid value (the start value).
+    env_set: bool = False
+    env_value: Optional[int] = None
+    # True when NETMAPPER_SETTINGS_ENV_LOCK is on and the env var is set:
+    # the retention is then read-only on the Logs page.
+    env_locked: bool = False
+    # An admin saved the Logs page value, so it wins over the env var.
+    saved: bool = False
     last_prune_at: Optional[datetime]
     last_prune_count: Optional[int]
     # Legal hold flag surfaced so admin UI can show the banner.
@@ -7899,10 +8243,13 @@ def get_audit_log_retention(
 ):
     """Return the current audit-log retention settings and last-prune metadata.
 
-    ``retention_days`` is the effective value (resolved from env ->
-    LogSetting -> default).  ``source`` reports where the value came from:
-    ``"env"`` if ``NETMAPPER_AUDIT_RETENTION_DAYS`` is set, ``"db"`` if the
-    ``log_settings`` singleton row is present, or ``"default"`` (90 days).
+    ``retention_days`` is the effective value: a value saved on the Logs
+    page, then ``NETMAPPER_AUDIT_RETENTION_DAYS``, then the seeded
+    ``log_settings`` row, then the default (90 days).  With
+    ``NETMAPPER_SETTINGS_ENV_LOCK`` on, the env var comes first.
+    ``source`` reports where the value came from: ``"db"``, ``"env"`` or
+    ``"default"``.  ``env_set``, ``env_value``, ``env_locked`` and ``saved``
+    let the UI explain the order.
 
     ``last_prune_at`` / ``last_prune_count`` are derived from the most recent
     ``audit_log.prune`` row written by the prune job itself.  Both are null
@@ -7944,9 +8291,14 @@ def get_audit_log_retention(
         else False
     )
 
+    env_days = audit_retention.env_retention_days()
     return AuditRetentionResponse(
         retention_days=retention_days,
         source=source,
+        env_set=env_days is not None,
+        env_value=env_days,
+        env_locked=env_days is not None and settings_registry.env_lock_enabled(),
+        saved=audit_retention.retention_saved(db),
         last_prune_at=last_prune_at,
         last_prune_count=last_prune_count,
         legal_hold_active=legal_hold,
@@ -7974,8 +8326,9 @@ def prune_now_admin_audit_log(
     ``POST /admin/audit-log/prune`` and both are kept for
     backward compatibility, but only this one checks the legal hold.
 
-    Reads the effective retention_days at call time (env -> LogSetting ->
-    default; not cached).  Deletes in batches of 10K.  Admin-only + CSRF.
+    Reads the effective retention_days at call time (saved LogSetting ->
+    env -> LogSetting -> default; not cached).  Deletes in batches of 10K.
+    Admin-only + CSRF.
 
     Returns HTTP 423 when legal_hold_active is True.
 
@@ -8261,6 +8614,13 @@ def patch_log_settings(
     multi-worker deployment. In a single-worker setup the Python root logger
     level is updated immediately by the startup hook and this PATCH; a restart
     is still recommended for Gunicorn / multi-worker uvicorn deployments.
+
+    A saved ``retention_days`` wins over ``NETMAPPER_AUDIT_RETENTION_DAYS``.
+    ``"retention_days": null`` removes the saved mark, so retention follows
+    the env var again (or this row when the env var is unset). Saving the env
+    value itself removes the mark too. With ``NETMAPPER_SETTINGS_ENV_LOCK``
+    on and the env var set, a retention change is refused with 409. The
+    audit row records the retention in force before and after.
     """
     if payload.level is not None and payload.level not in _VALID_LOG_LEVELS:
         raise HTTPException(
@@ -8270,15 +8630,49 @@ def patch_log_settings(
 
     row = _get_or_create_log_setting(db)
 
+    retention_sent = "retention_days" in payload.model_fields_set
+    env_days = audit_retention.env_retention_days()
+    env_pins = env_days is not None and settings_registry.env_lock_enabled()
+    if retention_sent and env_pins and payload.retention_days != row.retention_days:
+        # An unchanged value is let through: older clients resend it with
+        # every level change.
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Audit log retention is set by NETMAPPER_AUDIT_RETENTION_DAYS "
+                "in the environment and cannot be changed here, because "
+                "NETMAPPER_SETTINGS_ENV_LOCK is on. Remove it from .env first."
+            ),
+        )
+
     changed: Dict[str, Any] = {}
     if payload.level is not None:
         row.level = payload.level
         changed["level"] = payload.level
         # Apply immediately to the running process (single-worker path).
         logging.getLogger().setLevel(payload.level)
-    if payload.retention_days is not None:
-        row.retention_days = payload.retention_days
-        changed["retention_days"] = payload.retention_days
+    if retention_sent and not env_pins:
+        old_days, old_source = audit_retention._get_retention_days(db)
+        if payload.retention_days is None:
+            audit_retention.mark_retention_saved(db, False)
+        else:
+            row.retention_days = payload.retention_days
+            audit_retention.mark_retention_saved(
+                db, env_days is None or payload.retention_days != env_days
+            )
+        db.flush()
+        new_days, new_source = audit_retention._get_retention_days(db)
+        changed["retention_days"] = new_days
+        changed["retention"] = {
+            "old": old_days,
+            "old_source": old_source,
+            "new": new_days,
+            "source": new_source,
+            "cleared": payload.retention_days is None,
+        }
+    # Otherwise the lock is on, the env var is set and the value is unchanged
+    # (else 409 above): an older client resending the row value with a level
+    # change. Nothing to write.
 
     row.updated_at = datetime.now(timezone.utc)
     row.updated_by = current_user.id
@@ -8332,7 +8726,7 @@ _ALERT_RULE_TEMPLATES = [
     },
     {
         "name": "new-unknown-vendor",
-        "rule_type": "new_device",
+        "rule_type": "device.new",
         "severity": "warning",
         "condition_default": '{"vendor": null}',
         "description": "Fire when a device with an unrecognised OUI/vendor is discovered.",
@@ -8379,8 +8773,43 @@ _ALERT_RULE_TEMPLATES = [
 def list_alert_rule_templates(
     current_user: User = Depends(get_current_user),
 ):
-    """Return the list of pre-built alert rule templates. Any authenticated user."""
-    return _ALERT_RULE_TEMPLATES
+    """Return the list of pre-built alert rule templates. Any authenticated user.
+
+    Each template has ``supported``: false means the evaluator cannot fire
+    its type yet (``arp.growth``: NETMapper keeps no per-scan ARP count).
+    """
+    return [
+        {**tpl, "supported": _alert_rules.is_supported(tpl["rule_type"])}
+        for tpl in _ALERT_RULE_TEMPLATES
+    ]
+
+
+class AlertRuleTypeInfo(BaseModel):
+    """One supported alert rule type (GET /alert-rule-types)."""
+
+    type: str
+    label: str
+    description: str
+    conditions: List[str]
+    aliases: List[str]
+
+
+@app.get(
+    "/alert-rule-types",
+    response_model=List[AlertRuleTypeInfo],
+    tags=["alerting"],
+    summary="Alert rule types the evaluator supports",
+)
+def list_alert_rule_types(
+    current_user: User = Depends(get_current_user),
+):
+    """Return the alert rule types that fire, with their conditions.
+
+    Rules are checked after every scan. ``device.offline`` rules with
+    ``minutes_offline`` are also checked once a minute. A rule with any
+    other type is stored but never fires. Any authenticated user.
+    """
+    return _alert_rules.supported_types()
 
 
 # ---- Endpoint: Alert deliveries ----
@@ -9090,7 +9519,8 @@ async def test_ai_config(
         # server log and to last_error, which the provider card shows.
         logger.warning(
             "AI config %d probe failed: %s",
-            config_id,
+            # The stored row id, not the path parameter (py/log-injection).
+            cfg.id,
             log_safe(cfg.last_error),
         )
         return {
@@ -11945,7 +12375,7 @@ async def run_anomaly_scan(
 
     for f in raw_findings:
         finding_objs.append(AnomalyFinding(**f))
-        # Create an Alert row for each finding.
+        # Create an Alert row for each finding, with its plain-language why.
         alert = Alert(
             alert_type=f["rule_name"],
             severity=f.get("severity", "info"),
@@ -11954,7 +12384,9 @@ async def run_anomaly_scan(
                 f"Anomaly detector '{f['rule_name']}' flagged "
                 f"{f['target_type']}:{f['target_id']}"
             ),
-            context=f.get("context"),
+            context=_alert_why.attach_why(
+                f.get("context"), _alert_why.why_for_finding(f)
+            ),
         )
         db.add(alert)
         new_alerts.append(alert)
@@ -12199,8 +12631,11 @@ def update_telemetry_status(
 class AdminTelemetryToggleResponse(BaseModel):
     """Response for GET /admin/telemetry and PUT /admin/telemetry.
 
-    ``source`` says where the effective value came from and ``env_locked``
-    is True when ``NETMAPPER_TELEMETRY_ENABLED`` overrides the stored row.
+    ``source`` says where the effective value came from. ``env_set`` is True
+    when ``NETMAPPER_TELEMETRY_ENABLED`` has a valid value, and ``env_value``
+    is that value (null when unset). ``env_locked`` is True only when
+    ``NETMAPPER_SETTINGS_ENV_LOCK`` is on and the env var is set: the switch
+    is then read-only. Without the lock a saved value wins over the env var.
     ``destination_configured`` is False when neither a PostHog key and host
     nor a collector URL is set; the ping is then never sent, even when
     enabled.
@@ -12209,6 +12644,8 @@ class AdminTelemetryToggleResponse(BaseModel):
     telemetry_enabled: bool
     source: Literal["env", "setting", "default"] = "default"
     env_locked: bool = False
+    env_set: bool = False
+    env_value: Optional[bool] = None
     destination_configured: bool = False
 
     model_config = ConfigDict(from_attributes=True)
@@ -12226,22 +12663,35 @@ def get_admin_telemetry(
 ):
     """Return the effective anonymous-statistics switch for this installation.
 
-    Resolution order: ``NETMAPPER_TELEMETRY_ENABLED`` env var, then the
-    SystemSettings key ``telemetry_enabled``, then the default (on).
+    Resolution order: the SystemSettings key ``telemetry_enabled``, then the
+    ``NETMAPPER_TELEMETRY_ENABLED`` env var, then the default (on). With
+    ``NETMAPPER_SETTINGS_ENV_LOCK`` on, the env var comes first.
     """
+    return _admin_telemetry_response(db)
+
+
+def _admin_telemetry_response(db: Session) -> "AdminTelemetryToggleResponse":
+    """Build the GET / PUT /admin/telemetry response from the committed state."""
     enabled, source = _telemetry_mod.resolve_enabled(db)
+    env_value = _telemetry_mod.env_override()
     return AdminTelemetryToggleResponse(
         telemetry_enabled=enabled,
         source=source,
-        env_locked=source == "env",
+        env_locked=env_value is not None and _telemetry_mod.env_locked(),
+        env_set=env_value is not None,
+        env_value=env_value,
         destination_configured=_telemetry_mod.destination_configured(),
     )
 
 
 class AdminTelemetryToggleRequest(BaseModel):
-    """Request body for PUT /admin/telemetry."""
+    """Request body for PUT /admin/telemetry.
 
-    telemetry_enabled: bool
+    ``null`` deletes the stored value, so the switch goes back to
+    ``NETMAPPER_TELEMETRY_ENABLED`` or the default.
+    """
+
+    telemetry_enabled: Optional[bool]
 
 
 @app.put(
@@ -12260,35 +12710,51 @@ def put_admin_telemetry(
     """Write the anonymous-statistics switch to SystemSettings.
 
     Stores ``telemetry_enabled`` = "true" or "false" in the system_settings
-    table.  The daily 05:30 ping job reads this value before sending.
-    Returns 409 when ``NETMAPPER_TELEMETRY_ENABLED`` is set, because the
-    environment wins over the stored row and the write would have no effect.
-    Admin-only + CSRF-gated.  Writes an audit row in the same transaction.
+    table.  The daily 05:30 ping job reads this value before sending.  A
+    saved value wins over ``NETMAPPER_TELEMETRY_ENABLED``.  ``null``, or a
+    value equal to the env var, deletes the stored row, so the switch
+    follows the env var (or the default) again.
+
+    Returns 409 only when ``NETMAPPER_SETTINGS_ENV_LOCK`` is on and the env
+    var is set, because the environment then wins and the write would have
+    no effect.  Admin-only + CSRF-gated.  Writes an audit row with the old
+    and the new effective value in the same transaction.
     """
     from netmapper.database import SystemSettings  # noqa: PLC0415
 
-    if _telemetry_mod.env_override() is not None:
+    env_value = _telemetry_mod.env_override()
+    if env_value is not None and _telemetry_mod.env_locked():
         raise HTTPException(
             status_code=409,
             detail=(
                 "Anonymous usage statistics are controlled by the "
                 "NETMAPPER_TELEMETRY_ENABLED environment variable on this "
-                "installation. Change or unset it in .env and restart the "
-                "backend to use this switch."
+                "installation, because NETMAPPER_SETTINGS_ENV_LOCK is on. "
+                "Change or unset it in .env and restart the backend to use "
+                "this switch."
             ),
         )
 
+    old_enabled, old_source = _telemetry_mod.resolve_enabled(db)
     row = (
         db.query(SystemSettings)
         .filter(SystemSettings.key == "telemetry_enabled")
         .first()
     )
-    new_value = "true" if body.telemetry_enabled else "false"
-    if row is None:
-        row = SystemSettings(key="telemetry_enabled", value=new_value)
-        db.add(row)
+    cleared = body.telemetry_enabled is None or (
+        env_value is not None and body.telemetry_enabled == env_value
+    )
+    if cleared:
+        if row is not None:
+            db.delete(row)
     else:
-        row.value = new_value
+        new_value = "true" if body.telemetry_enabled else "false"
+        if row is None:
+            db.add(SystemSettings(key="telemetry_enabled", value=new_value))
+        else:
+            row.value = new_value
+    db.flush()
+    new_enabled, new_source = _telemetry_mod.resolve_enabled(db)
 
     write_audit(
         db,
@@ -12296,17 +12762,17 @@ def put_admin_telemetry(
         action="telemetry.toggle",
         target_type="system_settings",
         target_id="telemetry_enabled",
-        context={"telemetry_enabled": body.telemetry_enabled},
+        context={
+            "telemetry_enabled": new_enabled,
+            "old": old_enabled,
+            "old_source": old_source,
+            "source": new_source,
+            "stored_value_removed": cleared,
+        },
         request_ip=_request_ip(request) if request else None,
     )
     db.commit()
-    db.refresh(row)
-    return AdminTelemetryToggleResponse(
-        telemetry_enabled=row.value == "true",
-        source="setting",
-        env_locked=False,
-        destination_configured=_telemetry_mod.destination_configured(),
-    )
+    return _admin_telemetry_response(db)
 
 
 class AdminSettingResponse(BaseModel):
@@ -12319,8 +12785,17 @@ class AdminSettingResponse(BaseModel):
     type: str
     value: Any
     default: Any
-    source: str  # "env" | "database" | "default"
+    source: str  # "database" | "env" | "default"
+    # True only when NETMAPPER_SETTINGS_ENV_LOCK is on and env_var is set:
+    # the setting is then read-only. Without the lock a saved value wins.
     pinned_by_env: bool
+    # env_var has a value in the environment (the start value).
+    env_set: bool = False
+    # NETMAPPER_SETTINGS_ENV_LOCK is on for this deployment.
+    env_locked: bool = False
+    # The parsed environment value of a plain setting, null when unset or
+    # invalid. Always null for a secret.
+    env_value: Any = None
     env_var: str
     minimum: Optional[float] = None
     maximum: Optional[float] = None
@@ -12343,6 +12818,8 @@ class AdminSettingsUpdateRequest(BaseModel):
 
     A partial map of setting key to new value. Keys absent from the map are
     left alone, so the UI can save one field without resending the form.
+    A value of ``null`` deletes the stored value, so the setting goes back
+    to its environment variable or the default.
     """
 
     values: Dict[str, Any]
@@ -12360,10 +12837,15 @@ def get_admin_settings(
 ):
     """Return all settings, each with where its current value came from.
 
-    ``source`` is "env", "database" or "default". A setting with
-    ``pinned_by_env`` is read-only here: the environment variable named in
-    ``env_var`` wins, and the UI greys the field out rather than letting an
-    admin make a change that would have no effect.
+    ``source`` is "database", "env" or "default". A value saved here wins
+    over the environment variable named in ``env_var``, which is the start
+    value. ``env_set`` and ``env_value`` let the UI say which value a saved
+    one overrides (``env_value`` is never sent for a secret).
+
+    With ``NETMAPPER_SETTINGS_ENV_LOCK`` on (``env_locked``), the
+    environment wins instead. A setting its env var sets is then
+    ``pinned_by_env`` and read-only, and the UI greys the field out rather
+    than letting an admin make a change that would have no effect.
     """
     return AdminSettingsResponse(
         settings=[
@@ -12387,18 +12869,22 @@ def put_admin_settings(
 ):
     """Validate and store the supplied settings, then return the full list.
 
-    All or nothing: if any value is unknown, the wrong type, out of range or
-    pinned by an environment variable, nothing is written and the response is
-    400 naming the offending key. That stops a form save from applying half of
-    itself.
+    All or nothing: if any value is unknown, the wrong type or out of range,
+    nothing is written and the response is 400 naming the offending key.
+    With ``NETMAPPER_SETTINGS_ENV_LOCK`` on, a key its environment variable
+    sets is refused the same way. That stops a form save from applying half
+    of itself.
 
-    A value equal to the default deletes the stored row, so "reset to default"
-    and "never changed" are one state rather than two.
+    A saved value wins over the environment variable. ``null`` deletes the
+    stored row, so the setting goes back to the environment value or the
+    default. A value equal to that base value deletes the row too, so "set
+    back" and "never changed" are one state rather than two.
 
     Admin-only, CSRF-gated, and audited in the same transaction as the write.
-    The audit row carries the old and the new value of each key. A secret
-    (the metrics token) is recorded only as "set" or "not set", before and
-    after, so its value never reaches the audit log.
+    The audit row carries, for each key, the value in force before and
+    after the write, and lists the keys whose stored value was cleared. A
+    secret (the metrics token) is recorded only as "set" or "not set",
+    before and after, so its value never reaches the audit log.
     """
     # Snapshot before the write. audit_value never returns a secret's value.
     old_values = {
@@ -12410,6 +12896,12 @@ def put_admin_settings(
         # The registry raises for a bad key, a bad value or an env-pinned key.
         # None of those are server faults, so they are 400, not 500.
         raise HTTPException(status_code=400, detail=str(exc))
+    # A null (or, for a secret, an empty value) asks to clear the stored row.
+    cleared = sorted(
+        k
+        for k, v in (body.values or {}).items()
+        if v is None or (isinstance(v, str) and not v.strip())
+    )
 
     write_audit(
         db,
@@ -12431,6 +12923,7 @@ def put_admin_settings(
                 }
                 for k in sorted(written)
             ],
+            "cleared": cleared,
         },
         request_ip=_request_ip(request) if request else None,
     )

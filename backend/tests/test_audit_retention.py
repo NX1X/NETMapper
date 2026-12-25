@@ -12,7 +12,9 @@ Covers prune_audit_log():
 
 Covers configurable retention:
 - prune_old_audit_entries() explicit-retention-days API
-- NETMAPPER_AUDIT_RETENTION_DAYS env var overrides LogSetting and default
+- NETMAPPER_AUDIT_RETENTION_DAYS env var overrides a seeded LogSetting and
+  the default; a value saved through the API wins over the env var unless
+  NETMAPPER_SETTINGS_ENV_LOCK is on
 - GET /admin/audit-log/retention endpoint returns retention config + source
 - POST /admin/audit-log/prune-now endpoint: auth gating, CSRF, response shape,
   audit row written
@@ -589,6 +591,150 @@ class TestEnvVarRetentionResolution:
             test_db.query(AuditLog).filter(AuditLog.action == "test.env.optout").count()
             == 1
         )
+
+
+# ---------------------------------------------------------------------------
+# A value saved in the UI wins over the env var
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.audit
+class TestSavedRetentionWins:
+    """A saved LogSetting value wins over the env var; a seeded one does not."""
+
+    @pytest.fixture(autouse=True)
+    def _lock_off(self, monkeypatch):
+        monkeypatch.delenv("NETMAPPER_SETTINGS_ENV_LOCK", raising=False)
+
+    @pytest.fixture
+    def admin_headers(self, client, admin_user):
+        resp = client.post(
+            "/auth/login",
+            data={"username": "test-admin", "password": "admin-pw"},
+        )
+        assert resp.status_code == 200
+        return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+    def _patch(self, client, headers, body):
+        return client.patch("/admin/log-settings", json=body, headers=headers)
+
+    def _retention(self, client, headers):
+        resp = client.get("/admin/audit-log/retention", headers=headers)
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    def test_saved_row_wins_over_env(self, test_db, monkeypatch):
+        from netmapper import audit_retention
+
+        monkeypatch.setenv("NETMAPPER_AUDIT_RETENTION_DAYS", "365")
+        _set_retention(test_db, retention_days=30)
+        audit_retention.mark_retention_saved(test_db, True)
+        test_db.commit()
+        assert audit_retention._get_retention_days(test_db) == (30, "db")
+
+    def test_env_wins_over_saved_row_under_the_lock(self, test_db, monkeypatch):
+        from netmapper import audit_retention
+
+        monkeypatch.setenv("NETMAPPER_AUDIT_RETENTION_DAYS", "365")
+        monkeypatch.setenv("NETMAPPER_SETTINGS_ENV_LOCK", "true")
+        _set_retention(test_db, retention_days=30)
+        audit_retention.mark_retention_saved(test_db, True)
+        test_db.commit()
+        assert audit_retention._get_retention_days(test_db) == (365, "env")
+
+    def test_patch_while_env_set_wins_and_is_audited(
+        self, client, test_db, admin_headers, monkeypatch
+    ):
+        monkeypatch.setenv("NETMAPPER_AUDIT_RETENTION_DAYS", "365")
+        before = self._retention(client, admin_headers)
+        assert (before["retention_days"], before["source"]) == (365, "env")
+        assert before["env_set"] is True and before["saved"] is False
+
+        resp = self._patch(client, admin_headers, {"retention_days": 120})
+        assert resp.status_code == 200, resp.text
+        after = self._retention(client, admin_headers)
+        assert (after["retention_days"], after["source"]) == (120, "db")
+        assert after["saved"] is True and after["env_locked"] is False
+
+        test_db.expire_all()
+        row = (
+            test_db.query(AuditLog)
+            .filter(AuditLog.action == "log_settings.update")
+            .order_by(AuditLog.id.desc())
+            .first()
+        )
+        retention = row.context["changes"]["retention"]
+        assert (retention["old"], retention["old_source"]) == (365, "env")
+        assert (retention["new"], retention["source"]) == (120, "db")
+        assert retention["cleared"] is False
+
+    def test_null_clears_back_to_env(self, client, test_db, admin_headers, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_AUDIT_RETENTION_DAYS", "365")
+        assert (
+            self._patch(client, admin_headers, {"retention_days": 120}).status_code
+            == 200
+        )
+        resp = self._patch(client, admin_headers, {"retention_days": None})
+        assert resp.status_code == 200, resp.text
+        after = self._retention(client, admin_headers)
+        assert (after["retention_days"], after["source"]) == (365, "env")
+        assert after["saved"] is False
+
+        test_db.expire_all()
+        row = (
+            test_db.query(AuditLog)
+            .filter(AuditLog.action == "log_settings.update")
+            .order_by(AuditLog.id.desc())
+            .first()
+        )
+        retention = row.context["changes"]["retention"]
+        assert retention["cleared"] is True
+        assert (retention["old"], retention["new"]) == (120, 365)
+
+    def test_saving_the_env_value_removes_the_mark(
+        self, client, admin_headers, monkeypatch
+    ):
+        monkeypatch.setenv("NETMAPPER_AUDIT_RETENTION_DAYS", "365")
+        assert (
+            self._patch(client, admin_headers, {"retention_days": 120}).status_code
+            == 200
+        )
+        assert (
+            self._patch(client, admin_headers, {"retention_days": 365}).status_code
+            == 200
+        )
+        after = self._retention(client, admin_headers)
+        assert (after["retention_days"], after["source"]) == (365, "env")
+        assert after["saved"] is False
+
+    def test_level_only_patch_keeps_env_in_force(
+        self, client, admin_headers, monkeypatch
+    ):
+        """A seeded row must not start to beat the env var after a level save."""
+        monkeypatch.setenv("NETMAPPER_AUDIT_RETENTION_DAYS", "365")
+        assert (
+            self._patch(client, admin_headers, {"level": "WARNING"}).status_code == 200
+        )
+        after = self._retention(client, admin_headers)
+        assert (after["retention_days"], after["source"]) == (365, "env")
+
+    def test_patch_refused_under_the_lock(
+        self, client, test_db, admin_headers, monkeypatch
+    ):
+        monkeypatch.setenv("NETMAPPER_AUDIT_RETENTION_DAYS", "365")
+        monkeypatch.setenv("NETMAPPER_SETTINGS_ENV_LOCK", "on")
+        _set_retention(test_db, retention_days=90)
+        resp = self._patch(client, admin_headers, {"retention_days": 120})
+        assert resp.status_code == 409, resp.text
+        assert "NETMAPPER_SETTINGS_ENV_LOCK" in resp.json()["detail"]
+        # An unchanged value (older clients resend it) is let through.
+        resp = self._patch(
+            client, admin_headers, {"level": "INFO", "retention_days": 90}
+        )
+        assert resp.status_code == 200, resp.text
+        after = self._retention(client, admin_headers)
+        assert (after["retention_days"], after["source"]) == (365, "env")
+        assert after["env_locked"] is True
 
 
 # ---------------------------------------------------------------------------

@@ -3,19 +3,25 @@
 NETMapper's operational knobs used to live only in environment variables, so
 changing one meant editing ``.env`` and restarting the container. This module
 makes the same knobs editable in Settings > Advanced while keeping ``.env``
-working, because a deployment that pins a value in its environment should keep
-winning over anything typed into the UI.
+working as the start value.
 
-**Precedence, highest first:**
+**Precedence, highest first (the default):**
 
-1. The environment variable. A value set there is authoritative. The API
-   reports it as ``pinned_by_env`` and the UI shows it read-only, so an
-   operator never thinks they changed something that an env var is overriding.
-2. The ``SystemSettings`` row written through the API.
+1. The ``SystemSettings`` row, saved in the UI or through the API. A value
+   saved there wins.
+2. The environment variable. It is the start value: it applies until an
+   admin saves a different value, and again after the stored row is cleared.
 3. The default in this file.
 
-This is the same order ``telemetry.resolve_enabled`` already used; the
-registry generalises it.
+**The lock.** ``NETMAPPER_SETTINGS_ENV_LOCK`` (1, true, yes or on, any case)
+restores the old order: the environment variable wins, the API reports the
+setting as ``pinned_by_env`` and refuses a write, and the UI shows it
+read-only. The lock is a bootstrap value read straight from ``os.environ``,
+not a registry setting, so it cannot be turned off from the UI it protects.
+See :func:`env_lock_enabled`.
+
+``telemetry.resolve_enabled``, ``audit_retention`` and
+``ssh_host_keys.current_policy`` follow the same order and the same lock.
 
 **Out-of-range values are clamped, not rejected, when they come from the
 environment or the database.** Every reader this module replaced ended in
@@ -56,7 +62,14 @@ one exception, and they follow stricter rules:
 * an empty value in a write clears the stored row;
 * readers that gate access use :func:`resolve_secret`, which skips the cache
   and fails closed: a stored value that cannot be read reports
-  "unreadable" so the caller can refuse rather than open up.
+  "unreadable" so the caller can refuse rather than open up. This holds even
+  when the environment also sets the secret, because a stored value may
+  exist to replace a leaked environment value.
+
+**Clearing a stored value.** A write of ``None`` (JSON ``null``) deletes the
+stored row, so the setting goes back to the environment value or the
+default. A write equal to that base value also deletes the row, so "never
+changed" and "set back" are one state rather than two.
 """
 
 from __future__ import annotations
@@ -86,6 +99,14 @@ _FALSY = frozenset({"false", "0", "no", "off", "disabled"})
 # slowapi limit strings, e.g. "5/minute", "120/minute", "10/second".
 _RATE_LIMIT_RE = re.compile(r"^\d+\s*/\s*(second|minute|hour|day)$", re.I)
 
+# The bootstrap switch that makes the environment win again. See the module
+# docstring and env_lock_enabled().
+SETTINGS_ENV_LOCK_VAR = "NETMAPPER_SETTINGS_ENV_LOCK"
+_LOCK_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+# Marks "no value" where None is a real value (a secret's default).
+_MISSING: Any = object()
+
 
 class SettingError(ValueError):
     """A value was rejected: unknown key, wrong type, or out of range."""
@@ -96,7 +117,7 @@ class Setting:
     """One operator-tunable setting."""
 
     key: str  # API field name and SystemSettings key
-    env: str  # environment variable that overrides it
+    env: str  # environment variable that gives its start value
     type: str  # "int" | "float" | "bool" | "str"
     default: Any
     group: str  # UI grouping
@@ -172,13 +193,13 @@ SETTINGS: Tuple[Setting, ...] = (
         key="scheduler_enabled",
         env="NETMAPPER_SCHEDULER_ENABLED",
         type="bool",
-        default=False,
+        default=True,
         group="Scanning",
         label="Register scan schedules at startup",
         help=(
             "Whether persisted scan schedules are registered when NETMapper "
-            "starts. The release compose file sets this on. Maintenance jobs "
-            "such as pruning and the vendor database refresh run either way."
+            "starts. On by default. Maintenance jobs such as pruning and the "
+            "vendor database refresh run either way."
         ),
         restart_required=True,
     ),
@@ -664,20 +685,77 @@ def env_value(setting: Setting) -> Optional[str]:
     return raw or None
 
 
+def env_lock_enabled() -> bool:
+    """True when ``NETMAPPER_SETTINGS_ENV_LOCK`` makes the environment win.
+
+    Read from ``os.environ`` on every call, never from the database: it is a
+    bootstrap value. Truthy is 1, true, yes or on, in any case. Anything else,
+    including unset or empty, means off.
+    """
+    raw = os.environ.get(SETTINGS_ENV_LOCK_VAR, "")
+    return raw.strip().lower() in _LOCK_TRUTHY
+
+
 def is_pinned_by_env(key: str) -> bool:
-    """True when an environment variable is overriding this setting."""
+    """True when the lock is on and an environment variable sets this setting."""
     setting = BY_KEY.get(key)
     if setting is None:
         raise SettingError(f"unknown setting: {key}")
-    return env_value(setting) is not None
+    return env_lock_enabled() and env_value(setting) is not None
+
+
+def _env_layer(setting: Setting) -> Any:
+    """The parsed environment value, or ``_MISSING`` if unset or invalid.
+
+    An invalid value is logged and skipped, so a typo in .env degrades to the
+    next layer instead of breaking the request.
+    """
+    raw_env = env_value(setting)
+    if raw_env is None:
+        return _MISSING
+    try:
+        return _coerce(setting, raw_env, source="env")
+    except SettingError as exc:
+        logger.warning("settings: ignoring %s: %s", setting.env, log_safe(exc))
+        return _MISSING
+
+
+def _db_layer(setting: Setting, db=None) -> Any:
+    """The parsed stored value, or ``_MISSING`` if there is none or it is invalid."""
+    raw_db = _load_db_values(db).get(setting.key)
+    if raw_db is None:
+        return _MISSING
+    try:
+        return _coerce(setting, raw_db, source="database")
+    except SettingError as exc:
+        logger.warning(
+            "settings: ignoring stored value for %s: %s",
+            log_safe(setting.key),
+            log_safe(exc),
+        )
+        return _MISSING
+
+
+def stored_value(key: str, db=None) -> Any:
+    """The parsed stored value of a plain setting, or None if there is none.
+
+    For readers with their own environment mapping (the SSH host key policy)
+    that still need the stored layer on its own.
+    """
+    setting = BY_KEY.get(key)
+    if setting is None or setting.secret:
+        raise SettingError(f"not a plain setting: {key}")
+    value = _db_layer(setting, db)
+    return None if value is _MISSING else value
 
 
 def resolve(key: str, db=None) -> Tuple[Any, str]:
     """Return ``(value, source)`` for ``key``.
 
-    ``source`` is "env", "database" or "default". A value that fails to parse
-    is logged and skipped, so a typo in .env degrades to the stored value or
-    the default instead of breaking the request.
+    ``source`` is "database", "env" or "default". The stored row wins over the
+    environment, unless :func:`env_lock_enabled` is on; then the environment
+    wins. A value that fails to parse is logged and skipped, so it degrades
+    to the next layer instead of breaking the request.
 
     Pass ``db`` to read the stored layer through an existing session and
     bypass the cache; the admin API does, so its answer is never stale.
@@ -692,23 +770,20 @@ def resolve(key: str, db=None) -> Tuple[Any, str]:
         # that gate access must use resolve_secret and refuse on "unreadable".
         return value, ("database" if source == "unreadable" else source)
 
-    raw_env = env_value(setting)
-    if raw_env is not None:
-        try:
-            return _coerce(setting, raw_env, source="env"), "env"
-        except SettingError as exc:
-            logger.warning("settings: ignoring %s: %s", setting.env, log_safe(exc))
+    locked = env_lock_enabled()
+    if locked:
+        value = _env_layer(setting)
+        if value is not _MISSING:
+            return value, "env"
 
-    raw_db = _load_db_values(db).get(key)
-    if raw_db is not None:
-        try:
-            return _coerce(setting, raw_db, source="database"), "database"
-        except SettingError as exc:
-            logger.warning(
-                "settings: ignoring stored value for %s: %s",
-                log_safe(key),
-                log_safe(exc),
-            )
+    value = _db_layer(setting, db)
+    if value is not _MISSING:
+        return value, "database"
+
+    if not locked:
+        value = _env_layer(setting)
+        if value is not _MISSING:
+            return value, "env"
 
     return setting.default, "default"
 
@@ -716,11 +791,16 @@ def resolve(key: str, db=None) -> Tuple[Any, str]:
 def resolve_secret(key: str, db=None) -> Tuple[Optional[str], str]:
     """Return ``(plain_value, source)`` for a secret setting.
 
-    ``source`` is "env", "database", "default" (nothing set, value None) or
+    ``source`` is "database", "env", "default" (nothing set, value None) or
     "unreadable" (value None). "unreadable" means a stored row exists but
     could not be read or decrypted, or the database could not be queried at
     all. A caller that gates access on the secret must treat it as "deny",
     never as "not set": failing open would expose what the secret protects.
+
+    The stored row wins over the environment, as for every setting, unless
+    :func:`env_lock_enabled` is on. Without the lock, "unreadable" wins over
+    an environment value too: a stored value may exist precisely to replace
+    a leaked environment value, so falling back to it would reopen the leak.
 
     The stored layer is read fresh on every call, never from the process
     cache, so a change in the UI applies to the next request on every worker.
@@ -733,7 +813,7 @@ def resolve_secret(key: str, db=None) -> Tuple[Optional[str], str]:
         raise SettingError(f"not a secret setting: {key}")
 
     raw_env = env_value(setting)
-    if raw_env is not None:
+    if raw_env is not None and env_lock_enabled():
         return raw_env, "env"
 
     def _read(session) -> Optional[str]:
@@ -764,6 +844,8 @@ def resolve_secret(key: str, db=None) -> Tuple[Optional[str], str]:
         return None, "unreadable"
 
     if stored is None:
+        if raw_env is not None:
+            return raw_env, "env"
         return None, "default"
     try:
         return crypto.decrypt_strict(stored), "database"
@@ -808,15 +890,28 @@ def describe_all(db=None) -> List[Dict[str, Any]]:
 
     ``db`` is the request session; passing it makes the listing reflect what
     is committed rather than what the process cached.
+
+    ``env_set`` says the environment variable has a value. ``env_locked``
+    says ``NETMAPPER_SETTINGS_ENV_LOCK`` is on. ``pinned_by_env`` is both
+    together: only then is the setting read-only. ``env_value`` is the parsed
+    environment value of a plain setting (None if unset or invalid), so the
+    UI can say which value a stored row overrides. It is always None for a
+    secret: the environment value of a secret never leaves the process.
     """
+    locked = env_lock_enabled()
     out: List[Dict[str, Any]] = []
     for setting in SETTINGS:
         value, source = resolve(setting.key, db)
+        env_set = env_value(setting) is not None
+        env_parsed: Any = None
         is_set: Optional[bool] = None
         if setting.secret:
             # Write-only: report whether it is set, never what it is.
             is_set = source != "default"
             value = None
+        elif env_set:
+            parsed = _env_layer(setting)
+            env_parsed = None if parsed is _MISSING else parsed
         out.append(
             {
                 "key": setting.key,
@@ -829,7 +924,10 @@ def describe_all(db=None) -> List[Dict[str, Any]]:
                 "secret": setting.secret,
                 "is_set": is_set,
                 "source": source,
-                "pinned_by_env": source == "env",
+                "pinned_by_env": locked and env_set,
+                "env_set": env_set,
+                "env_locked": locked,
+                "env_value": env_parsed,
                 "env_var": setting.env,
                 "minimum": setting.minimum,
                 "maximum": setting.maximum,
@@ -843,16 +941,24 @@ def describe_all(db=None) -> List[Dict[str, Any]]:
 def set_values(db, values: Dict[str, Any]) -> Dict[str, Any]:
     """Validate and store ``values``; return the keys actually written.
 
-    Raises SettingError for an unknown key, a value that fails validation, or
-    a key an environment variable is pinning. Nothing is written unless every
-    value passes, so a partial update cannot leave half a form applied.
+    Raises SettingError for an unknown key or a value that fails validation.
+    With :func:`env_lock_enabled` on, it also raises for a key the
+    environment sets. Nothing is written unless every value passes, so a
+    partial update cannot leave half a form applied.
 
-    A value equal to the default removes the stored row, so "reset" and "never
-    set" are the same state rather than two.
+    None clears the stored row, so the setting goes back to the environment
+    value or the default. A value equal to that base value (the parsed
+    environment value if one is set, else the default) also removes the row,
+    so "set back" and "never set" are one state rather than two. Comparing
+    with the default alone would be wrong: with the environment at 72, an
+    admin could then never choose the default of 24.
 
     A secret setting is stored encrypted, and an empty value or None clears
     it. For a secret key the returned map holds :func:`audit_value`'s "set" or
     "not set", never the value, so the result is always safe to log or audit.
+
+    For a plain key the returned map holds the value in force after the
+    write, so a clear reports the environment value or the default.
     """
     from netmapper import crypto  # noqa: PLC0415
     from netmapper.database import SystemSettings  # noqa: PLC0415
@@ -860,18 +966,20 @@ def set_values(db, values: Dict[str, Any]) -> Dict[str, Any]:
     if not values:
         raise SettingError("no settings supplied")
 
+    locked = env_lock_enabled()
     coerced: Dict[str, Any] = {}
     for key, raw in values.items():
         setting = BY_KEY.get(key)
         if setting is None:
             raise SettingError(f"unknown setting: {key}")
-        if env_value(setting) is not None:
+        if locked and env_value(setting) is not None:
             raise SettingError(
                 f"{key} is set by {setting.env} in the environment and cannot be "
-                f"changed here. Remove it from .env first."
+                f"changed here, because {SETTINGS_ENV_LOCK_VAR} is on. Remove it "
+                f"from .env first."
             )
-        if setting.secret and (raw is None or not str(raw).strip()):
-            coerced[key] = None  # clear
+        if raw is None or (setting.secret and not str(raw).strip()):
+            coerced[key] = _MISSING  # clear
             continue
         coerced[key] = _coerce(setting, raw, source="api")
 
@@ -880,19 +988,23 @@ def set_values(db, values: Dict[str, Any]) -> Dict[str, Any]:
         setting = BY_KEY[key]
         row = db.query(SystemSettings).filter(SystemSettings.key == key).one_or_none()
         if setting.secret:
-            if value is None:
+            if value is _MISSING:
                 if row is not None:
                     db.delete(row)
             elif row is None:
                 db.add(SystemSettings(key=key, value=crypto.encrypt(value)))
             else:
                 row.value = crypto.encrypt(value)
-            written[key] = _SET if value is not None else _NOT_SET
+            in_force = value is not _MISSING or env_value(setting) is not None
+            written[key] = _SET if in_force else _NOT_SET
             continue
-        if value == setting.default:
+        base = _base_value(setting)
+        if value is _MISSING or (base is not _MISSING and value == base):
             if row is not None:
                 db.delete(row)
-        elif row is None:
+            written[key] = setting.default if base is _MISSING else base
+            continue
+        if row is None:
             db.add(SystemSettings(key=key, value=str(value)))
         else:
             row.value = str(value)
@@ -902,6 +1014,19 @@ def set_values(db, values: Dict[str, Any]) -> Dict[str, Any]:
     # once; other workers pick them up within CACHE_TTL_SECONDS.
     invalidate_cache()
     return written
+
+
+def _base_value(setting: Setting) -> Any:
+    """The value in force for ``setting`` when no row is stored.
+
+    That is the parsed environment value if one is set, else the default.
+    An environment value that does not parse gives ``_MISSING``: the base is
+    then unknown (a reader such as the SSH host key policy maps such a value
+    its own way), so a write is always stored rather than compared.
+    """
+    if env_value(setting) is None:
+        return setting.default
+    return _env_layer(setting)
 
 
 _SET = "set"

@@ -6,7 +6,7 @@
 //      used so the controlled input sees all accumulated keystrokes).
 //   3. Clear button calls onChange with all fields reset to empty strings.
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';

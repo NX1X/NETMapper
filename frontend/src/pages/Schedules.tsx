@@ -46,8 +46,10 @@ import {
 } from '@mui/icons-material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { EmptyState } from '../components/EmptyState';
+import { FeatureHint } from '../components/FeatureHint';
 import { scanScheduleApi, switchApi, ApiError } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
 import type { ScanSchedule, ScanScheduleCreateInput, Switch } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 
@@ -387,6 +389,9 @@ const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
 // ---------------------------------------------------------------------------
 
 export const Schedules: React.FC = () => {
+  // Create / edit / toggle / delete need schedules:manage.
+  const { can } = usePermissions();
+  const canManage = can('schedules:manage');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<ScanSchedule | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ScanSchedule | null>(null);
@@ -490,7 +495,7 @@ export const Schedules: React.FC = () => {
   // ------------------------------------------------------------------
   // Columns
   // ------------------------------------------------------------------
-  const columns: GridColDef<ScanSchedule>[] = [
+  const allColumns: GridColDef<ScanSchedule>[] = [
     {
       field: 'switch_id',
       headerName: 'Switch',
@@ -602,6 +607,9 @@ export const Schedules: React.FC = () => {
       },
     },
   ];
+  const columns = canManage
+    ? allColumns
+    : allColumns.filter((col) => col.field !== 'actions');
 
   // ------------------------------------------------------------------
   // Render
@@ -629,29 +637,34 @@ export const Schedules: React.FC = () => {
           alignItems: "center",
           mb: 3
         }}>
-        <Typography variant="h4" component="h1">
-          Schedules
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Schedules
+          </Typography>
+          <FeatureHint hint="schedules" />
+        </Box>
         <Box
           sx={{
             display: "flex",
             gap: 2
           }}>
-          <Tooltip title="Create a new automatic scan schedule for a switch">
-            <span>
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={() => {
-                  setEditTarget(null);
-                  setDialogOpen(true);
-                }}
-                disabled={!switches || switches.length === 0}
-              >
-                New schedule
-              </Button>
-            </span>
-          </Tooltip>
+          {canManage && (
+            <Tooltip title="Create a new automatic scan schedule for a switch">
+              <span>
+                <Button
+                  variant="contained"
+                  startIcon={<AddIcon />}
+                  onClick={() => {
+                    setEditTarget(null);
+                    setDialogOpen(true);
+                  }}
+                  disabled={!switches || switches.length === 0}
+                >
+                  New schedule
+                </Button>
+              </span>
+            </Tooltip>
+          )}
           <Tooltip title="Refresh the schedules list">
             <span>
               <Button
@@ -666,46 +679,48 @@ export const Schedules: React.FC = () => {
           </Tooltip>
         </Box>
       </Box>
-      {/* Empty state */}
-      {!schedulesLoading && rows.length === 0 && (
-        <Box
-          sx={{
-            textAlign: 'center',
-            py: 8,
-            color: 'text.secondary',
-          }}
-        >
-          <Typography variant="h6" gutterBottom>
-            No schedules yet.
-          </Typography>
-          <Typography variant="body2" sx={{
-            mb: 3
-          }}>
-            Add one to run scans automatically.
-          </Typography>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => {
-              setEditTarget(null);
-              setDialogOpen(true);
-            }}
-            disabled={!switches || switches.length === 0}
-          >
-            New schedule
-          </Button>
-        </Box>
-      )}
       {/* DataGrid. When the list is empty and not loading, render the
           EmptyState in place of the grid: an empty role="grid" with only a
           no-rows overlay has no row children and fails the axe
           aria-required-children rule. */}
       {rows.length === 0 && !schedulesLoading ? (
         <Paper sx={{ width: '100%' }}>
-          <EmptyState
-            title="No scheduled scans"
-            description="Add a schedule to scan your network automatically."
-          />
+          {(() => {
+            const hasSwitches = (switches?.length ?? 0) > 0;
+            if (!canManage) {
+              return (
+                <EmptyState
+                  drawing="schedule"
+                  title="No schedules yet"
+                  description="Ask an administrator to add a schedule."
+                />
+              );
+            }
+            return (
+              <EmptyState
+                drawing="schedule"
+                title="No schedules yet"
+                description={
+                  hasSwitches
+                    ? 'Add a schedule to scan your network automatically.'
+                    : 'Add a switch first, then a schedule to scan it automatically.'
+                }
+                action={
+                  hasSwitches
+                    ? {
+                        label: 'Add your first schedule',
+                        onClick: () => {
+                          setEditTarget(null);
+                          setDialogOpen(true);
+                        },
+                      }
+                    : can('switches:write')
+                      ? { label: 'Go to Switches', href: '#/switches' }
+                      : undefined
+                }
+              />
+            );
+          })()}
         </Paper>
       ) : (
       <Paper sx={{ height: 500, width: '100%' }}>

@@ -161,14 +161,22 @@ resource "azurerm_private_dns_zone_virtual_network_link" "postgres" {
 }
 
 # ---------------------------------------------------------------------------
-# PostgreSQL Flexible Server
+# PostgreSQL Flexible Server 18
+#
+# PostgreSQL 18, like Compose and Helm. It is generally available for new
+# servers (January 2026 maintenance release notes) and supported until
+# 2030-11-14 (version policy):
+# https://learn.microsoft.com/en-us/azure/postgresql/release-notes-maintenance/2026-january
+# https://learn.microsoft.com/en-us/azure/postgresql/configure-maintain/concepts-version-policy
+# The pinned provider (azurerm 4.81.0) upgrades a server that an older
+# module created on 16 in place. Back it up first (see README.md).
 # ---------------------------------------------------------------------------
 
 resource "azurerm_postgresql_flexible_server" "main" {
   name                   = "${local.prefix}-postgres"
   resource_group_name    = azurerm_resource_group.main.name
   location               = azurerm_resource_group.main.location
-  version                = "16"
+  version                = "18"
   administrator_login    = var.postgres_admin_username
   administrator_password = var.postgres_admin_password
 

@@ -215,7 +215,7 @@ export const Profile: React.FC = () => {
 
   return (
     <Box sx={{ p: { xs: 2, sm: 3 }, maxWidth: 960, mx: 'auto' }}>
-      <Typography variant="h4" gutterBottom data-testid="profile-page-title">
+      <Typography variant="h4" component="h1" gutterBottom data-testid="profile-page-title">
         My profile
       </Typography>
       <Typography

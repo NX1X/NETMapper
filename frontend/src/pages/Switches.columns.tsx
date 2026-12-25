@@ -37,9 +37,16 @@ export interface SwitchColumnCallbacks {
   onDelete: (id: number) => void;
   /** Opens the switch detail page (used by the SSH host key chip). */
   onOpenDetail?: (sw: Switch) => void;
+  /** False drops the Edit / Delete column (no `switches:write`). Defaults to true. */
+  canWrite?: boolean;
 }
 
 export function makeSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
+  const columns = buildSwitchColumns(cb);
+  return cb.canWrite === false ? columns.filter((c) => c.field !== 'actions') : columns;
+}
+
+function buildSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
   const { onEdit, onDelete, onOpenDetail } = cb;
 
   // Fixed widths plus the two flex columns (Name, Device Type) fit a

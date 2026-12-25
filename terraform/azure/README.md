@@ -17,11 +17,27 @@
 | App Service subnet | `azurerm_subnet` | `10.0.2.0/24`; delegated to App Service for VNet integration. |
 | Network Security Group | `azurerm_network_security_group` | On the PostgreSQL subnet. Inbound TCP 80 + 443 from Internet; egress unrestricted. |
 | Private DNS Zone | `azurerm_private_dns_zone` | Required for PostgreSQL VNet integration. |
-| PostgreSQL Flexible Server 16 | `azurerm_postgresql_flexible_server` | Standard_B2s; 32 GB storage; VNet-integrated (no public access). |
+| PostgreSQL Flexible Server 18 | `azurerm_postgresql_flexible_server` | B_Standard_B2s (Burstable); 32 GB storage; VNet-integrated (no public access). |
 | PostgreSQL database | `azurerm_postgresql_flexible_server_database` | Named `netmapper`. |
 | Key Vault (standard) | `azurerm_key_vault` | Stores the encryption key, JWT secret and Postgres password. Docker Hub credentials only if you set them. |
 | App Service Plan (Linux P1v2) | `azurerm_service_plan` | Runs the backend. |
 | Backend App Service | `azurerm_linux_web_app` | Runs the image in `backend_image` (pinned by digest) on port 8000. VNet-integrated. Sets `NETMAPPER_ENV=production`. System-assigned managed identity for Key Vault. |
+
+## PostgreSQL 18
+
+The module creates PostgreSQL Flexible Server 18, the version that the
+Compose file and the Helm chart run. Azure lists 18 as generally available
+for new servers
+([January 2026 release notes](https://learn.microsoft.com/en-us/azure/postgresql/release-notes-maintenance/2026-january)),
+with standard support until 2030-11-14
+([version policy](https://learn.microsoft.com/en-us/azure/postgresql/configure-maintain/concepts-version-policy),
+checked on 2026-12-25).
+
+**Warning:** a server created on PostgreSQL 16 by an older version of this
+module gets an in-place major version upgrade on the next apply. Back up
+the database first. See [docs/operations/restore.md](../../docs/operations/restore.md)
+and the PostgreSQL 18 part of
+[docs/operations/upgrade.md](../../docs/operations/upgrade.md#020-postgresql-18).
 
 ## Frontend: not deployed by this module
 

@@ -601,6 +601,43 @@ class TestPolicy:
         )
         assert hk.current_policy() == "strict"
 
+    @pytest.mark.parametrize("env", ["accept-new", "auto-add", "yolo"])
+    def test_stored_setting_wins_over_env(self, monkeypatch, env):
+        from netmapper import settings_registry as sr
+
+        monkeypatch.delenv(sr.SETTINGS_ENV_LOCK_VAR, raising=False)
+        monkeypatch.setenv(hk.ENV_POLICY, env)
+        monkeypatch.setattr(
+            sr, "_load_db_values", lambda db=None: {"ssh_host_key_policy": "strict"}
+        )
+        assert hk.current_policy() == "strict"
+
+    def test_stored_accept_new_wins_over_strict_env(self, monkeypatch):
+        from netmapper import settings_registry as sr
+
+        monkeypatch.delenv(sr.SETTINGS_ENV_LOCK_VAR, raising=False)
+        monkeypatch.setenv(hk.ENV_POLICY, "strict")
+        monkeypatch.setattr(
+            sr,
+            "_load_db_values",
+            lambda db=None: {"ssh_host_key_policy": "accept-new"},
+        )
+        assert hk.current_policy() == "accept-new"
+
+    @pytest.mark.parametrize(
+        "env,expected",
+        [("accept-new", "accept-new"), ("auto-add", "accept-new"), ("yolo", "strict")],
+    )
+    def test_env_wins_over_stored_under_the_lock(self, monkeypatch, env, expected):
+        from netmapper import settings_registry as sr
+
+        monkeypatch.setenv(sr.SETTINGS_ENV_LOCK_VAR, "true")
+        monkeypatch.setenv(hk.ENV_POLICY, env)
+        monkeypatch.setattr(
+            sr, "_load_db_values", lambda db=None: {"ssh_host_key_policy": "strict"}
+        )
+        assert hk.current_policy() == expected
+
     def test_registry_entry(self):
         from netmapper import settings_registry as sr
 

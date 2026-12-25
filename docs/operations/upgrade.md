@@ -119,7 +119,7 @@ If your install has no `scripts/` folder, download them by hand:
    upgrading to:
 
    ```bash
-   TAG=v0.2.0
+   TAG=v0.3.0
    BASE="https://github.com/NX1X/NETMapper/releases/download/$TAG"
    ```
 
@@ -197,6 +197,56 @@ The script:
    to 180 seconds (`NETMAPPER_READY_TIMEOUT`).
 
 If any step fails, it prints the step number and the rollback command.
+
+### 0.3.0: a value saved in the UI wins over .env
+
+**Breaking in 0.3.0:** a value saved in the UI or through the API now
+wins over the same setting in `.env`. The `.env` value is the start value.
+Up to 0.2.x, `.env` won and the UI showed the field read-only.
+
+The new order, highest first:
+
+1. A value saved in **Settings > Advanced**, **Settings > Telemetry** or
+   **Settings > Logs** (audit retention).
+2. The variable in `.env`.
+3. The built-in default.
+
+Who is affected: deployments that set a knob in `.env` and expect it to
+override the UI. A value saved in the UI before the variable was added to
+`.env` now wins again. Audit retention is the exception: only a value
+saved from 0.3.0 on wins over `NETMAPPER_AUDIT_RETENTION_DAYS`.
+
+Before or after the upgrade:
+
+1. Open **Settings > Advanced** and **Settings > Telemetry**.
+2. Look for fields that say "Overrides .env value".
+3. Click **Use .env value** on each one that `.env` must control.
+
+To keep the old order, set `NETMAPPER_SETTINGS_ENV_LOCK=true` in `.env`
+and restart the backend. With the lock on, `.env` wins and the UI shows
+those fields read-only, as in 0.2.x.
+
+The JWT secret, the encryption key and the database URL stay in `.env`
+only. No credential rotation is needed.
+
+Other points to know for 0.3.0:
+
+- Scheduled scans are on by default. Installs from the release compose
+  file or the Helm chart see no change.
+- The end of a manual scan now writes the audit action `scan.complete`.
+  A filter or script that reads scan results from `scan.trigger` must read
+  `scan.complete`.
+- A frontend image that you build yourself needs
+  `--build-context docs=docs`.
+- Terraform modules now create PostgreSQL 18. Back up first: OCI replaces
+  an existing PostgreSQL 16 DB system, and its data is lost.
+- Alert rules that you created before now fire after each scan. Check
+  their channels and throttle first. A script that creates a rule with a
+  type outside `GET /alert-rule-types` now gets HTTP 422.
+- Migration `0060_scan_history_switch_ids` adds the column
+  `scan_history.switch_ids`. `scripts/upgrade.sh` runs it for you.
+
+The 0.3.0 section of [CHANGELOG.md](../../CHANGELOG.md) lists every change.
 
 ### 0.2.0: PostgreSQL 18
 

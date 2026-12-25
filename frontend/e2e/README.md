@@ -95,11 +95,13 @@ locally.
 
 - `playwright.config.ts` points `globalSetup` at `e2e/global-setup.ts`.
   It logs in through the API once and calls `POST /me/welcome-seen`, so the
-  server-side one-time welcome modal never covers the Dashboard.
+  first-run guide dialog does not open by itself and never covers the
+  Dashboard. The guide's progress card on the Dashboard stays; it is not an
+  overlay.
 - `use.storageState` is `e2e/.auth/storage-state.json`. It carries no
   cookies (every spec exercises the real login form) but presets the
-  localStorage flags that dismiss the first-run wizard and the per-page
-  tours (`netmapper.first_run_dismissed`, `netmapper.tour_seen.<page>`).
+  localStorage flags that dismiss the per-page tours
+  (`netmapper.tour_seen.<page>`).
   When a new page gains a tour, add its `netmapper.tour_seen.<page>` key
   there.
 - `helpers/auth.ts` has the shared UI login (`loginAsAdmin`,
@@ -148,7 +150,44 @@ locally.
 | `70-send-test-notification.spec.ts` | Channel types in the dialog; webhook channel + Send test round trip |
 | `80-admin-console.spec.ts` | All 7 tabs render; create, disable, delete a user |
 | `90-tools.spec.ts` | DNS / Ping / Traceroute / Port Scan / MTU kick off a run and settle |
-| `axe-a11y.spec.ts` | axe-core on 8 routes; fails on critical/serious violations |
+| `95-visual-snapshots.spec.ts` | Full-page screenshots of 10 screens in light and dark, plus docs screenshots of a mock lab; no pixel assertions |
+| `axe-a11y.spec.ts` | axe-core on the login screen and 11 routes, in light and dark; fails on critical/serious violations |
+
+## Light and dark mode
+
+`helpers/theme.ts` has `forceThemeMode(page, mode)`. It sets
+`localStorage['theme-mode']` in an init script, before any page script
+runs, so the app starts in that mode on every load in the test. The axe
+spec and the visual snapshot spec run each screen once per mode.
+
+## Visual snapshots
+
+`95-visual-snapshots.spec.ts` writes one PNG per screen and mode to
+`test-results/visual/<mode>-<page>.png` at a 1600x1000 viewport. The pages
+are login, dashboard, devices, switches, switch-detail, topology,
+statistics, alerts, settings and admin. Clocks, dates and relative times
+("5 minutes ago") are masked.
+
+The "docs screenshots" group writes `test-results/visual/docs-<name>.png`
+for `docs/screenshots/`. It builds a mock lab of six switches, scans it and
+fires one test alert, then captures the viewport with no masks. The screens
+are dashboard (light and dark), devices, switches, topology, alerts,
+Settings > Advanced, the first-run guide, the alert Why panel, the Ctrl+K
+palette, a feature hint card, the inventory report and the Dashboard on a
+390x844 phone. It removes the lab, the alert rule and the channel
+afterwards.
+
+The spec does not compare pixels. It fails only when a screen does not
+render. CI uploads the folder as the `visual-snapshots` artifact (kept 14
+days), so a theme change can be checked by eye. To make them locally:
+
+```sh
+npx playwright test e2e/95-visual-snapshots.spec.ts --workers=1
+ls test-results/visual/
+```
+
+Switch detail has no hash URL. The spec opens it from the Switches grid
+and uses an existing mock switch, or creates one and deletes it afterwards.
 
 Removed specs: `01-login`, `02-add-switch` and `03-trigger-scan` were older
 duplicates of `10-login`, `20-add-switch` and `30-scan` and were merged into

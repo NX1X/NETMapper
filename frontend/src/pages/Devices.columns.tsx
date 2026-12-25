@@ -33,6 +33,8 @@ import { DeviceTagsChip } from '../components/DeviceTagsChip';
 import { DeviceKindChip } from '../components/DeviceKindChip';
 import type { Device } from '../types';
 import { StatusChip } from '../components/StatusChip';
+import { NewMark } from '../components/NewMark';
+import { MONO_CLASS } from '../theme/tokens';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -76,10 +78,41 @@ export interface DeviceColumnCallbacks {
   onNavigate?: (page: string, params?: Record<string, string>) => void;
   onKindMenuOpen: (anchor: HTMLElement, device: Device) => void;
   tagMap: TagMap;
+  /**
+   * False drops the Delete column and makes the Kind chip read-only
+   * (no `devices:write`). Defaults to true.
+   */
+  canWrite?: boolean;
+  /**
+   * True when a timestamp is after the user's previous visit. When given,
+   * the MAC column shows a "New" mark on devices first seen since then.
+   */
+  isNew?: (timestamp: string | null | undefined) => boolean;
 }
 
 export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>[] {
-  const { onDelete, onViewHistory, onNavigate, onKindMenuOpen, tagMap } = cb;
+  let columns = buildDeviceColumns(cb);
+  if (cb.canWrite === false) columns = columns.filter((c) => c.field !== 'actions');
+  const { isNew } = cb;
+  if (!isNew) return columns;
+  return columns.map((c) => {
+    const render = c.renderCell;
+    if (c.field !== 'mac_address' || !render) return c;
+    return {
+      ...c,
+      width: (c.width ?? 180) + 48,
+      renderCell: (params) => (
+        <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', minWidth: 0 }}>
+          <Box sx={{ minWidth: 0 }}>{render(params)}</Box>
+          {isNew((params.row as Device).first_seen) && <NewMark />}
+        </Box>
+      ),
+    };
+  });
+}
+
+function buildDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>[] {
+  const { onDelete, onViewHistory, onNavigate, onKindMenuOpen, tagMap, canWrite = true } = cb;
 
   return [
     {
@@ -122,6 +155,7 @@ export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>
               variant="caption"
               gutterBottom
               sx={{
+                typography: 'mono',
                 display: "block",
                 fontWeight: 700
               }}>
@@ -156,7 +190,7 @@ export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>
               gap: 0.5
             }}>
             <Tooltip title={previewContent} arrow enterDelay={500} placement="right">
-              <span style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{params.value as string}</span>
+              <span className={MONO_CLASS}>{params.value as string}</span>
             </Tooltip>
             {onNavigate && params.value && (
               <Tooltip title="View this MAC's DHCP lease">
@@ -271,6 +305,7 @@ export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>
       headerName: 'Port',
       width: 120,
       filterable: true,
+      cellClassName: MONO_CLASS,
     },
     {
       field: 'vlan',
@@ -364,10 +399,14 @@ export function makeDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>
         <DeviceKindChip
           kind={params.row.device_kind}
           size="small"
-          onClick={(e) => {
-            e.stopPropagation();
-            onKindMenuOpen(e.currentTarget as HTMLElement, params.row);
-          }}
+          onClick={
+            canWrite
+              ? (e) => {
+                  e.stopPropagation();
+                  onKindMenuOpen(e.currentTarget as HTMLElement, params.row);
+                }
+              : undefined
+          }
         />
       ),
     },

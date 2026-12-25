@@ -49,6 +49,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import aiohttp
 
+from netmapper import alert_why as _alert_why
 from netmapper import extensions as _extensions
 from netmapper import outbound as _outbound
 from netmapper import redaction as _redaction
@@ -585,18 +586,25 @@ class NotificationService:
         message: str,
         context: Optional[Dict[str, Any]] = None,
         severity: str = "info",
+        why: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """Send a generic webhook (JSON POST).
 
         If ``config["hmac_secret"]`` is present, the outbound POST
         carries ``X-NETMapper-Signature: sha256=<hmac-sha256>`` over the JSON
         payload. The secret is never logged.
+
+        ``why`` (the alert's plain-language reason, see ``alert_why``) is
+        added as a top-level ``why`` field only when the alert has one, so
+        receivers that do not know the field see the same payload as before.
         """
-        payload = {
+        payload: Dict[str, Any] = {
             "title": subject,
             "message": message,
             "context": context or {},
         }
+        if why:
+            payload["why"] = why
         extra_headers: Dict[str, str] = {}
         hmac_secret = config.get("hmac_secret")
         if hmac_secret:
@@ -984,6 +992,20 @@ class NotificationService:
         if handler is None:
             logger.warning(f"Unknown notification channel type: {channel_type}")
             return False
+        # The alert "why" (context["why"]): one short "Why: ..." line in the
+        # text of every channel, and a structured ``why`` field for the
+        # generic webhook. It is taken out of ``context`` so the key/value
+        # lists stay as before.
+        why = _alert_why.get_why(context)
+        if why is not None:
+            context = _alert_why.strip_why(context)
+            if channel_type == "webhook":
+                return await cls.send_webhook(
+                    config, subject, message, context, severity=severity, why=why
+                )
+            line = _alert_why.why_line({"why": why})
+            # A blank line before it: Teams and Slack join single newlines.
+            message = f"{message}\n\n{line}" if message else str(line)
         return await handler(config, subject, message, context, severity=severity)
 
     @classmethod

@@ -33,6 +33,7 @@ const mockGetStatus = scanApi.getStatus as ReturnType<typeof vi.fn>;
 
 /** Helper: a minimal ScanProgress-shaped object with status 'success'. */
 const makeProgress = (overrides: Partial<{
+  scan_id: number;
   status: string;
   switches_done: number;
   switches_total: number;
@@ -87,6 +88,109 @@ describe("useStartScan", () => {
       expect(result.current.snackbar.severity).toBe("info");
       expect(result.current.snackbar.message).toContain("scan #1");
     });
+    // A full scan sends no scope.
+    expect(mockStart).toHaveBeenCalledWith();
+  });
+
+  // The alert text the user sees (and e2e/07-golden-path.spec.ts matches)
+  // must say the scan started, or that one is already running, for every
+  // scope.
+  const STARTED_OR_JOINED = /scan (started|is already in progress)/i;
+
+  it.each([
+    ["no scope", undefined, "Scan started (scan #1)."],
+    ["one switch", { switchIds: [42] }, "Scan started for 1 switch (scan #1)."],
+    ["two switches", { switchIds: [3, 7] }, "Scan started for 2 switches (scan #1)."],
+  ])("202 alert text says the scan started (%s)", async (_label, options, text) => {
+    vi.useRealTimers();
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      await result.current.handleScan(options);
+    });
+
+    expect(result.current.snackbar.message).toBe(text);
+    expect(result.current.snackbar.message).toMatch(STARTED_OR_JOINED);
+    expect(result.current.snackbar.severity).toBe("info");
+  });
+
+  it.each([
+    ["no scope", undefined],
+    ["one switch", { switchIds: [42] }],
+  ])("409 alert text says a scan is already in progress (%s)", async (_label, options) => {
+    vi.useRealTimers();
+    mockStart.mockRejectedValue(
+      new ApiError('Scan in progress', 409, { detail: 'Scan in progress', scan_id: 99 })
+    );
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      await result.current.handleScan(options);
+    });
+
+    expect(result.current.snackbar.message).toMatch(STARTED_OR_JOINED);
+    expect(result.current.snackbar.message).toContain("scan #99");
+  });
+
+  it("switchIds: sends the scope, names it, and polls like a full scan", async () => {
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      result.current.handleScan({ switchIds: [42] });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockStart).toHaveBeenCalledWith([42]);
+    expect(result.current.scanning).toBe(true);
+    expect(result.current.scanId).toBe(1);
+    expect(result.current.snackbar.message).toBe("Scan started for 1 switch (scan #1).");
+
+    // The same polling loop feeds the progress chip.
+    mockGetStatus.mockResolvedValue(
+      makeProgress({ switches_total: 1, switches_done: 0, percent: 0, switch_ids: [42] } as never)
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockGetStatus).toHaveBeenCalledWith(1, expect.anything());
+    expect(result.current.progress).toEqual({ done: 0, total: 1, percent: 0 });
+  });
+
+  it("an empty switchIds list or a click event scans all switches", async () => {
+    vi.useRealTimers();
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      await result.current.handleScan({ switchIds: [] });
+    });
+    expect(mockStart).toHaveBeenLastCalledWith();
+
+    // Pages pass handleScan straight to onClick, so it can get an event.
+    await act(async () => {
+      await result.current.handleScan({ type: 'click' } as never);
+    });
+    expect(mockStart).toHaveBeenLastCalledWith();
+    expect(mockStart).toHaveBeenCalledTimes(2);
+  });
+
+  it("409 with switchIds: joins the running scan and says it may not include the switch", async () => {
+    mockStart.mockRejectedValue(
+      new ApiError('Scan in progress', 409, { detail: 'Scan in progress', scan_id: 99 })
+    );
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      result.current.handleScan({ switchIds: [42] });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.scanId).toBe(99);
+    expect(result.current.snackbar.message).toContain("scan #99");
+    expect(result.current.snackbar.message).toContain("may not include this switch");
   });
 
   it("success path: onScanStarted fired when poll returns success", async () => {
@@ -142,6 +246,35 @@ describe("useStartScan", () => {
 
     expect(result.current.snackbar.severity).toBe("error");
     expect(result.current.snackbar.message).toContain("SSH timeout");
+    expect(result.current.scanning).toBe(false);
+  });
+
+  it("success with failed switches: shows a warning that names them", async () => {
+    mockGetStatus.mockResolvedValue(
+      makeProgress({
+        status: 'success',
+        device_count: 7,
+        percent: 100,
+        error_message: '1 of 2 switches failed: core-1 (ssh_host_key_changed).',
+      })
+    );
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      result.current.handleScan();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.snackbar.severity).toBe("warning");
+    expect(result.current.snackbar.message).toContain("7 devices");
+    expect(result.current.snackbar.message).toContain("core-1 (ssh_host_key_changed)");
     expect(result.current.scanning).toBe(false);
   });
 

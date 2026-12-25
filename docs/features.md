@@ -23,6 +23,13 @@ The full feature list of NETMapper Core. The README has a short summary.
   (HMAC-signed), Telegram, Discord, Mattermost, PagerDuty, and OpsGenie.
   Per-rule throttling, per-channel quiet hours,
   per-attempt `AlertDelivery` audit row.
+- **Why an alert fired** - every alert stores a plain-language reason: rule,
+  condition, threshold, observed value, time window, target and start
+  time, plus the model's expected range for anomalies. Shown on the Alerts
+  page and as one "Why" line in notifications. See [Alerts](alerts.md).
+- **New since your last visit** - the Dashboard counts new devices, new
+  and resolved alerts, changed switches and finished scans since your
+  previous visit. New rows carry a "New" mark. See [Alerts](alerts.md).
 - **Audit log + configurable retention** - every privileged and mutating
   action writes a persistent `AuditLog` row. Retention defaults to 90 days;
   change it in Settings > Logs or override it with
@@ -74,8 +81,12 @@ The full feature list of NETMapper Core. The README has a short summary.
   localStorage on first server-side hit.
 - **Dashboard widget reordering** - drag/drop widget order with a Reset
   Layout button; persists per user.
-- **Drag-and-drop print stylesheet** - print preview hides chrome,
-  forces a clean DataGrid, and pages cleanly for management reviews.
+- **Print views and an inventory report** - see [Print and PDF](user-guide.md#print-and-pdf) in the user guide.
+- **Phone layout for the Dashboard and Alerts** - at 360 to 430 px wide,
+  the KPI tiles sit in two columns and each chart becomes a short list
+  with counts. Alerts show as cards with the severity word and icon,
+  title, object, time and the "why" line. Actions are buttons with
+  44 px targets. Desktop is unchanged.
 - **Prometheus metrics** - `/metrics` endpoint for scraping.
 - **Helm chart (beta)** - `helm/netmapper/` chart for Kubernetes deployments.
   Single replica; not yet exercised in CI.

@@ -356,6 +356,8 @@ export interface ScanProgress {
   device_count: number | null;
   error_message: string | null;
   percent: number;
+  /** Switch ids in scope (sorted), or null for all active switches. */
+  switch_ids?: number[] | null;
 }
 
 // LLDP/CDP Neighbor (backend NeighborResponse)
@@ -386,6 +388,59 @@ export interface AppAlert {
   acknowledged_at: string | null;
   acknowledged_by: string | null;
   created_at: string;
+  // Why the alert fired. Null (or absent from an older backend) when the
+  // alert has no recorded details.
+  why?: AlertWhy | null;
+}
+
+// Why an alert fired (backend AlertWhy). Every field but `summary` may be null.
+export interface AlertWhy {
+  version: number;
+  summary: string;
+  source: string | null;
+  rule: { id: number | null; name: string | null } | null;
+  condition: string | null;
+  threshold: number | string | null;
+  observed: number | string | null;
+  unit: string | null;
+  window: string | null;
+  target: {
+    type: string | null;
+    id: number | string | null;
+    name: string | null;
+    port: string | null;
+  } | null;
+  started_at: string | null;
+  model: {
+    name: string | null;
+    label: string | null;
+    reason: string | null;
+    score: number | null;
+    expected: number | null;
+    expected_low: number | null;
+    expected_high: number | null;
+    actual: number | null;
+    unit: string | null;
+  } | null;
+}
+
+// "New since your last visit" (POST /me/visit). A null count means the
+// user may not read that kind of object.
+export interface NewSinceSummary {
+  since: string | null;
+  devices_new: number | null;
+  alerts_new: number | null;
+  alerts_resolved: number | null;
+  switches_changed: number | null;
+  switch_ids_changed: number[];
+  scans_finished: number | null;
+}
+
+export interface VisitState {
+  previous_visit_at: string | null;
+  last_seen_at: string;
+  new_visit: boolean;
+  summary: NewSinceSummary;
 }
 
 // Notification channel (backend NotificationChannelResponse)
@@ -417,6 +472,10 @@ export interface AlertRule {
   conditions: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
+  /** False when the evaluator does not know alert_type: the rule never fires. */
+  supported?: boolean;
+  /** The supported type alert_type maps to (aliases resolved), or null. */
+  canonical_type?: string | null;
 }
 
 // Notification channel create payload (backend NotificationChannelCreate)
@@ -482,6 +541,77 @@ export const canManageSshHostKeys = (
   if (user.role === 'admin') return true;
   if (Array.isArray(user.permissions)) return user.permissions.includes('ssh_host_keys:manage');
   return false;
+};
+
+/**
+ * Permission keys the UI checks (backend `netmapper/permissions.py`).
+ * Admin-only routes use `require_admin` instead; see `isAdminUser`.
+ */
+export type PermissionKey =
+  | 'devices:read'
+  | 'devices:write'
+  | 'switches:read'
+  | 'switches:write'
+  | 'ssh_host_keys:manage'
+  | 'scan:trigger'
+  | 'tools:run'
+  | 'alerts:read'
+  | 'alerts:write'
+  | 'alerts:acknowledge'
+  | 'alert_rules:read'
+  | 'alert_rules:write'
+  | 'notifications:read'
+  | 'notifications:manage'
+  | 'users:read'
+  | 'users:manage'
+  | 'roles:read'
+  | 'roles:manage'
+  | 'schedules:read'
+  | 'schedules:manage'
+  | 'audit:read'
+  | 'audit:prune'
+  | 'system:settings'
+  | 'ai:query'
+  | 'license:manage'
+  | 'legal:manage';
+
+// Seed permissions of the built-in roles (backend permissions.py). Used only
+// when an older backend sends no permission list on /auth/me.
+const LEGACY_ROLE_PERMISSIONS: Record<string, readonly PermissionKey[]> = {
+  operator: [
+    'devices:read', 'devices:write', 'switches:read', 'switches:write',
+    'scan:trigger', 'tools:run', 'alerts:read', 'alerts:acknowledge',
+    'alert_rules:read', 'notifications:read', 'schedules:read', 'users:read',
+    'roles:read', 'audit:read', 'ai:query',
+  ],
+  viewer: [
+    'devices:read', 'switches:read', 'alerts:read', 'alert_rules:read',
+    'notifications:read', 'schedules:read', 'users:read', 'roles:read',
+    'audit:read',
+  ],
+};
+
+type PermissionSubject = Pick<AuthUser, 'role' | 'permissions'> & {
+  is_superuser?: boolean;
+};
+
+/**
+ * True for an admin (role `admin` or superuser), the same test as the
+ * backend `require_admin` dependency.
+ */
+export const isAdminUser = (user: PermissionSubject | null): boolean =>
+  !!user && (user.role === 'admin' || user.is_superuser === true);
+
+/**
+ * True when the user holds `key`. Admins hold every key, like on the
+ * backend. An older backend that sends no permission list falls back to the
+ * seed permissions of the role. Only hides UI; the API checks every route.
+ */
+export const hasPermission = (user: PermissionSubject | null, key: PermissionKey): boolean => {
+  if (!user) return false;
+  if (isAdminUser(user)) return true;
+  if (Array.isArray(user.permissions)) return user.permissions.includes(key);
+  return (LEGACY_ROLE_PERMISSIONS[user.role] ?? []).includes(key);
 };
 
 export interface ChangePasswordInput {
@@ -833,6 +963,8 @@ export interface AlertRuleTemplate {
   severity: string;
   condition_default: string;
   description: string;
+  /** False when the evaluator cannot fire this template's type yet. */
+  supported?: boolean;
 }
 
 // Per-attempt delivery audit row (GET /alerts/{alert_id}/deliveries)
@@ -910,7 +1042,8 @@ export interface LogSettings {
 
 export interface LogSettingsInput {
   level?: LogLevel;
-  retention_days?: number;
+  // null clears the saved value, so NETMAPPER_AUDIT_RETENTION_DAYS applies again.
+  retention_days?: number | null;
 }
 
 // Alert rule test-fire response shape
@@ -1095,23 +1228,23 @@ export interface TotpRequiredResponse {
 }
 
 // ============================================================
-// First-run onboarding + setup-status widget
+// First-run guide
 // ============================================================
 
 /**
  * Bootstrap status derived from local API calls (no dedicated backend
- * endpoint needed). All four fields are booleans indicating whether each
- * setup step has been completed.
+ * endpoint needed). Each field tells whether one step of the first-run
+ * guide is complete.
  */
 export interface BootstrapStatus {
   /** True when at least one switch exists (GET /switches count > 0). */
   has_switch: boolean;
+  /** True when a scan has run (scan history row or a switch last-scan time). */
+  has_scan: boolean;
   /** True when at least one notification channel exists. */
   has_notification_channel: boolean;
   /** True when at least one scan schedule exists. */
   has_scan_schedule: boolean;
-  /** True when at least one AI config exists for the current user. */
-  has_ai_config: boolean;
 }
 
 // ============================================================
@@ -1166,13 +1299,19 @@ export interface TelemetrySendResult {
 
 /**
  * Response from GET /admin/telemetry and PUT /admin/telemetry.
- * `source` says where the effective value came from; `env_locked` is true
- * when NETMAPPER_TELEMETRY_ENABLED overrides the stored setting.
+ * `source` says where the effective value came from. A saved value wins over
+ * NETMAPPER_TELEMETRY_ENABLED. `env_locked` is true only when
+ * NETMAPPER_SETTINGS_ENV_LOCK is on and the env var is set: the switch is
+ * then read-only.
  */
 export interface AdminTelemetryStatus {
   telemetry_enabled: boolean;
   source: 'env' | 'setting' | 'default';
   env_locked: boolean;
+  /** NETMAPPER_TELEMETRY_ENABLED has a valid value. */
+  env_set?: boolean;
+  /** The NETMAPPER_TELEMETRY_ENABLED value, null when unset. */
+  env_value?: boolean | null;
   /** False when neither a PostHog key and host nor a collector URL is set: nothing is ever sent. */
   destination_configured: boolean;
 }
@@ -1211,6 +1350,13 @@ export interface LegalAcceptanceRecord {
 export interface AuditRetentionInfo {
   retention_days: number;
   source: 'env' | 'db' | 'default';
+  // NETMAPPER_AUDIT_RETENTION_DAYS has a valid value, and that value.
+  env_set?: boolean;
+  env_value?: number | null;
+  // NETMAPPER_SETTINGS_ENV_LOCK is on and the env var is set: read-only.
+  env_locked?: boolean;
+  // A value saved on the Logs page wins over the env var.
+  saved?: boolean;
   last_prune_at: string | null;
   last_prune_count: number | null;
   // Legal hold flag surfaced so admin UI can show the banner.

@@ -28,6 +28,8 @@ const VALID_PAGES = new Set<string>([
   'topology',
   'alerts',
   'alerting-settings',
+  // One-page inventory report for print and PDF (Dashboard header button)
+  'inventory-report',
   // Tools, logging and DHCP pages
   'tools',
   'log-settings',
@@ -54,8 +56,14 @@ const VALID_PAGES = new Set<string>([
   'telemetry-settings',
   // Legal documents
   'legal',
+  // In-app guides (bundled docs/, pages/Docs.tsx)
+  'docs',
   // Per-switch detail (switch id carried in App.tsx switchDetailId state)
   'switch-detail',
+  // Account menu "My profile", Settings > Organization, Compare Scans
+  'profile',
+  'organization',
+  'scan-diff',
   // Self-service password recovery (pre-auth, no license gate)
   'auth/forgot-password',
   'auth/reset-password',

@@ -24,6 +24,8 @@ import {
   Typography,
 } from '@mui/material';
 import { EmptyState } from '../components/EmptyState';
+import { StatCard } from '../components/StatCard';
+import { FeatureHint } from '../components/FeatureHint';
 import {
   BarChart,
   Bar,
@@ -42,23 +44,23 @@ import {
 import { formatDistanceToNow } from 'date-fns';
 import { statsApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
+import { usePermissions } from '../hooks/usePermissions';
+import { useStartScanAction } from '../hooks/useScanAction';
+import { SERIES_DASH, useDataviz, type ChartStyle } from '../theme/dataviz';
 import type {
   StatsInventory,
   StatsSwitches,
   StatsAlerts,
 } from '../types';
 
-const COLORS = [
-  '#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8',
-  '#82CA9D', '#FFC658', '#FF6B9D', '#C084FC', '#FB923C',
-];
-
-const SEVERITY_COLOR: Record<string, string> = {
-  info: '#0288d1',
-  warning: '#ed6c02',
-  critical: '#d32f2f',
-  error: '#d32f2f',
-};
+// Severity bars use the status colours; each bar is also named on the axis.
+function severityColor(dv: ChartStyle, severity: string): string {
+  if (severity === 'critical' || severity === 'error') return dv.status.down;
+  if (severity === 'warning') return dv.status.warn;
+  if (severity === 'info') return dv.status.new;
+  return dv.secondary;
+}
 
 // ---------------------------------------------------------------------------
 // Inventory section
@@ -69,6 +71,11 @@ const InventorySection: React.FC = () => {
     () => statsApi.inventory(14),
     { interval: 30000, enabled: true },
   );
+  const tooltipStyle = useChartTooltipStyle();
+  const { can } = usePermissions();
+  // "Start Scan" for the empty charts (undefined without scan:trigger).
+  const scanAction = useStartScanAction();
+  const dv = useDataviz();
 
   if (loading && !data) {
     return (
@@ -98,28 +105,15 @@ const InventorySection: React.FC = () => {
           mb: 3,
           flexWrap: "wrap"
         }}>
-        <Paper sx={{ p: 2, flex: 1, minWidth: 160 }}>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>Total devices</Typography>
-          <Typography variant="h4">{data.summary.total}</Typography>
-        </Paper>
-        <Paper sx={{ p: 2, flex: 1, minWidth: 160 }}>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>Active</Typography>
-          <Typography variant="h4" sx={{
-            color: "success.main"
-          }}>{data.summary.active}</Typography>
-        </Paper>
-        <Paper sx={{ p: 2, flex: 1, minWidth: 160 }}>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>Inactive</Typography>
-          <Typography variant="h4" sx={{
-            color: "error.main"
-          }}>{data.summary.inactive}</Typography>
-        </Paper>
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <StatCard title="Total devices" value={data.summary.total} />
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <StatCard title="Active" value={data.summary.active} />
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <StatCard title="Inactive" value={data.summary.inactive} />
+        </Box>
       </Stack>
       {/* Churn timeline */}
       <Paper sx={{ p: 2, mb: 3, height: 'clamp(380px, 50vh, 600px)' }}>
@@ -128,16 +122,17 @@ const InventorySection: React.FC = () => {
         }}>Churn (last 14 days)</Typography>
         <ResponsiveContainer width="100%" height="90%">
           <LineChart data={data.churn_by_day}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="date" angle={-30} textAnchor="end" height={60} />
-            <YAxis />
-            <ChartTooltip />
-            <Legend />
-            <Line type="monotone" dataKey="new" stroke="#4caf50" name="New" />
-            <Line type="monotone" dataKey="moved" stroke="#ff9800" name="Moved" />
-            <Line type="monotone" dataKey="ip_changed" stroke="#2196f3" name="IP changed" />
-            <Line type="monotone" dataKey="offline" stroke="#f44336" name="Offline" />
-            <Line type="monotone" dataKey="online" stroke="#9c27b0" name="Online" />
+            <CartesianGrid {...dv.grid} />
+            <XAxis dataKey="date" angle={-30} textAnchor="end" height={60} {...dv.axis} />
+            <YAxis {...dv.axis} />
+            <ChartTooltip {...tooltipStyle} />
+            <Legend {...dv.legend} />
+            {/* Status lines keep their status colour; each line also has its own dash. */}
+            <Line type="monotone" dataKey="new" stroke={dv.status.new} strokeWidth={2} strokeDasharray={SERIES_DASH[0]} name="New" />
+            <Line type="monotone" dataKey="moved" stroke={dv.series[2]} strokeWidth={2} strokeDasharray={SERIES_DASH[1]} name="Moved" />
+            <Line type="monotone" dataKey="ip_changed" stroke={dv.series[4]} strokeWidth={2} strokeDasharray={SERIES_DASH[2]} name="IP changed" />
+            <Line type="monotone" dataKey="offline" stroke={dv.status.down} strokeWidth={2} strokeDasharray={SERIES_DASH[3]} name="Offline" />
+            <Line type="monotone" dataKey="online" stroke={dv.status.ok} strokeWidth={2} strokeDasharray={SERIES_DASH[4]} name="Online" />
           </LineChart>
         </ResponsiveContainer>
       </Paper>
@@ -152,17 +147,25 @@ const InventorySection: React.FC = () => {
             Top vendors ({data.top_vendors.length} total)
           </Typography>
           {data.top_vendors.length === 0 ? (
-            <Typography sx={{
-              color: "text.secondary"
-            }}>No vendor data yet.</Typography>
+            <EmptyState
+              compact
+              drawing="chart"
+              title="No vendor data yet"
+              description={
+                can('scan:trigger')
+                  ? 'Run a scan to see which vendors are on your network.'
+                  : 'It appears after the next scan.'
+              }
+              action={scanAction}
+            />
           ) : (
             <ResponsiveContainer width="100%" height="90%">
               <BarChart data={data.top_vendors.slice(0, 15)}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="vendor" angle={-45} textAnchor="end" height={110} />
-                <YAxis />
-                <ChartTooltip />
-                <Bar dataKey="count" fill="#1976d2" name="Device count" />
+                <CartesianGrid {...dv.grid} />
+                <XAxis dataKey="vendor" angle={-45} textAnchor="end" height={110} {...dv.axis} />
+                <YAxis {...dv.axis} />
+                <ChartTooltip {...tooltipStyle} />
+                <Bar dataKey="count" fill={dv.primary} name="Device count" />
               </BarChart>
             </ResponsiveContainer>
           )}
@@ -172,11 +175,17 @@ const InventorySection: React.FC = () => {
             mb: 1
           }}>OS families</Typography>
           {data.os_families.length === 0 ? (
-            <Typography align="center" sx={{
-              color: "text.secondary"
-            }}>
-              No OS data yet. Run a scan to populate device classification.
-            </Typography>
+            <EmptyState
+              compact
+              drawing="chart"
+              title="No OS data yet"
+              description={
+                can('scan:trigger')
+                  ? 'Run a scan to populate device classification.'
+                  : 'It appears after the next scan.'
+              }
+              action={scanAction}
+            />
           ) : (
             <ResponsiveContainer width="100%" height="90%">
               <PieChart>
@@ -193,14 +202,14 @@ const InventorySection: React.FC = () => {
                   }}
                 >
                   {data.os_families.map((_, i) => (
-                    <Cell key={`os-${i}`} fill={COLORS[i % COLORS.length]} />
+                    <Cell key={`os-${i}`} fill={dv.series[i % dv.series.length]} stroke={dv.pieStroke} strokeWidth={2} />
                   ))}
                 </Pie>
-                <ChartTooltip />
+                <ChartTooltip {...tooltipStyle} />
                 <Legend
                   verticalAlign="bottom"
                   layout="horizontal"
-                  wrapperStyle={{ fontSize: '0.75rem' }}
+                  wrapperStyle={dv.legend.wrapperStyle}
                 />
               </PieChart>
             </ResponsiveContainer>
@@ -220,6 +229,7 @@ const SwitchesSection: React.FC = () => {
     () => statsApi.switches(),
     { interval: 30000, enabled: true },
   );
+  const { can } = usePermissions();
 
   if (loading && !data) {
     return (
@@ -256,9 +266,21 @@ const SwitchesSection: React.FC = () => {
             {data.switches.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5}>
-                  <Typography sx={{
-                    color: "text.secondary"
-                  }}>No switches configured.</Typography>
+                  <EmptyState
+                    compact
+                    drawing="switch"
+                    title="No switches configured"
+                    description={
+                      can('switches:write')
+                        ? 'Add a switch to start scanning your network.'
+                        : 'Ask an administrator to add a switch.'
+                    }
+                    action={
+                      can('switches:write')
+                        ? { label: 'Go to Switches', href: '#/switches' }
+                        : undefined
+                    }
+                  />
                 </TableCell>
               </TableRow>
             ) : (
@@ -312,6 +334,8 @@ const AlertsSection: React.FC = () => {
     () => statsApi.alerts(14),
     { interval: 30000, enabled: true },
   );
+  const tooltipStyle = useChartTooltipStyle();
+  const dv = useDataviz();
 
   if (loading && !data) {
     return (
@@ -342,18 +366,12 @@ const AlertsSection: React.FC = () => {
           mb: 3,
           flexWrap: "wrap"
         }}>
-        <Paper sx={{ p: 2, flex: 1, minWidth: 160 }}>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>Alerts last 14 days</Typography>
-          <Typography variant="h4">{totalAlerts}</Typography>
-        </Paper>
-        <Paper sx={{ p: 2, flex: 1, minWidth: 160 }}>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>MTTR (mean time to ack)</Typography>
-          <Typography variant="h4">{formatMttr(data.mttr_seconds)}</Typography>
-        </Paper>
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <StatCard title="Alerts last 14 days" value={totalAlerts} />
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <StatCard title="MTTR (mean time to ack)" value={formatMttr(data.mttr_seconds)} />
+        </Box>
       </Stack>
       <Paper sx={{ p: 2, mb: 3, height: 400 }}>
         <Typography variant="h6" sx={{
@@ -361,11 +379,11 @@ const AlertsSection: React.FC = () => {
         }}>Volume per day</Typography>
         <ResponsiveContainer width="100%" height="90%">
           <BarChart data={data.alerts_by_day}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="date" angle={-30} textAnchor="end" height={60} />
-            <YAxis />
-            <ChartTooltip />
-            <Bar dataKey="count" fill="#ed6c02" name="Alerts" />
+            <CartesianGrid {...dv.grid} />
+            <XAxis dataKey="date" angle={-30} textAnchor="end" height={60} {...dv.axis} />
+            <YAxis {...dv.axis} />
+            <ChartTooltip {...tooltipStyle} />
+            <Bar dataKey="count" fill={dv.primary} name="Alerts" />
           </BarChart>
         </ResponsiveContainer>
       </Paper>
@@ -375,21 +393,24 @@ const AlertsSection: React.FC = () => {
             mb: 1
           }}>By severity</Typography>
           {data.by_severity.length === 0 ? (
-            <Typography sx={{
-              color: "text.secondary"
-            }}>No alerts yet.</Typography>
+            <EmptyState
+              compact
+              drawing="alerts"
+              title="No alerts yet"
+              description="No alerts in the last 14 days."
+            />
           ) : (
             <ResponsiveContainer width="100%" height="85%">
               <BarChart data={data.by_severity}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="severity" />
-                <YAxis />
-                <ChartTooltip />
+                <CartesianGrid {...dv.grid} />
+                <XAxis dataKey="severity" {...dv.axis} />
+                <YAxis {...dv.axis} />
+                <ChartTooltip {...tooltipStyle} />
                 <Bar dataKey="count" name="Count">
                   {data.by_severity.map((d, i) => (
                     <Cell
                       key={`sev-${i}`}
-                      fill={SEVERITY_COLOR[d.severity] || '#9e9e9e'}
+                      fill={severityColor(dv, d.severity)}
                     />
                   ))}
                 </Bar>
@@ -402,9 +423,12 @@ const AlertsSection: React.FC = () => {
             mb: 1
           }}>Top alert types</Typography>
           {data.by_type.length === 0 ? (
-            <Typography sx={{
-              color: "text.secondary"
-            }}>No alerts yet.</Typography>
+            <EmptyState
+              compact
+              drawing="alerts"
+              title="No alerts yet"
+              description="No alerts in the last 14 days."
+            />
           ) : (
             <ResponsiveContainer width="100%" height="85%">
               <BarChart
@@ -412,11 +436,11 @@ const AlertsSection: React.FC = () => {
                 layout="vertical"
                 margin={{ left: 90 }}
               >
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis type="number" />
-                <YAxis dataKey="alert_type" type="category" width={120} />
-                <ChartTooltip />
-                <Bar dataKey="count" fill="#1976d2" name="Count" />
+                <CartesianGrid {...dv.grid} vertical horizontal={false} />
+                <XAxis type="number" {...dv.axis} />
+                <YAxis dataKey="alert_type" type="category" width={120} {...dv.axis} />
+                <ChartTooltip {...tooltipStyle} />
+                <Bar dataKey="count" fill={dv.primary} name="Count" />
               </BarChart>
             </ResponsiveContainer>
           )}
@@ -432,11 +456,12 @@ const AlertsSection: React.FC = () => {
 
 export const Statistics: React.FC = () => (
   <Box>
-    <Typography variant="h4" component="h1" sx={{
-      mb: 1
-    }}>
-      Statistics
-    </Typography>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+      <Typography variant="h4" component="h1">
+        Statistics
+      </Typography>
+      <FeatureHint hint="statistics" />
+    </Box>
     <Typography
       variant="body2"
       sx={{

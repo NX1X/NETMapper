@@ -9,7 +9,6 @@
 //   - Clicking Delete shows confirm dialog; confirming calls maintenanceWindowsApi.remove.
 //   - Error state renders with a Retry button when usePolling.error is set.
 
-import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

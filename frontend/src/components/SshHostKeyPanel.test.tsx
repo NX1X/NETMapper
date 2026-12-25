@@ -201,6 +201,65 @@ describe('SshHostKeyPanel actions', () => {
     expect(screen.getByText(/Trusted by an admin \(alice\)/)).toBeInTheDocument();
   });
 
+  it('after trust, "Scan now" starts a scan through onScanNow', async () => {
+    const user = userEvent.setup();
+    const onScanNow = vi.fn().mockResolvedValue(undefined);
+    const onChanged = vi.fn();
+    vi.mocked(sshHostKeyApi.getForSwitch).mockResolvedValue(CHANGED);
+    render(
+      <SshHostKeyPanel
+        target={SWITCH}
+        canManage
+        onScanNow={onScanNow}
+        onChanged={onChanged}
+      />,
+    );
+    await screen.findByTestId('ssh-host-key-status');
+    // No scan offer before a trust.
+    expect(screen.queryByRole('button', { name: /scan now/i })).toBeNull();
+    vi.mocked(sshHostKeyApi.trust).mockResolvedValue(
+      key({ fingerprint_sha256: PRESENTED, trust_source: 'admin', trusted_by: 'alice' }),
+    );
+
+    await user.click(screen.getByRole('button', { name: /trust this key/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /trust this key/i }));
+    // The parent refetches the switch, so the refused-key alert goes away.
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+
+    const scanNow = await screen.findByRole('button', { name: /scan now/i });
+    expect(onScanNow).not.toHaveBeenCalled();
+    await user.click(scanNow);
+    expect(onScanNow).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /scan now/i })).toBeNull());
+    expect(screen.getByTestId('ssh-host-key-notice')).toHaveTextContent(/scan started/i);
+  });
+
+  it('"Scan now" is disabled while a scan runs', async () => {
+    const user = userEvent.setup();
+    vi.mocked(sshHostKeyApi.getForSwitch).mockResolvedValue(CHANGED);
+    render(
+      <SshHostKeyPanel target={SWITCH} canManage onScanNow={vi.fn()} scanning />,
+    );
+    await screen.findByTestId('ssh-host-key-status');
+    vi.mocked(sshHostKeyApi.trust).mockResolvedValue(key({ fingerprint_sha256: PRESENTED }));
+    await user.click(screen.getByRole('button', { name: /trust this key/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /trust this key/i }));
+    expect(await screen.findByRole('button', { name: /scan now/i })).toBeDisabled();
+  });
+
+  it('without onScanNow, trust offers no scan', async () => {
+    const user = userEvent.setup();
+    await renderPanel(CHANGED);
+    vi.mocked(sshHostKeyApi.trust).mockResolvedValue(key({ fingerprint_sha256: PRESENTED }));
+    await user.click(screen.getByRole('button', { name: /trust this key/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /trust this key/i }));
+    await screen.findByTestId('ssh-host-key-notice');
+    expect(screen.queryByRole('button', { name: /scan now/i })).toBeNull();
+  });
+
   it('trust 409: says the pending key changed and names the new fingerprint', async () => {
     const user = userEvent.setup();
     await renderPanel(CHANGED);
@@ -246,6 +305,47 @@ describe('SshHostKeyPanel actions', () => {
     await waitFor(() =>
       expect(screen.getByTestId('ssh-host-key-status')).toHaveTextContent('No key stored'),
     );
+  });
+
+  it('after forget, "Scan now" starts a scan through onScanNow', async () => {
+    const user = userEvent.setup();
+    const onScanNow = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(sshHostKeyApi.getForSwitch).mockResolvedValue(key());
+    render(<SshHostKeyPanel target={SWITCH} canManage onScanNow={onScanNow} />);
+    await screen.findByTestId('ssh-host-key-status');
+    expect(screen.queryByRole('button', { name: /scan now/i })).toBeNull();
+    vi.mocked(sshHostKeyApi.forget).mockResolvedValue(undefined);
+    vi.mocked(sshHostKeyApi.getForSwitch).mockResolvedValue(NONE);
+
+    await user.click(screen.getByRole('button', { name: /forget key/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /forget key/i }));
+
+    expect(await screen.findByTestId('ssh-host-key-notice')).toHaveTextContent(
+      /key forgotten.*policy/i,
+    );
+    const scanNow = await screen.findByRole('button', { name: /scan now/i });
+    expect(onScanNow).not.toHaveBeenCalled();
+    await user.click(scanNow);
+    expect(onScanNow).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /scan now/i })).toBeNull());
+    expect(screen.getByTestId('ssh-host-key-notice')).toHaveTextContent(
+      /key forgotten\. a scan started/i,
+    );
+  });
+
+  it('without onScanNow, forget offers no scan', async () => {
+    const user = userEvent.setup();
+    await renderPanel(key());
+    vi.mocked(sshHostKeyApi.forget).mockResolvedValue(undefined);
+    vi.mocked(sshHostKeyApi.getForSwitch).mockResolvedValue(NONE);
+    await user.click(screen.getByRole('button', { name: /forget key/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /forget key/i }));
+    expect(await screen.findByTestId('ssh-host-key-notice')).toHaveTextContent(
+      /^Key forgotten\.$/,
+    );
+    expect(screen.queryByRole('button', { name: /scan now/i })).toBeNull();
   });
 
   it('fetch reports a pending key and shows it', async () => {

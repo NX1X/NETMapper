@@ -28,7 +28,7 @@ recommended provider as of mid-2026.
 
 | Container | VMID (default) | Role | RAM | CPU |
 |---|---|---|---|---|
-| `netmapper-postgres` | 202 | PostgreSQL 16 database | 1 GB | 2 cores |
+| `netmapper-postgres` | 202 | PostgreSQL 18 database | 1 GB | 2 cores |
 | `netmapper-backend` | 200 | FastAPI + Uvicorn API | 1 GB | 2 cores |
 | `netmapper-frontend` | 201 | Nginx + React SPA | 512 MB | 1 core |
 
@@ -37,8 +37,20 @@ network bridge (`vmbr0` by default). Static IPs are assigned at LXC
 creation time.
 
 The backend and frontend containers run Docker inside LXC (nesting
-enabled). PostgreSQL 16 runs directly in its container. It comes from the
-PostgreSQL PGDG apt repository, because Debian 12 ships PostgreSQL 15.
+enabled). PostgreSQL 18 runs directly in its container, the same major
+version as Compose and Helm. It comes from the PostgreSQL PGDG apt
+repository, because Debian 12 ships PostgreSQL 15. The `bookworm-pgdg`
+repository has `postgresql-18` (18.7 on 2026-12-25).
+
+**Warning:** a container created on PostgreSQL 16 by an older version of
+this module keeps PostgreSQL 16. The install script runs only when the
+container is created. To move it to 18, back up the database, recreate the
+container with
+`terraform apply -replace=proxmox_virtual_environment_container.postgres`,
+and restore the backup. The replace destroys the old container and its data.
+See [docs/operations/restore.md](../../docs/operations/restore.md) and the
+PostgreSQL 18 part of
+[docs/operations/upgrade.md](../../docs/operations/upgrade.md#020-postgresql-18).
 
 How the containers connect:
 

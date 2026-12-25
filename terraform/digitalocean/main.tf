@@ -57,12 +57,18 @@ resource "digitalocean_kubernetes_cluster" "main" {
   tags = [var.app_name, "terraform"]
 }
 
-# --- Managed PostgreSQL 16 --------------------------------------------------
+# --- Managed PostgreSQL 18 --------------------------------------------------
+#
+# PostgreSQL 18, like Compose and Helm. DigitalOcean offers 18 for new
+# clusters (Standard Edition until 2030-05-07):
+# https://docs.digitalocean.com/products/databases/version-support-policy/
+# The pinned provider (2.109.0) upgrades a cluster that an older module
+# created on 16 in place. Back it up first (see README.md).
 
 resource "digitalocean_database_cluster" "postgres" {
   name       = "${var.app_name}-postgres"
   engine     = "pg"
-  version    = "16"
+  version    = "18"
   size       = var.postgres_size
   region     = var.region
   node_count = 1
@@ -233,10 +239,11 @@ resource "helm_release" "backend" {
       port       = 8000
       targetPort = 8000
     }
+    # Scheduled scans are on by default, so the module does not set
+    # NETMAPPER_SCHEDULER_ENABLED.
     env = {
-      NETMAPPER_ENV               = "production"
-      NETMAPPER_SCHEDULER_ENABLED = "true"
-      NETMAPPER_COOKIE_SECURE     = tostring(var.cookie_secure)
+      NETMAPPER_ENV           = "production"
+      NETMAPPER_COOKIE_SECURE = tostring(var.cookie_secure)
     }
     # Public URL of the app, used in password-reset links
     # (NETMAPPER_BASE_URL). Empty: the reset email is disabled.

@@ -2,8 +2,8 @@ apiVersion: v2
 name: netmapper
 description: NETMapper - multi-vendor network discovery and inventory (chart in beta)
 type: application
-version: 0.2.0
-appVersion: "0.2.0"
+version: 0.3.0
+appVersion: "0.3.0"
 icon: https://raw.githubusercontent.com/NX1X/NETMapper/main/frontend/public/logo.svg
 keywords:
   - network
@@ -18,7 +18,7 @@ maintainers:
 sources:
   - https://github.com/NX1X/NETMapper
 home: https://github.com/NX1X/NETMapper
-# v0.2.0 chart matches the v0.2.0 app version. SemVer in both - bump
+# v0.3.0 chart matches the v0.3.0 app version. SemVer in both - bump
 # `version` for chart-only changes (templates, defaults) and bump
 # `appVersion` to match `backend/netmapper/main.py` `version=` constant when the
 # backend ships a new release.

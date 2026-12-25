@@ -6,10 +6,29 @@ install needs, see the
 [minimal .env](install/docker-compose.md#minimal-env).
 
 Most operational knobs below are also editable in **Settings > Advanced**
-as an admin, so you do not have to edit `.env` to change them. A value set
-in `.env` wins and is shown read-only in the UI; remove it and restart to
-manage it there. `GET /admin/settings` lists every one with its current
-value and where that value came from.
+as an admin, so you do not have to edit `.env` to change them.
+`GET /admin/settings` lists every one with its current value and where that
+value came from.
+
+From 0.3.0 the order is, highest first:
+
+1. A value saved in the UI or through the API.
+2. The variable in `.env`. It is the start value.
+3. The built-in default.
+
+The UI marks a field that `.env` sets. **Use .env value** deletes the saved
+value, so the `.env` value applies again. The same order holds for the
+telemetry switch and for audit log retention.
+
+- `NETMAPPER_SETTINGS_ENV_LOCK` - defaults to off. Set it to `true` (or `1`,
+  `yes`, `on`) to restore the order of 0.2.x: the `.env` value wins, and the
+  UI shows that field read-only and refuses a change. Use it when
+  configuration management owns these values. It is read from the
+  environment only, never from the database. Restart the backend to apply
+  a change.
+
+The JWT secret, the encryption key and the database URL are never editable
+in the UI.
 
 ## Database
 
@@ -62,7 +81,8 @@ value and where that value came from.
 ## Operations
 
 - `NETMAPPER_SCHEDULER_ENABLED` - whether persisted scan schedules are
-  registered at startup. The release compose file sets it to `true`. It does
+  registered at startup; defaults to `true`. Set it to `false` to turn
+  scheduled scans off. Also in **Settings > Advanced**. It does
   not gate maintenance jobs: pruning, anomaly scoring, the telemetry ping and
   the vendor database refresh run either way.
 - `NETMAPPER_LOGIN_RATELIMIT` - defaults to `5/minute`.
@@ -74,10 +94,14 @@ value and where that value came from.
 - `NETMAPPER_METRICS_TOKEN` - bearer token for `GET /metrics`; empty means
   no token. You can also set it in **Settings > Advanced**, where it is
   write-only (the UI shows only "set" or "not set") and stored encrypted with
-  `NETMAPPER_ENCRYPTION_KEY`. The `.env` value wins over the stored one.
+  `NETMAPPER_ENCRYPTION_KEY`. The stored one wins over the `.env` value, so
+  you can replace a leaked `.env` token from the UI. If the stored token
+  cannot be read or decrypted, `/metrics` refuses every request, even when
+  `.env` sets a token.
 - `NETMAPPER_AUDIT_RETENTION_DAYS` - audit log retention in days; defaults to
-  `90`. Edit it in **Settings > Logs**. **Settings > Advanced** shows the
-  current value and links there.
+  `90`. Edit it in **Settings > Logs**, where a saved value wins over the
+  `.env` value. **Settings > Advanced** shows the current value and links
+  there.
 - `NETMAPPER_OUI_CACHE_DIR` - where the IEEE OUI vendor database is cached.
   Defaults to the `data` directory inside the installed package. Point it at a
   writable volume when that directory is read-only. NETMapper downloads the
@@ -134,7 +158,8 @@ in 0.1.0: `NETMAPPER_SENTRY_DSN` has no effect. Full field list in
 [PRIVACY.md](../PRIVACY.md).
 
 - `NETMAPPER_TELEMETRY_ENABLED` - defaults to `true`. Set to `false` to opt
-  out (overrides the Settings > Telemetry switch).
+  out. It is the start value: a value saved with the Settings > Telemetry
+  switch wins over it, unless `NETMAPPER_SETTINGS_ENV_LOCK` is on.
 - `NETMAPPER_TELEMETRY_POSTHOG_KEY` - PostHog project write key the daily ping
   is sent with. Empty by default, and an empty key means no ping is sent.
 - `NETMAPPER_TELEMETRY_POSTHOG_HOST` - PostHog host, required together with

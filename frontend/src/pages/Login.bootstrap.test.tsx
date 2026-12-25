@@ -6,7 +6,7 @@
 // POST /auth/bootstrap, which on success invokes onAuthenticated so the
 // App re-fetches /auth/me and drops the user on the dashboard.
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Login } from './Login';
@@ -167,6 +167,23 @@ describe('<Login /> bootstrap', () => {
     const help = await screen.findByTestId('bootstrap-setup-code-help');
     expect(help).toHaveTextContent(
       'docker compose logs backend | grep "SETUP CODE"'
+    );
+  });
+
+  it('names the installer, links the install guide and shows the password rules', async () => {
+    mockedStatus.mockResolvedValueOnce({ needs_bootstrap: true });
+    render(<Login onAuthenticated={() => {}} />);
+    const help = await screen.findByTestId('bootstrap-setup-code-help');
+    expect(help).toHaveTextContent(/docker installer \(install\.sh\) prints it/i);
+    expect(help).toHaveTextContent('NETMAPPER SETUP CODE:');
+    const guide = within(help).getByRole('link', { name: /install guide/i });
+    expect(guide).toHaveAttribute(
+      'href',
+      'https://github.com/NX1X/NETMapper/blob/main/docs/install/docker-compose.md#5-create-the-first-admin-user'
+    );
+    // The rules hint is the password field's description.
+    expect(screen.getByTestId('bootstrap-password')).toHaveAccessibleDescription(
+      /at least 12 characters/i
     );
   });
 

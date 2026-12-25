@@ -2,7 +2,7 @@
 // Delivery audit:
 //   - "X deliveries" link per alert row -> side-drawer with delivery history
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   Box,
   Button,
@@ -21,6 +21,8 @@ import {
   Typography,
   Alert,
   Tooltip,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import {
   Refresh as RefreshIcon,
@@ -29,10 +31,13 @@ import {
   NotificationsActive as UnackIcon,
   Close as CloseIcon,
   History as HistoryIcon,
+  HelpOutlined as WhyIcon,
+  FilterList as FilterListIcon,
 } from '@mui/icons-material';
 import { DataGrid, type GridColDef, GridToolbar } from '@mui/x-data-grid';
 import { alertApi, notificationChannelApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
 import type { AppAlert, AlertDelivery, NotificationChannel } from '../types';
 import { ALERT_SEVERITIES } from '../types';
 import { format } from 'date-fns';
@@ -40,8 +45,26 @@ import { RelativeDate } from '../components/RelativeDate';
 import { EmptyState } from '../components/EmptyState';
 import { TruncatedCell } from '../components/TruncatedCell';
 import { PageSettingsLink } from '../components/PageSettingsLink';
+import { AlertWhyPanel } from '../components/AlertWhyPanel';
+import { NewMark } from '../components/NewMark';
+import { useLastVisit } from '../hooks/useLastVisit';
+import { getHashParam } from '../utils/hashParams';
+import { FeatureHint } from '../components/FeatureHint';
+import { AlertCardList } from '../components/AlertCardList';
+import { PrintButton } from '../components/print/PrintButton';
+import { PrintTable } from '../components/print/PrintTable';
+import { printDateTime, type PrintColumn } from '../components/print/printUtils';
+import { alertObject, alertWhy, byNewest, severityLabel } from '../utils/alertText';
+import { phoneTouchTarget } from '../theme/touch';
 
 type SeverityFilter = 'all' | (typeof ALERT_SEVERITIES)[number];
+type SinceFilter = 'new' | 'resolved' | null;
+
+const parseSinceFilter = (): SinceFilter => {
+  if (getHashParam('new')) return 'new';
+  if (getHashParam('resolved')) return 'resolved';
+  return null;
+};
 
 /** Maps known severity strings to MUI Chip color tokens (task 9). */
 // eslint-disable-next-line react-refresh/only-export-components
@@ -227,6 +250,20 @@ export const Alerts: React.FC = () => {
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
   // Delivery drawer state
   const [drawerAlertId, setDrawerAlertId] = useState<number | null>(null);
+  // "Why" panel state
+  const [whyAlert, setWhyAlert] = useState<AppAlert | null>(null);
+  // "New since your last visit": ?new=1 or ?resolved=1 from the Dashboard.
+  const { isNew } = useLastVisit();
+  const [sinceFilter, setSinceFilter] = useState<SinceFilter>(parseSinceFilter);
+  useEffect(() => {
+    const onHashChange = () => setSinceFilter(parseSinceFilter());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  // Hide actions the user cannot run; the API still checks every request.
+  const { can, isAdmin } = usePermissions();
+  const canAck = can('alerts:acknowledge');
+  const canDelete = can('alerts:write');
 
   const { data: alerts, loading, error, refetch } = usePolling<AppAlert[]>(
     alertApi.getAll,
@@ -264,7 +301,7 @@ export const Alerts: React.FC = () => {
     }
   };
 
-  const columns: GridColDef<AppAlert>[] = [
+  const allColumns: GridColDef<AppAlert>[] = [
     {
       field: 'severity',
       headerName: 'Severity',
@@ -305,7 +342,37 @@ export const Alerts: React.FC = () => {
       flex: 1.5,
       minWidth: 180,
       filterable: true,
-      renderCell: (params) => <TruncatedCell value={params.value as string} />,
+      renderCell: (params) => (
+        <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, height: '100%' }}>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <TruncatedCell value={params.value as string} />
+          </Box>
+          {isNew(params.row.created_at) && <NewMark />}
+        </Box>
+      ),
+    },
+    {
+      // Why the alert fired (AppAlert.why), in a side panel.
+      field: 'why',
+      headerName: 'Why',
+      width: 90,
+      sortable: false,
+      filterable: false,
+      renderCell: (params) => (
+        <Tooltip
+          title={params.row.why?.summary ?? 'No details recorded for this alert'}
+        >
+          <Button
+            size="small"
+            variant="text"
+            startIcon={<WhyIcon fontSize="small" />}
+            onClick={() => setWhyAlert(params.row)}
+            aria-label={`Why did alert ${params.row.id} fire`}
+          >
+            Why
+          </Button>
+        </Tooltip>
+      ),
     },
     {
       field: 'message',
@@ -365,7 +432,7 @@ export const Alerts: React.FC = () => {
       filterable: false,
       renderCell: (params) => (
         <Box>
-          {!params.row.is_acknowledged && (
+          {canAck && !params.row.is_acknowledged && (
             <Tooltip title="Acknowledge alert">
               <IconButton
                 color="success"
@@ -376,19 +443,27 @@ export const Alerts: React.FC = () => {
               </IconButton>
             </Tooltip>
           )}
-          <Tooltip title="Delete alert">
-            <IconButton
-              color="error"
-              size="small"
-              onClick={() => handleDelete(params.row.id)}
-            >
-              <DeleteIcon />
-            </IconButton>
-          </Tooltip>
+          {canDelete && (
+            <Tooltip title="Delete alert">
+              <IconButton
+                color="error"
+                size="small"
+                onClick={() => handleDelete(params.row.id)}
+              >
+                <DeleteIcon />
+              </IconButton>
+            </Tooltip>
+          )}
         </Box>
       ),
     },
   ];
+  const columns = allColumns.filter(
+    (col) =>
+      (col.field !== 'actions' || canAck || canDelete) &&
+      // GET /alerts/{id}/deliveries is admin-only.
+      (col.field !== 'deliveries' || isAdmin),
+  );
 
   const filteredAlerts = useMemo(() => {
     if (!alerts) return [];
@@ -396,6 +471,13 @@ export const Alerts: React.FC = () => {
 
     if (severityFilter !== 'all') {
       result = result.filter((a) => a.severity === severityFilter);
+    }
+
+    // Links from the Dashboard "New since your last visit" card.
+    if (sinceFilter === 'new') {
+      result = result.filter((a) => isNew(a.created_at));
+    } else if (sinceFilter === 'resolved') {
+      result = result.filter((a) => isNew(a.acknowledged_at));
     }
 
     if (searchQuery) {
@@ -410,7 +492,44 @@ export const Alerts: React.FC = () => {
     }
 
     return result;
-  }, [alerts, searchQuery, severityFilter]);
+  }, [alerts, searchQuery, severityFilter, sinceFilter, isNew]);
+
+  const clearSinceFilter = useCallback(() => {
+    window.location.hash = '#/alerts';
+    setSinceFilter(null);
+  }, []);
+
+  // Phone width (below the sm breakpoint): cards in place of the DataGrid.
+  const theme = useTheme();
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
+
+  // Paper: every alert of the current filter, newest first, in a plain table.
+  const printRows = useMemo(() => [...filteredAlerts].sort(byNewest), [filteredAlerts]);
+  const printColumns = useMemo<PrintColumn<AppAlert>[]>(() => {
+    const cols: PrintColumn<AppAlert>[] = [
+      { header: 'Severity', value: (a) => severityLabel(a.severity) },
+      { header: 'Status', value: (a) => (a.is_acknowledged ? 'Acknowledged' : 'Open') },
+      { header: 'Title', value: (a) => a.title },
+      { header: 'Object', value: (a) => alertObject(a) },
+    ];
+    // The "why" column only when at least one alert has a reason.
+    if (printRows.some((a) => alertWhy(a))) {
+      cols.push({ header: 'Why', value: (a) => alertWhy(a) });
+    }
+    cols.push(
+      { header: 'Message', value: (a) => a.message },
+      { header: 'Created', value: (a) => printDateTime(a.created_at) },
+      { header: 'Ack by', value: (a) => a.acknowledged_by },
+    );
+    return cols;
+  }, [printRows]);
+  const printFilter = [
+    severityFilter !== 'all' ? `severity ${severityFilter}` : null,
+    searchQuery ? `search "${searchQuery}"` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const printCaption = printFilter ? `Alerts (filter: ${printFilter})` : 'Alerts (all)';
 
   if (error) {
     return (
@@ -432,33 +551,42 @@ export const Alerts: React.FC = () => {
           alignItems: "center",
           mb: 3
         }}>
-        <Typography variant="h4" component="h1">
-          Alerts
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Alerts
+          </Typography>
+          <FeatureHint hint="alerts" />
+        </Box>
         <Box
+          data-no-print="true"
           sx={{
             display: "flex",
             alignItems: "center",
-            gap: 1
+            gap: 1,
+            // Phones: the buttons wrap under each other, no side scroll.
+            flexWrap: "wrap",
+            justifyContent: "flex-end"
           }}>
           <PageSettingsLink
             target="alerting-settings"
             label="Open Alerting Settings"
             size="small"
           />
+          <PrintButton title="Print the alerts of the current filter, or save them as a PDF" />
           <Tooltip title="Refresh the alerts list">
             <Button
               variant="contained"
               startIcon={<RefreshIcon />}
               onClick={() => refetch()}
               disabled={loading}
+              sx={phoneTouchTarget}
             >
               Refresh
             </Button>
           </Tooltip>
         </Box>
       </Box>
-      <Paper sx={{ mb: 2, p: 2 }}>
+      <Paper sx={{ mb: 2, p: 2 }} data-no-print="true">
         <Box
           sx={{
             display: "flex",
@@ -467,16 +595,28 @@ export const Alerts: React.FC = () => {
             flexWrap: "wrap"
           }}>
           <TextField
-            sx={{ flex: 1, minWidth: 240 }}
+            sx={{ flex: 1, minWidth: { xs: '100%', sm: 240 } }}
             variant="outlined"
             placeholder="Search by title, message, type, or acknowledger..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            slotProps={{ htmlInput: { 'aria-label': 'Search alerts' } }}
           />
-          <ButtonGroup variant="outlined">
+          {/* Phones: the group takes the full width, each button 44 px high. */}
+          <ButtonGroup
+            variant="outlined"
+            aria-label="Filter by severity"
+            sx={(t) => ({
+              [t.breakpoints.down('sm')]: {
+                width: '100%',
+                '& .MuiButton-root': { flex: 1, minHeight: 44 },
+              },
+            })}
+          >
             <Button
               variant={severityFilter === 'all' ? 'contained' : 'outlined'}
               onClick={() => setSeverityFilter('all')}
+              aria-pressed={severityFilter === 'all'}
             >
               All
             </Button>
@@ -485,31 +625,73 @@ export const Alerts: React.FC = () => {
                 key={sev}
                 variant={severityFilter === sev ? 'contained' : 'outlined'}
                 onClick={() => setSeverityFilter(sev)}
+                aria-pressed={severityFilter === sev}
               >
                 {sev}
               </Button>
             ))}
           </ButtonGroup>
         </Box>
+        {sinceFilter && (
+          <Box sx={{ mt: 2 }} data-testid="since-filter-banner">
+            <Chip
+              icon={<FilterListIcon />}
+              label={
+                sinceFilter === 'new'
+                  ? 'New since your last visit'
+                  : 'Resolved since your last visit'
+              }
+              onDelete={clearSinceFilter}
+              color="primary"
+              variant="outlined"
+              aria-label="Remove last visit filter"
+            />
+          </Box>
+        )}
       </Paper>
       {/* aria-live so screen readers announce when the alert
           list updates (new alerts appear after a refresh). */}
       {/* When the list is empty and not loading, render the EmptyState in
           place of the grid: an empty role="grid" with only a no-rows overlay
           has no row children and fails the axe aria-required-children rule. */}
-      {filteredAlerts.length === 0 && !loading ? (
-        <Paper sx={{ width: '100%' }} aria-live="polite" aria-label="Alerts list">
-          <EmptyState
-            title={(alerts?.length ?? 0) === 0 ? 'No alerts' : 'No alerts match your filters'}
-            description={
-              (alerts?.length ?? 0) === 0
-                ? 'Your network is quiet.'
-                : 'Adjust the search or severity filter to see more alerts.'
-            }
+      {/* Phones get one card per alert in place of the DataGrid. On paper
+          both give way to the plain table below. The empty state below
+          serves phones and desktops alike. */}
+      {isPhone && filteredAlerts.length > 0 ? (
+        <Box aria-live="polite" aria-label="Alerts list" data-no-print="true">
+          <AlertCardList
+            alerts={printRows}
+            canAck={canAck}
+            canDelete={canDelete}
+            showDeliveries={isAdmin}
+            onAcknowledge={handleAcknowledge}
+            onDelete={handleDelete}
+            onDeliveries={setDrawerAlertId}
           />
+        </Box>
+      ) : filteredAlerts.length === 0 && !loading ? (
+        <Paper sx={{ width: '100%' }} aria-live="polite" aria-label="Alerts list" data-no-print="true">
+          {(alerts?.length ?? 0) === 0 ? (
+            <EmptyState
+              drawing="alerts"
+              title="No alerts"
+              description="Your network is quiet. Alert rules decide what NETMapper reports here."
+              action={
+                can('alert_rules:write')
+                  ? { label: 'Review alert rules', href: '#/alerting-settings' }
+                  : undefined
+              }
+            />
+          ) : (
+            <EmptyState
+              drawing="search"
+              title="No alerts match your filters"
+              description="Adjust the search or severity filter to see more alerts."
+            />
+          )}
         </Paper>
       ) : (
-      <Paper sx={{ height: 600, width: '100%' }} aria-live="polite" aria-label="Alerts list">
+      <Paper sx={{ height: 600, width: '100%' }} aria-live="polite" aria-label="Alerts list" data-no-print="true">
         <DataGrid
           rows={filteredAlerts}
           columns={columns}
@@ -536,12 +718,23 @@ export const Alerts: React.FC = () => {
         />
       </Paper>
       )}
+      {/* Paper and PDF: all alerts of the current filter. */}
+      <PrintTable
+        caption={printCaption}
+        columns={printColumns}
+        rows={printRows}
+        rowKey={(a) => a.id}
+        emptyText="No alerts match the filter."
+        data-testid="alerts-print-table"
+      />
       {/* Delivery audit drawer */}
       <DeliveryDrawer
         alertId={drawerAlertId}
         channels={channels || []}
         onClose={() => setDrawerAlertId(null)}
       />
+      {/* Why the alert fired */}
+      <AlertWhyPanel alert={whyAlert} onClose={() => setWhyAlert(null)} />
     </Box>
   );
 };

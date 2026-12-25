@@ -46,12 +46,13 @@ function inferContentType(filename: string): string | null {
   return null;
 }
 
-// Row tint colours keyed by action value.
-const ROW_BG: Record<string, string> = {
-  add: '#e8f5e9',
-  update: '#e3f2fd',
-  skip: '#f5f5f5',
-  error: '#ffebee',
+// Row edge colour keyed by action value: theme palette paths, so the edge
+// follows light and dark mode. The Action chip carries the word.
+const ROW_EDGE: Record<string, string> = {
+  add: 'success.main',
+  update: 'info.main',
+  skip: 'divider',
+  error: 'error.main',
 };
 
 // Chip colour for each action.
@@ -335,11 +336,16 @@ export const ImportDialog: React.FC<ImportDialogProps> = ({
                       {preview.rows.map((row: ImportRow) => (
                         <TableRow
                           key={row.line_no}
-                          sx={{ backgroundColor: ROW_BG[row.action] || 'inherit' }}
+                          sx={{
+                            '& > td:first-of-type': {
+                              borderLeft: '3px solid',
+                              borderLeftColor: ROW_EDGE[row.action] ?? 'divider',
+                            },
+                          }}
                         >
                           <TableCell>{row.line_no}</TableCell>
                           <TableCell>{row.name ?? '-'}</TableCell>
-                          <TableCell>{row.ip_address ?? '-'}</TableCell>
+                          <TableCell sx={{ typography: 'mono' }}>{row.ip_address ?? '-'}</TableCell>
                           <TableCell>{row.device_type ?? '-'}</TableCell>
                           <TableCell>{row.port ?? '-'}</TableCell>
                           <TableCell>

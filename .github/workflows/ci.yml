@@ -35,6 +35,9 @@ jobs:
     # Never runs in the private Enterprise repository (no Actions minutes).
     if: github.repository == 'NX1X/NETMapper'
     name: Run Tests
+    # CODECOV_TOKEN lives in this environment, not at repository level, so
+    # only this job can read it. No reviewers, no branch rule: PR runs need it.
+    environment: codecov
     runs-on: ubuntu-latest
     # The suite takes about 19 minutes on the hosted runner (3742 tests,
     # 2026-12-23); 20 cancelled the job right at the end.
@@ -134,6 +137,11 @@ jobs:
       - name: Type check
         run: npx --no-install tsc -b
 
+      # tsc -b skips the test files (tsconfig.app.json excludes them), and
+      # vitest strips types without checking them. Same strict options.
+      - name: Type check test files
+        run: npx --no-install tsc -p tsconfig.test.json
+
       - name: Unit tests (vitest)
         run: npm test
 
@@ -148,7 +156,7 @@ jobs:
     # existing 'test' job covers SQLite via in-memory engines; this job is the
     # only thing that exercises Postgres in CI, so it is intentionally a hard
     # gate and runs in parallel with 'test' (no needs:).
-    name: Alembic on Postgres 16
+    name: Alembic on Postgres 18
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -432,6 +440,8 @@ jobs:
               image: netmapper-frontend:ci-smoke
               build:
                 context: ${GITHUB_WORKSPACE}/frontend
+                additional_contexts:
+                  docs: ${GITHUB_WORKSPACE}/docs
           EOF
           echo "COMPOSE_FILE=docker-compose.yml:${override}" >> "$GITHUB_ENV"
 

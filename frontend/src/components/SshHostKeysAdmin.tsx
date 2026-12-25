@@ -8,7 +8,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -31,11 +30,20 @@ import { DeleteOutlined as ForgetIcon, Refresh as RefreshIcon } from '@mui/icons
 import { sshHostKeyApi } from '../services/api';
 import type { SshHostKey } from '../types';
 import { RelativeDate } from './RelativeDate';
-import { STATUS_COLOR, STATUS_LABEL, hostKeyActionError } from '../utils/sshHostKey';
+import { hostKeyActionError } from '../utils/sshHostKey';
+import { FONT } from '../theme/tokens';
+import { SshHostKeyStateChip } from './SshHostKeyStatusChip';
+import { FeatureHint } from './FeatureHint';
 
 type StatusFilter = '' | 'trusted' | 'changed' | 'unknown';
 
-const monoSx = { fontFamily: 'monospace', fontSize: '0.8rem', wordBreak: 'break-all' } as const;
+// Endpoints and fingerprints in the theme mono face (IBM Plex Mono).
+const monoSx = {
+  fontFamily: FONT.mono,
+  fontSize: '0.8125rem',
+  fontVariantLigatures: 'none',
+  wordBreak: 'break-all',
+} as const;
 
 export const SshHostKeysAdmin: React.FC = () => {
   const [rows, setRows] = useState<SshHostKey[] | null>(null);
@@ -93,9 +101,10 @@ export const SshHostKeysAdmin: React.FC = () => {
 
   return (
     <Box data-testid="ssh-host-keys-admin">
-      <Typography variant="h6" gutterBottom>
-        SSH host keys
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+        <Typography variant="h6">SSH host keys</Typography>
+        <FeatureHint hint="ssh-host-keys" label="About SSH host keys" />
+      </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         One record per SSH endpoint (host and port) that switch scans and SSH DHCP
         sources connect to. To trust a pending key, open the switch or the DHCP
@@ -174,11 +183,7 @@ export const SshHostKeysAdmin: React.FC = () => {
                   {k.host}:{k.port}
                 </TableCell>
                 <TableCell>
-                  <Chip
-                    size="small"
-                    label={STATUS_LABEL[k.status] ?? k.status}
-                    color={STATUS_COLOR[k.status] ?? 'default'}
-                  />
+                  <SshHostKeyStateChip status={k.status} />
                 </TableCell>
                 <TableCell>
                   {k.fingerprint_sha256 ? (

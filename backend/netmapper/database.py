@@ -1278,7 +1278,9 @@ class ScanHistory(Base):
 
     ``trigger`` is the string discriminator ``"manual"`` or ``"scheduled"``.
     ``status`` walks ``pending`` -> ``running`` -> (``success`` | ``failure``).
-    ``error_message`` is populated only on failure. The internal scan worker
+    ``failure`` means the scan crashed or every switch failed.
+    ``error_message`` is set on failure, and on a ``success`` where some
+    switches failed (it names them); NULL otherwise. The internal scan worker
     writes the row at start and updates it at end - all in the same
     SQLAlchemy session as the scan side-effects so a session rollback
     rolls the history row back with it.
@@ -1311,6 +1313,9 @@ class ScanHistory(Base):
     switches_done: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     device_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # The switches in scope, as a sorted JSON list of switch ids. NULL means
+    # "all active switches" (a plain POST /scan or a whole-network schedule).
+    switch_ids: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
 
     def __repr__(self):
         return (
@@ -1525,8 +1530,9 @@ class LogSetting(Base):
     multi-worker deployment; that limitation is documented in code.
 
     Retention: ``retention_days`` is the audit-log retention window used by
-    the daily prune job in ``audit_retention`` (after the
-    ``NETMAPPER_AUDIT_RETENTION_DAYS`` env var, before the 90-day default).
+    the daily prune job in ``audit_retention``. A value an admin saved wins
+    over the ``NETMAPPER_AUDIT_RETENTION_DAYS`` env var; a seeded value comes
+    after it. See ``audit_retention`` for the order and the lock.
     The column default is 90 so that creating the row (migration seed or
     the first ``GET /admin/log-settings``) does not shorten retention.
     Migration 0049 moved the old untouched 30-day seed to 90.
@@ -2055,10 +2061,11 @@ class ApiToken(Base):
         (the row is NOT deleted, for audit history).
       * Rotated by POST /admin/api-tokens/{id}/rotate which replaces
         token_hash + token_prefix (invalidating the old token immediately).
-      * ``last_used_at`` is updated on every successful authentication; the
-        update is committed in the same request but outside the response so
-        it does not add latency to the guarded endpoint (write happens before
-        the dependency returns, inside the auth flow).
+      * ``last_used_at`` is updated on a successful authentication, at most
+        once a minute per token. The auth flow writes it on its own
+        connection and commits only that UPDATE (see
+        ``auth._stamp_api_token_last_used``), so it never commits other work
+        of the request.
 
     Scope is a space-separated list of permission strings; see
     api_tokens.VALID_SCOPES for the allowed values. The scope is enforced by

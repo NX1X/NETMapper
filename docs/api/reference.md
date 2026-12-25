@@ -76,13 +76,14 @@ holds every permission.
 | POST | `/switches` | `switches:write` | Add a switch |
 | PUT | `/switches/{id}` | `switches:write` | Update a switch |
 | DELETE | `/switches/{id}` | `switches:write` | Delete a switch |
-| POST | `/scan` | `scan:trigger` | Scan all active switches (async, 202) |
+| POST | `/scan` | `scan:trigger` | Scan all active switches, or the ones in `switch_ids` (async, 202; see [Scans](#scans)) |
 | GET | `/scans/{id}` | user | Poll scan job status |
 | GET | `/devices` | `devices:read` | List discovered devices |
 | GET | `/devices/{id}` | `devices:read` | Device detail |
 | DELETE | `/devices/{id}` | `devices:write` | Delete a device |
 | GET | `/devices.csv` | `devices:read` | Export devices as CSV |
 | GET | `/history` | `devices:read` | Device change-event history |
+| GET | `/search?q=` | user | Search switches, devices, ports, VLANs and alerts. A group needs its own read permission and is left out without it. `q` is 2 to 100 characters, `limit` is 1 to 10 per group (default 5). 120 per minute per client IP |
 | GET | `/neighbors` | `switches:read` | LLDP/CDP neighbors |
 | GET | `/switches/{id}/neighbors` | `switches:read` | Neighbors for one switch |
 | GET | `/switches/{id}/ssh-host-key` | `switches:read` | SSH host key state of a switch (see [SSH host keys](#ssh-host-keys)) |
@@ -102,7 +103,8 @@ holds every permission.
 | POST | `/alert-rules` | `alert_rules:write` | Create a rule |
 | PUT | `/alert-rules/{id}` | `alert_rules:write` | Update a rule |
 | DELETE | `/alert-rules/{id}` | `alert_rules:write` | Delete a rule |
-| GET | `/alerts` | `alerts:read` | List alerts |
+| GET | `/alerts` | `alerts:read` | List alerts (each with a `why` object, see [Alert why](#alert-why)) |
+| GET | `/alerts/{id}` | `alerts:read` | One alert |
 | POST | `/alerts/{id}/acknowledge` | `alerts:acknowledge` | Acknowledge an alert |
 | DELETE | `/alerts/{id}` | `alerts:write` | Delete an alert |
 | GET | `/scan-schedules` | `schedules:read` | List scan schedules |
@@ -117,6 +119,88 @@ holds every permission.
 | POST | `/admin/service-users` | admin | Create a service user: no password, cannot sign in, owns API tokens |
 | POST | `/admin/users/{id}/api-tokens` | admin | Create an API token that acts as a service user |
 | `*` | `/me/2fa/*` | user | Set up, verify and disable TOTP 2FA |
+| POST | `/me/visit` | user | Record a visit and get counts of what is new since the previous one (see [Last visit](#last-visit)) |
+| POST | `/me/visit/mark-seen` | user | Mark everything as seen |
+
+## Alert why
+
+Every alert object has a `why` field: why the alert fired, in plain words.
+It is `null` for alerts with no recorded details, for example alerts
+created before this field existed. The same object is stored in the
+alert's `context.why`. Every field except `summary` may be `null`.
+
+```json
+{
+  "version": 1,
+  "summary": "EWMA drift on switch core-1: expected 7 to 13 devices, saw 22 (score 3.4).",
+  "source": "anomaly_scoring",
+  "rule": null,
+  "condition": "The number of devices on the switch moved away from its exponentially weighted average",
+  "threshold": 2.0,
+  "observed": 3.4,
+  "unit": "standard deviations",
+  "window": "last 30 days",
+  "target": {"type": "switch", "id": 4, "name": "core-1", "port": null},
+  "started_at": "2026-12-21T07:00:00+00:00",
+  "model": {
+    "name": "ewma",
+    "label": "EWMA drift",
+    "reason": "expected 7 to 13 devices, saw 22 (score 3.4).",
+    "score": 3.4,
+    "expected": 10.0,
+    "expected_low": 7.0,
+    "expected_high": 13.0,
+    "actual": 22.0,
+    "unit": "devices"
+  }
+}
+```
+
+- `source`: `anomaly_scoring`, `anomaly_detector`, `alert_rule` or
+  `rule_test`.
+- `rule`: `{id, name}` of the rule or detector. `id` is `null` for a
+  detector.
+- `threshold` and `observed`: a number, or a string for a categorical
+  value (for example a MAC vendor prefix). `unit` applies to both.
+- `target.type`: `device`, `switch`, `port` or `network`.
+- `model`: only for statistical anomalies. `expected_low` and
+  `expected_high` give the expected range, `actual` the value seen.
+
+## Last visit
+
+`POST /me/visit` records that the caller is here and returns:
+
+```json
+{
+  "previous_visit_at": "2026-12-20T08:00:00Z",
+  "last_seen_at": "2026-12-21T08:00:00Z",
+  "new_visit": true,
+  "summary": {
+    "since": "2026-12-20T08:00:00Z",
+    "devices_new": 3,
+    "alerts_new": 1,
+    "alerts_resolved": 2,
+    "switches_changed": 0,
+    "switch_ids_changed": [],
+    "scans_finished": 4
+  }
+}
+```
+
+- The server writes `last_seen_at` at most once per 5 minutes per user.
+- After 30 minutes or more without a call, the next call starts a new
+  visit: `previous_visit_at` becomes the old `last_seen_at` and
+  `new_visit` is `true`.
+- `previous_visit_at` and `summary.since` are `null` on the first visit.
+- A count is `null` when the caller lacks the permission to read it:
+  `devices:read` for `devices_new` and `scans_finished`, `alerts:read` for
+  the alert counts, `switches:read` for the switch counts.
+- `alerts_resolved` counts alerts acknowledged since the previous visit.
+- `switch_ids_changed` lists at most 200 switch ids.
+
+`POST /me/visit/mark-seen` sets `previous_visit_at` to now and returns the
+same shape. Both routes need CSRF in a browser session. Neither is
+written to the audit log.
 
 ## Switch responses
 
@@ -242,6 +326,46 @@ default; a custom role can get it. A read-only API token gets 403. Each
 call writes an audit row (`ssh_host_key.trusted`,
 `ssh_host_key.forgotten`, `ssh_host_key.probed`) in the same transaction
 as the change.
+
+## Scans
+
+`POST /scan` starts a scan in the background and answers 202 with
+`{"scan_id": 1735123456789, "status": "queued"}`. Poll
+`GET /scans/{scan_id}` for the progress.
+
+Without a body, the scan covers all active switches. To scan some
+switches only, send their ids:
+
+```json
+{"switch_ids": [3, 7]}
+```
+
+- A missing body, `null` or an empty list scans all active switches.
+- Duplicate ids are removed.
+- An id with no switch answers 404 (`Switch not found: 9`).
+- A disabled switch answers 400.
+- An id below 1 or more than 1000 ids answers 422.
+
+None of these errors starts a scan or writes an audit row.
+
+`scan:trigger` covers every switch. There is no permission for each
+switch. A scan of some switches counts like a full scan: it takes the same
+lock (409 while another scan is pending or running), and it counts against
+the cooldown and the hourly scan limit of the user (429 with
+`Retry-After`).
+
+`GET /scans/{scan_id}` and `GET /scan-history` return `switch_ids`: the
+sorted ids in scope, or `null` for a scan of all active switches. A
+scheduled scan of one switch shows that one id.
+
+Each scan writes audit rows with the same `scan_id` and `switch_ids`:
+
+- `scan.trigger`: written by `POST /scan` when the user asks for a scan.
+  The cooldown and the hourly scan limit count only these rows, so each
+  manual scan counts once.
+- `scan.complete`: written when a manual scan ends, with the device count
+  and the result.
+- `scheduled_scan.run`: written when a scheduled scan ends.
 
 ## Tokens and rate limits
 

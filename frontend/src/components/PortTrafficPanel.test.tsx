@@ -8,7 +8,6 @@
 //   5. Error message is surfaced from the thrown error
 //   6. Coming-soon panel contains text about port_samples
 
-import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { PortTrafficPanel } from './PortTrafficPanel';

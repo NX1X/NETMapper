@@ -89,9 +89,43 @@ describe('<OrganizationSettingsPage />', () => {
     render(<OrganizationSettingsPage userRole="admin" />);
 
     const colorInput = screen.getByTestId('accent-color-input') as HTMLInputElement;
-    expect(colorInput.value).toBe('#1976d2');
-    fireEvent.change(colorInput, { target: { value: '#ff5722' } });
-    expect(colorInput.value).toBe('#ff5722');
+    // The stored #1976d2 is the old saved default blue: it counts as unset,
+    // so the picker starts at the brand amber.
+    expect(colorInput.value).toBe('#c77700');
+    fireEvent.change(colorInput, { target: { value: '#2f7d6d' } });
+    expect(colorInput.value).toBe('#2f7d6d');
+  });
+
+  it('starts the picker at a stored accent that is not a legacy blue', () => {
+    const saved = mockProfile.accent_color;
+    mockProfile.accent_color = '#6b5ca5';
+    try {
+      render(<OrganizationSettingsPage userRole="admin" />);
+      const colorInput = screen.getByTestId('accent-color-input') as HTMLInputElement;
+      expect(colorInput.value).toBe('#6b5ca5');
+    } finally {
+      mockProfile.accent_color = saved;
+    }
+  });
+
+  it('labels the accent and says what it marks', () => {
+    render(<OrganizationSettingsPage userRole="admin" />);
+    expect(screen.getByText('Accent colour')).toBeInTheDocument();
+    expect(
+      screen.getByText('Marks the active page and items that need attention.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('accent-adjusted-note')).not.toBeInTheDocument();
+  });
+
+  it('shows a note when the accent is adjusted for contrast', () => {
+    render(<OrganizationSettingsPage userRole="admin" />);
+    const colorInput = screen.getByTestId('accent-color-input') as HTMLInputElement;
+    // #ffd54f is 1.4:1 on the light ground, so light mode darkens it.
+    fireEvent.change(colorInput, { target: { value: '#ffd54f' } });
+    const note = screen.getByTestId('accent-adjusted-note');
+    expect(note).toHaveTextContent(/adjusted for contrast/i);
+    expect(note).toHaveTextContent(/in light mode/);
+    expect(note).not.toHaveTextContent(/in dark mode/);
   });
 
   it('logo upload happy path calls uploadLogo and refresh', async () => {

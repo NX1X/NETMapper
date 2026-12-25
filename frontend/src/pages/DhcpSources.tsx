@@ -64,6 +64,8 @@ import type {
 } from '../types';
 import { isSshHostKeyErrorCode } from '../types';
 import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
+import { EmptyState } from '../components/EmptyState';
+import { FeatureHint } from '../components/FeatureHint';
 import { hostKeyErrorText } from '../utils/sshHostKey';
 
 type SnackbarState = {
@@ -291,7 +293,10 @@ export const DhcpSources: React.FC<DhcpSourcesProps> = ({ canManageSshHostKeys =
           flexWrap: "wrap",
           gap: 2
         }}>
-        <Typography variant="h5">DHCP Sources</Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h5">DHCP Sources</Typography>
+          <FeatureHint hint="dhcp-sources" label="About DHCP sources" />
+        </Box>
         <Box
           sx={{
             display: "flex",
@@ -352,12 +357,15 @@ export const DhcpSources: React.FC<DhcpSourcesProps> = ({ canManageSshHostKeys =
             {rows && rows.length === 0 && (
               <TableRow>
                 <TableCell colSpan={8}>
-                  <Typography variant="body2" sx={{
-                    color: "text.secondary"
-                  }}>
-                    No DHCP sources configured. Click <strong>Add Source</strong> to
-                    register one.
-                  </Typography>
+                  {/* The page and its API are admin-only, so whoever sees
+                      this can add a source. */}
+                  <EmptyState
+                    compact
+                    drawing="dhcp"
+                    title="No DHCP sources configured"
+                    description="Add a DHCP server to match IP addresses and hostnames to the devices NETMapper finds."
+                    action={{ label: 'Add your first source', onClick: openCreate }}
+                  />
                 </TableCell>
               </TableRow>
             )}
@@ -368,7 +376,7 @@ export const DhcpSources: React.FC<DhcpSourcesProps> = ({ canManageSshHostKeys =
                   <Chip size="small" label={r.kind} variant="outlined" />
                 </TableCell>
                 <TableCell>
-                  <code style={{ fontSize: '0.8rem' }}>
+                  <code style={{ fontSize: '0.8125rem' }}>
                     {r.hostname}{r.port ? `:${r.port}` : ''}
                   </code>
                 </TableCell>

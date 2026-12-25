@@ -6,11 +6,13 @@ Covers:
 2. GET /admin/telemetry - returns current state (default true, opt-out) plus
    ``source`` / ``env_locked``; admin-only.
 3. PUT /admin/telemetry - toggles value; writes audit row; admin-only + CSRF;
-   409 when NETMAPPER_TELEMETRY_ENABLED locks the switch.
+   a saved value wins over NETMAPPER_TELEMETRY_ENABLED; null clears it;
+   409 only when NETMAPPER_SETTINGS_ENV_LOCK is on and the env var is set.
 4. Daily 05:30 APScheduler job is registered at startup (job id check).
 5. send_telemetry_ping returns False when toggle is off; skips network call.
 6. send_telemetry_ping returns False when URL is missing (even if toggle is on).
-7. is_enabled precedence: env var, then SystemSettings row, then default True.
+7. is_enabled precedence: SystemSettings row, then env var, then default
+   True; env var first under the lock.
 """
 
 from __future__ import annotations
@@ -32,6 +34,12 @@ from netmapper.telemetry import (
 def no_env_override(monkeypatch):
     """Ensure the developer's shell does not leak the env override into tests."""
     monkeypatch.delenv("NETMAPPER_TELEMETRY_ENABLED", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _lock_off(monkeypatch):
+    """The settings lock is off unless a test turns it on."""
+    monkeypatch.delenv("NETMAPPER_SETTINGS_ENV_LOCK", raising=False)
 
 
 def _set_row(db, value: str) -> None:
@@ -122,16 +130,36 @@ class TestGetAdminTelemetry:
         assert body["source"] == "setting"
         assert body["env_locked"] is False
 
-    def test_env_wins_over_setting_row(
+    def test_setting_row_wins_over_env(
         self, client, auth_headers, test_db, monkeypatch
     ):
         _set_row(test_db, "true")
         monkeypatch.setenv("NETMAPPER_TELEMETRY_ENABLED", "false")
         resp = client.get("/admin/telemetry", headers=auth_headers)
         body = resp.json()
+        assert body["telemetry_enabled"] is True
+        assert body["source"] == "setting"
+        assert body["env_locked"] is False
+        assert body["env_set"] is True
+        assert body["env_value"] is False
+
+    def test_env_wins_over_setting_row_under_the_lock(
+        self, client, auth_headers, test_db, monkeypatch
+    ):
+        _set_row(test_db, "true")
+        monkeypatch.setenv("NETMAPPER_TELEMETRY_ENABLED", "false")
+        monkeypatch.setenv("NETMAPPER_SETTINGS_ENV_LOCK", "true")
+        resp = client.get("/admin/telemetry", headers=auth_headers)
+        body = resp.json()
         assert body["telemetry_enabled"] is False
         assert body["source"] == "env"
         assert body["env_locked"] is True
+
+    def test_env_used_when_no_row(self, client, auth_headers, monkeypatch):
+        monkeypatch.setenv("NETMAPPER_TELEMETRY_ENABLED", "false")
+        body = client.get("/admin/telemetry", headers=auth_headers).json()
+        assert (body["telemetry_enabled"], body["source"]) == (False, "env")
+        assert body["env_locked"] is False
 
     def test_requires_admin(self, client, viewer_headers):
         resp = client.get("/admin/telemetry", headers=viewer_headers)
@@ -211,6 +239,7 @@ class TestPutAdminTelemetry:
 
     def test_returns_409_when_env_locked(self, client, auth_headers, monkeypatch):
         monkeypatch.setenv("NETMAPPER_TELEMETRY_ENABLED", "true")
+        monkeypatch.setenv("NETMAPPER_SETTINGS_ENV_LOCK", "true")
         hdrs = _csrf_headers(client, auth_headers)
         resp = client.put(
             "/admin/telemetry",
@@ -219,6 +248,70 @@ class TestPutAdminTelemetry:
         )
         assert resp.status_code == 409, resp.text
         assert "NETMAPPER_TELEMETRY_ENABLED" in resp.json()["detail"]
+        assert "NETMAPPER_SETTINGS_ENV_LOCK" in resp.json()["detail"]
+
+    def test_saved_value_wins_over_env_and_null_clears(
+        self, client, auth_headers, monkeypatch, test_db
+    ):
+        from netmapper.database import AuditLog, SystemSettings
+
+        monkeypatch.setenv("NETMAPPER_TELEMETRY_ENABLED", "true")
+        hdrs = _csrf_headers(client, auth_headers)
+        resp = client.put(
+            "/admin/telemetry", json={"telemetry_enabled": False}, headers=hdrs
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert (body["telemetry_enabled"], body["source"]) == (False, "setting")
+        assert body["env_set"] is True and body["env_locked"] is False
+
+        resp = client.put(
+            "/admin/telemetry", json={"telemetry_enabled": None}, headers=hdrs
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert (body["telemetry_enabled"], body["source"]) == (True, "env")
+        test_db.expire_all()
+        assert (
+            test_db.query(SystemSettings)
+            .filter(SystemSettings.key == "telemetry_enabled")
+            .count()
+            == 0
+        )
+
+        rows = (
+            test_db.query(AuditLog)
+            .filter(AuditLog.action == "telemetry.toggle")
+            .order_by(AuditLog.id.asc())
+            .all()
+        )
+        first, second = rows[-2].context, rows[-1].context
+        # The old value is the one that was in force: the env value.
+        assert (first["old"], first["old_source"]) == (True, "env")
+        assert first["telemetry_enabled"] is False
+        assert second["stored_value_removed"] is True
+        assert (second["old"], second["telemetry_enabled"]) == (False, True)
+
+    def test_saving_the_env_value_removes_the_row(
+        self, client, auth_headers, monkeypatch, test_db
+    ):
+        from netmapper.database import SystemSettings
+
+        _set_row(test_db, "false")
+        monkeypatch.setenv("NETMAPPER_TELEMETRY_ENABLED", "true")
+        hdrs = _csrf_headers(client, auth_headers)
+        resp = client.put(
+            "/admin/telemetry", json={"telemetry_enabled": True}, headers=hdrs
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["source"] == "env"
+        test_db.expire_all()
+        assert (
+            test_db.query(SystemSettings)
+            .filter(SystemSettings.key == "telemetry_enabled")
+            .count()
+            == 0
+        )
 
     def test_disable_toggle(self, client, auth_headers, no_env_override):
         hdrs = _csrf_headers(client, auth_headers)
@@ -320,16 +413,24 @@ class TestIsEnabled:
         assert resolve_enabled(test_db) == (True, "setting")
 
     @pytest.mark.parametrize("raw", ["false", "0", "no", "FALSE", " off "])
-    def test_env_false_overrides_setting(self, test_db, monkeypatch, raw):
-        _set_row(test_db, "true")
+    def test_env_false_overrides_default(self, test_db, monkeypatch, raw):
         monkeypatch.setenv("NETMAPPER_TELEMETRY_ENABLED", raw)
         assert resolve_enabled(test_db) == (False, "env")
 
     @pytest.mark.parametrize("raw", ["true", "1", "yes", "True"])
-    def test_env_true_overrides_setting(self, test_db, monkeypatch, raw):
+    def test_setting_overrides_env(self, test_db, monkeypatch, raw):
         _set_row(test_db, "false")
         monkeypatch.setenv("NETMAPPER_TELEMETRY_ENABLED", raw)
-        assert resolve_enabled(test_db) == (True, "env")
+        assert resolve_enabled(test_db) == (False, "setting")
+
+    @pytest.mark.parametrize("raw", ["false", "0", "no", "FALSE", " off "])
+    def test_env_false_overrides_setting_under_the_lock(
+        self, test_db, monkeypatch, raw
+    ):
+        _set_row(test_db, "true")
+        monkeypatch.setenv("NETMAPPER_TELEMETRY_ENABLED", raw)
+        monkeypatch.setenv("NETMAPPER_SETTINGS_ENV_LOCK", "1")
+        assert resolve_enabled(test_db) == (False, "env")
 
     @pytest.mark.parametrize("raw", ["", "  ", "maybe"])
     def test_env_empty_or_garbage_is_ignored(self, test_db, monkeypatch, raw):

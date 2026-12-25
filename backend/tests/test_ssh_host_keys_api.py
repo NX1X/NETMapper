@@ -563,6 +563,141 @@ class TestForget:
 
 
 # ---------------------------------------------------------------------------
+# 4b. Trust and forget clear the stored refusal of matching switches
+# ---------------------------------------------------------------------------
+
+
+def _refused(db, sw: Switch, code: str = hk.CODE_CHANGED) -> None:
+    sw.status = "offline"
+    sw.last_scan_status = "failure"
+    sw.last_scan_error = "SSH host key changed. NETMapper did not log in."
+    sw.last_scan_error_code = code
+    db.commit()
+
+
+class TestRefusalCleared:
+    def test_trust_clears_the_refusal_of_the_matching_switch(
+        self, client, test_db, auth_headers
+    ):
+        sw = _add_switch(test_db)
+        # Same port, other host; and same host name, other SSH port.
+        other_host = _add_switch(test_db, name="sw-other-host", ip_address="10.20.0.9")
+        other_port = _add_switch(
+            test_db, name="sw-other-port", ip_address="10.20.0.10", port=2222
+        )
+        for s in (sw, other_port, other_host):
+            _refused(test_db, s)
+        row = _changed(test_db)
+        # A pending key for 10.20.0.10 on port 22 must not touch the switch
+        # that connects to 10.20.0.10 on port 2222.
+        other_row = _changed(test_db, host="10.20.0.10", port=22)
+        assert (
+            client.post(
+                f"/ssh-host-keys/{other_row.id}/trust",
+                json={"fingerprint_sha256": PK_B.fingerprint},
+                headers=auth_headers,
+            ).status_code
+            == 200
+        )
+
+        resp = client.post(
+            f"/ssh-host-keys/{row.id}/trust",
+            json={"fingerprint_sha256": PK_B.fingerprint},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200, resp.text
+
+        test_db.expire_all()
+        cleared = test_db.get(Switch, sw.id)
+        assert cleared.last_scan_error_code is None
+        assert cleared.last_scan_error == api.REFUSAL_CLEARED_TRUSTED
+        # The result of the last scan stays until the next scan.
+        assert cleared.last_scan_status == "failure"
+        for s in (other_port, other_host):
+            assert test_db.get(Switch, s.id).last_scan_error_code == hk.CODE_CHANGED
+
+        audits = {a.target_id: a for a in _audit(test_db, hk.AUDIT_TRUSTED)}
+        assert audits[str(row.id)].context["cleared_switch_ids"] == [sw.id]
+        assert audits[str(row.id)].context["cleared_dhcp_source_ids"] == []
+        assert audits[str(other_row.id)].context["cleared_switch_ids"] == []
+
+        listed = client.get("/switches", headers=auth_headers).json()
+        mine = next(r for r in listed if r["id"] == sw.id)
+        assert mine["last_scan_error_code"] is None
+
+    @pytest.mark.parametrize(
+        "code", [hk.CODE_CHANGED, hk.CODE_UNKNOWN, hk.CODE_STORE_UNAVAILABLE]
+    )
+    def test_forget_clears_every_host_key_code(
+        self, client, test_db, auth_headers, code
+    ):
+        sw = _add_switch(test_db)
+        _refused(test_db, sw, code)
+        row = _changed(test_db)
+        resp = client.delete(f"/ssh-host-keys/{row.id}", headers=auth_headers)
+        assert resp.status_code == 204
+        test_db.expire_all()
+        cleared = test_db.get(Switch, sw.id)
+        assert cleared.last_scan_error_code is None
+        assert cleared.last_scan_error == api.REFUSAL_CLEARED_FORGOTTEN
+        audit = _audit(test_db, hk.AUDIT_FORGOTTEN)[0]
+        assert audit.context["cleared_switch_ids"] == [sw.id]
+
+    def test_other_errors_are_kept(self, client, test_db, auth_headers):
+        sw = _add_switch(test_db)
+        sw.last_scan_status = "failure"
+        sw.last_scan_error = "Authentication failed"
+        sw.last_scan_error_code = None
+        test_db.commit()
+        row = _changed(test_db)
+        client.post(
+            f"/ssh-host-keys/{row.id}/trust",
+            json={"fingerprint_sha256": PK_B.fingerprint},
+            headers=auth_headers,
+        )
+        test_db.expire_all()
+        assert test_db.get(Switch, sw.id).last_scan_error == "Authentication failed"
+
+    def test_trust_clears_a_dhcp_source(self, client, test_db, auth_headers):
+        src = _add_source(test_db)
+        src.last_error = "refused"
+        src.last_error_code = hk.CODE_UNKNOWN
+        test_db.commit()
+        row = _unknown(test_db, host="10.40.0.1")
+        resp = client.post(
+            f"/ssh-host-keys/{row.id}/trust",
+            json={"fingerprint_sha256": PK_B.fingerprint},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200, resp.text
+        test_db.expire_all()
+        cleared = test_db.get(DhcpSource, src.id)
+        assert cleared.last_error_code is None
+        assert cleared.last_error == api.REFUSAL_CLEARED_TRUSTED
+        audit = _audit(test_db, hk.AUDIT_TRUSTED)[0]
+        assert audit.context["cleared_dhcp_source_ids"] == [src.id]
+
+    def test_clear_and_trust_share_one_transaction(
+        self, client, test_db, auth_headers, monkeypatch
+    ):
+        sw = _add_switch(test_db)
+        _refused(test_db, sw)
+        row = _changed(test_db)
+        monkeypatch.setattr(
+            api, "write_audit", lambda *a, **k: (_ for _ in ()).throw(RuntimeError())
+        )
+        with pytest.raises(RuntimeError):
+            client.post(
+                f"/ssh-host-keys/{row.id}/trust",
+                json={"fingerprint_sha256": PK_B.fingerprint},
+                headers=auth_headers,
+            )
+        test_db.rollback()
+        test_db.expire_all()
+        assert test_db.get(Switch, sw.id).last_scan_error_code == hk.CODE_CHANGED
+
+
+# ---------------------------------------------------------------------------
 # 5. Probe
 # ---------------------------------------------------------------------------
 

@@ -42,8 +42,9 @@ a key that the device presented but that nobody trusted yet.
 ## The two policies
 
 Set the policy in **Settings > Advanced** (**SSH host key policy**), or
-with `NETMAPPER_SSH_HOST_KEY_POLICY` in `.env`. The environment variable
-wins over the value in the web app. See
+with `NETMAPPER_SSH_HOST_KEY_POLICY` in `.env`. The value saved in the web
+app wins over the environment variable, which is the start value. With
+`NETMAPPER_SETTINGS_ENV_LOCK` on, the environment variable wins. See
 [configuration.md](../configuration.md#ssh-host-keys).
 
 | Policy | First connection to an endpoint | Key differs from the trusted key |
@@ -102,6 +103,16 @@ A scan or poll that the key check refused fails with one of these codes:
   key store, so it did not connect. Check the database and the backend
   log.
 
+When an admin trusts or forgets the key of an endpoint, NETMapper clears
+these codes on every switch and DHCP source that connects to that host and
+port. The "key refused" alert then goes away. The switch keeps the status
+of its last scan until the next scan.
+
+A scan whose switches all failed has the status `failure`. A scan where
+only some switches failed has the status `success`. In both cases the
+`error_message` of the scan (`GET /scans/{scan_id}`) names the failed
+switches, with the host key code when there is one.
+
 ## Check a fingerprint on the device
 
 NETMapper shows the SHA256 fingerprint of a key, for example
@@ -153,7 +164,13 @@ and run `ssh-keygen -E md5 -lf <file>` to print its MD5 fingerprint.
    on the device](#check-a-fingerprint-on-the-device)).
 6. If the two values match, click **Trust this key**.
 7. Read the fingerprint in the dialog again, then click **Trust this key**.
-8. Run a scan. The next scan uses the new key.
+8. Click **Scan now** in the panel, or run a scan later. The next scan uses
+   the new key. **Scan now** scans only this switch. The progress chip in
+   the top bar shows the scan.
+
+If a scan already runs, **Scan now** does not start a second one.
+NETMapper shows the progress of the running scan instead. That scan may
+not include this switch, so click **Scan now** again when it ends.
 
 If the values do not match, do not trust the key. Treat it as a possible
 attack, and check the network path to the device.
@@ -163,6 +180,11 @@ key of the endpoint. With `accept-new`, the next connection then trusts
 whatever key the device presents. With `strict`, connections stay refused
 until an admin trusts a key. Use **Trust this key** after a check when you
 can: it trusts only the key that you compared.
+
+After **Forget key**, the panel also offers **Scan now** for this switch.
+With `accept-new`, that scan stores the presented key as the new trusted
+key. With `strict`, the scan is refused and the panel shows the presented
+key as pending, so you can check it and trust it.
 
 If the device presents yet another key before you click trust, NETMapper
 refuses the trust (HTTP 409). The panel then shows the new pending key.

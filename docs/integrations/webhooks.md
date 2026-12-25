@@ -50,6 +50,29 @@ NETMapper sends a single JSON object. Reading the actual code in
 - `message` - the human-readable alert body.
 - `context` - a flat string-to-string map of additional context fields
   provided by the alert rule at fire time. May be an empty object `{}`.
+- `why` - only when the alert has a recorded reason: an object that says
+  why the alert fired (rule, condition, threshold, observed value, time
+  window, target, start time and, for anomalies, the model's expected
+  range). `why.summary` is one plain sentence. The field shape is in the
+  [API reference](../api/reference.md#alert-why). Receivers that do not
+  know the field can ignore it; the other fields are unchanged.
+
+```json
+{
+  "title": "Anomaly score: ewma",
+  "message": "Statistical anomaly detected: ...",
+  "context": {"scorer": "ewma", "device_id": 12, "score": 3.4},
+  "why": {
+    "summary": "EWMA drift on switch core-1: expected 7 to 13 devices, saw 22 (score 3.4).",
+    "target": {"type": "switch", "id": 4, "name": "core-1", "port": null}
+  }
+}
+```
+
+The example `why` object is shortened. The other channels that send the
+message text (email, Slack, Teams, Telegram, Discord, Mattermost and
+OpsGenie) add one line `Why: <summary>` at the end of it instead.
+PagerDuty sends only the title, so it shows no why line.
 
 **Important note on payload shape:** This is the actual payload the generic
 webhook driver sends. It is intentionally minimal. If you need the richer

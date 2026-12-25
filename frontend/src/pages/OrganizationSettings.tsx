@@ -44,7 +44,13 @@ import { useOrganization } from '../hooks/useOrganization';
 import { useToast } from '../hooks/useToast';
 import type { OrganizationUpdate } from '../types';
 import { RelativeDate } from '../components/RelativeDate';
-import { DEFAULT_LIGHT_PRIMARY } from '../theme';
+import { DEFAULT_ACCENT, isUnsetAccent, resolveAccent } from '../theme';
+
+// The picker's starting value: the stored accent, or the brand amber when
+// none is set (an old saved default blue counts as none).
+function pickerAccent(stored: string | null | undefined): string {
+  return isUnsetAccent(stored) ? DEFAULT_ACCENT : (stored as string);
+}
 
 // Curated locale list ("more on request" note in the UI).
 const LOCALES: { value: string; label: string }[] = [
@@ -155,7 +161,7 @@ const OrganizationSettingsPage: React.FC<OrganizationSettingsProps> = ({ userRol
       address: profile.address ?? '',
       timezone: profile.timezone ?? '',
       locale: profile.locale ?? 'en-US',
-      accent_color: profile.accent_color ?? DEFAULT_LIGHT_PRIMARY,
+      accent_color: pickerAccent(profile.accent_color),
       // Security
       password_min_length: profile.password_min_length ?? 12,
       password_require_uppercase: profile.password_require_uppercase ?? true,
@@ -474,7 +480,7 @@ const OrganizationSettingsPage: React.FC<OrganizationSettingsProps> = ({ userRol
 
               <Box>
                 <Typography variant="body2" gutterBottom>
-                  Accent color
+                  Accent colour
                 </Typography>
                 <Box
                   sx={{
@@ -484,25 +490,47 @@ const OrganizationSettingsPage: React.FC<OrganizationSettingsProps> = ({ userRol
                   }}>
                   <input
                     type="color"
-                    value={form.accent_color ?? DEFAULT_LIGHT_PRIMARY}
+                    value={form.accent_color ?? DEFAULT_ACCENT}
                     disabled={!isAdmin}
                     onChange={(e) => setForm((prev) => ({ ...prev, accent_color: e.target.value }))}
-                    aria-label="Accent color picker"
+                    aria-label="Accent colour picker"
+                    aria-describedby="accent-colour-help"
                     data-testid="accent-color-input"
                     style={{ width: 48, height: 40, cursor: isAdmin ? 'pointer' : 'not-allowed', border: 'none', borderRadius: 4 }}
                   />
                   <Typography variant="body2" sx={{
                     color: "text.secondary"
                   }}>
-                    {form.accent_color ?? DEFAULT_LIGHT_PRIMARY}
+                    {form.accent_color ?? DEFAULT_ACCENT}
                   </Typography>
                 </Box>
-                <Typography variant="caption" sx={{
+                <Typography id="accent-colour-help" variant="caption" component="p" sx={{
                   color: "text.secondary"
                 }}>
-                  Sets the primary color of the AppBar and interactive elements.
-                  Reload the page if the change does not appear immediately.
+                  Marks the active page and items that need attention.
                 </Typography>
+                {(() => {
+                  // The accent must clear 3:1 on the page ground. Show the
+                  // admin the colour each mode really uses when it differs.
+                  const light = resolveAccent('light', form.accent_color);
+                  const dark = resolveAccent('dark', form.accent_color);
+                  if (!light.adjusted && !dark.adjusted) return null;
+                  const parts = [
+                    light.adjusted ? `${light.color} in light mode` : null,
+                    dark.adjusted ? `${dark.color} in dark mode` : null,
+                  ].filter(Boolean);
+                  return (
+                    <Typography
+                      variant="caption"
+                      component="p"
+                      data-testid="accent-adjusted-note"
+                      sx={{ color: 'text.secondary', mt: 0.5 }}
+                    >
+                      Adjusted for contrast: shown as {parts.join(' and ')}, so
+                      it stays visible on the page background.
+                    </Typography>
+                  );
+                })()}
               </Box>
 
               <Divider />

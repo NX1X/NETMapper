@@ -8,6 +8,11 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Layout } from './Layout';
+import { ADMIN, VIEWER, asUser } from '../test/permissions';
+import {
+  FirstRunGuideContext,
+  type FirstRunGuideState,
+} from '../contexts/firstRunGuideContextValue';
 
 vi.mock('../hooks/useThemeContext', () => ({
   useThemeContext: () => ({
@@ -116,6 +121,70 @@ describe('<Layout />', () => {
     await user.click(screen.getByRole('menuitem', { name: /logout/i }));
 
     expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens the first-run guide from the account menu', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn();
+    const guide = { open } as unknown as FirstRunGuideState;
+    render(
+      <FirstRunGuideContext.Provider value={guide}>
+        <Layout currentPage="dashboard" onNavigate={() => {}} username="admin">
+          <div>content</div>
+        </Layout>
+      </FirstRunGuideContext.Provider>
+    );
+    await user.click(screen.getByRole('button', { name: /open account menu/i }));
+    await user.click(screen.getByRole('menuitem', { name: /first-run guide/i }));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no first-run guide entry without the guide provider', async () => {
+    const user = userEvent.setup();
+    render(
+      <Layout currentPage="dashboard" onNavigate={() => {}} username="admin">
+        <div>content</div>
+      </Layout>
+    );
+    await user.click(screen.getByRole('button', { name: /open account menu/i }));
+    expect(screen.queryByRole('menuitem', { name: /first-run guide/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('<Layout /> - permissions', () => {
+  it('hides AI Chat, AI settings and the admin menu entries from a viewer', async () => {
+    const user = userEvent.setup();
+    render(
+      <Layout currentPage="dashboard" onNavigate={() => {}} username="v" userRole="viewer">
+        <div>content</div>
+      </Layout>,
+      { wrapper: asUser(VIEWER) },
+    );
+    expect(screen.queryByRole('button', { name: /^ai chat$/i })).not.toBeInTheDocument();
+    // Read-only pages stay in the nav.
+    expect(screen.getByRole('button', { name: /^switches$/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /open account menu/i }));
+    expect(screen.queryByRole('menuitem', { name: /ai settings/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /retired assets/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /anomaly results/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /my profile/i })).toBeInTheDocument();
+  });
+
+  it('shows AI Chat and the admin menu entries to an admin', async () => {
+    const user = userEvent.setup();
+    render(
+      <Layout currentPage="dashboard" onNavigate={() => {}} username="a" userRole="admin">
+        <div>content</div>
+      </Layout>,
+      { wrapper: asUser(ADMIN) },
+    );
+    expect(screen.getByRole('button', { name: /^ai chat$/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /open account menu/i }));
+    expect(screen.getByRole('menuitem', { name: /ai settings/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /retired assets/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /anomaly results/i })).toBeInTheDocument();
   });
 });
 

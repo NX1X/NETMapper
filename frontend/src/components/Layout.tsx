@@ -20,6 +20,7 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  ListSubheader,
   Menu,
   MenuItem,
   Toolbar,
@@ -55,16 +56,30 @@ import {
   Shield as PrivacyIcon,
   Person as ProfileIcon,
   ContentCopy as CopyIcon,
+  MapOutlined as GuideIcon,
+  Check as CheckIcon,
 } from '@mui/icons-material';
 import { useThemeContext } from '../hooks/useThemeContext';
+import { useDensity, useDensityUser } from '../hooks/useDensity';
+import type { Density } from '../theme/density';
 import { useOrganization } from '../hooks/useOrganization';
+import { usePermissions } from '../hooks/usePermissions';
+import { useFirstRunGuide } from '../hooks/useFirstRunGuide';
 import { OrgLogo } from './OrgLogo';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { InstallPwaButton } from './InstallPwaButton';
+import { BackToTop } from './BackToTop';
+import { PrintFooter } from './print/PrintFooter';
 import type { UpdateCheckResult } from '../types';
 import { extensions, type ExtensionContext } from '../extensions';
 
 const drawerWidth = 240;
+
+// Table density choices in the account menu.
+const DENSITY_CHOICES: ReadonlyArray<{ value: Density; label: string; hint: string }> = [
+  { value: 'comfortable', label: 'Comfortable', hint: 'More space in tables and lists' },
+  { value: 'compact', label: 'Compact', hint: 'More rows on the screen' },
+];
 
 // Guided update command shown in the update-available modal. NETMapper ships
 // as Docker images (nx1x namespace); the operator runs this on the host to
@@ -130,6 +145,14 @@ export const Layout: React.FC<LayoutProps> = ({
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const { mode, toggleTheme } = useThemeContext();
   const { profile: orgProfile } = useOrganization();
+  // Hide entries the user cannot use; every route still checks on its own.
+  const { can, isAdmin } = usePermissions();
+  // Reopens the first-run guide (null outside the guide provider).
+  const firstRunGuide = useFirstRunGuide();
+  const canQueryAi = can('ai:query');
+  // Table density, saved per user (services/densityStore.ts).
+  useDensityUser(username);
+  const [density, setDensity] = useDensity();
 
   // Update document.title to org name when set.
   useEffect(() => {
@@ -175,6 +198,10 @@ export const Layout: React.FC<LayoutProps> = ({
     closeUserMenu();
     onNavigate('anomaly-results');
   };
+  const handleOpenGuide = () => {
+    closeUserMenu();
+    firstRunGuide?.open();
+  };
   const handleLogoutClick = () => {
     closeUserMenu();
     if (onLogout) onLogout();
@@ -208,12 +235,17 @@ export const Layout: React.FC<LayoutProps> = ({
           },
         ]
       : []),
-    {
-      text: 'AI Chat',
-      icon: <AIChatIcon />,
-      value: 'ai-chat',
-      tooltip: 'Ask the AI assistant about your network: devices, alerts, VLANs, switches',
-    },
+    // AI Chat needs ai:query: without it every question answers 403.
+    ...(canQueryAi
+      ? [
+          {
+            text: 'AI Chat',
+            icon: <AIChatIcon />,
+            value: 'ai-chat',
+            tooltip: 'Ask the AI assistant about your network: devices, alerts, VLANs, switches',
+          },
+        ]
+      : []),
   ];
 
   // describeChild: the tooltip becomes the item's description, so its
@@ -237,8 +269,10 @@ export const Layout: React.FC<LayoutProps> = ({
     </ListItem>
   );
 
+  // Bottom padding: the accessibility widget's button is fixed at the
+  // bottom left (index.html). The nav can scroll its last item clear of it.
   const drawer = (
-    <div>
+    <Box sx={{ pb: 10 }}>
       <Toolbar sx={{ gap: 1 }}>
         <OrgLogo
           logoUrl={orgProfile?.logo_url}
@@ -288,7 +322,7 @@ export const Layout: React.FC<LayoutProps> = ({
           </Tooltip>
         </ListItem>
       </List>
-    </div>
+    </Box>
   );
 
   return (
@@ -313,7 +347,8 @@ export const Layout: React.FC<LayoutProps> = ({
             aria-label="open drawer"
             edge="start"
             onClick={handleDrawerToggle}
-            sx={{ mr: 2, display: { sm: 'none' } }}
+            // 44px touch target on phones.
+            sx={{ mr: { xs: 1, sm: 2 }, display: { sm: 'none' }, minWidth: 44, minHeight: 44 }}
           >
             <MenuIcon />
           </IconButton>
@@ -331,9 +366,11 @@ export const Layout: React.FC<LayoutProps> = ({
               // telemetry-settings routes to unified Settings page
               { text: 'Settings', value: 'telemetry-settings' },
               { text: 'Legal Documents', value: 'legal' },
+              { text: 'Guides', value: 'docs' },
               // Pages contributed by an edition module.
               ...extensions.pages.map((p) => ({ text: p.title, value: p.id })),
               { text: 'Compare Scans', value: 'scan-diff' },
+              { text: 'Inventory report', value: 'inventory-report' },
             ].find(
               (item) => item.value === currentPage
             )?.text || (orgProfile?.name || 'NETMapper')}
@@ -347,7 +384,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 label={`Scanning: ${scanProgress.done}/${scanProgress.total} (${scanProgress.percent}%)`}
                 color="secondary"
                 size="small"
-                sx={{ mr: 2, fontWeight: 600 }}
+                sx={{ mr: { xs: 1, sm: 2 }, fontWeight: 600, maxWidth: { xs: 132, sm: 'none' } }}
               />
             </Tooltip>
           )}
@@ -368,7 +405,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 color="warning"
                 size="small"
                 onClick={() => setUpdateModalOpen(true)}
-                sx={{ mr: 2, fontWeight: 600, cursor: 'pointer' }}
+                sx={{ mr: { xs: 1, sm: 2 }, fontWeight: 600, cursor: 'pointer', maxWidth: { xs: 132, sm: 'none' } }}
                 aria-label={`Update available: ${updateCheck.latest_version}`}
               />
             </Tooltip>
@@ -387,6 +424,12 @@ export const Layout: React.FC<LayoutProps> = ({
                 />
               }
               label={mode === 'dark' ? 'Dark' : 'Light'}
+              // Phones: the switch without its word, so the top bar fits
+              // 360 px. The input keeps its aria-label.
+              sx={{
+                mr: { xs: 0, sm: 2 },
+                '& .MuiFormControlLabel-label': { display: { xs: 'none', sm: 'inline' } },
+              }}
             />
           </Tooltip>
           {username && (
@@ -398,7 +441,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 aria-controls={userMenuOpen ? 'user-menu' : undefined}
                 aria-haspopup="true"
                 aria-expanded={userMenuOpen ? 'true' : undefined}
-                sx={{ ml: 2 }}
+                sx={{ ml: { xs: 0, sm: 2 } }}
               >
                 <Avatar
                   sx={{
@@ -449,12 +492,14 @@ export const Layout: React.FC<LayoutProps> = ({
               </ListItemIcon>
               <ListItemText primary="Change password" />
             </MenuItem>
-            <MenuItem onClick={handleAISettings}>
-              <ListItemIcon>
-                <AISettingsIcon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText primary="AI settings" />
-            </MenuItem>
+            {canQueryAi && (
+              <MenuItem onClick={handleAISettings}>
+                <ListItemIcon>
+                  <AISettingsIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary="AI settings" />
+              </MenuItem>
+            )}
             {/* Security entry -> #/two-factor (TOTP 2FA setup) */}
             <MenuItem onClick={handleSecurity}>
               <ListItemIcon>
@@ -469,19 +514,53 @@ export const Layout: React.FC<LayoutProps> = ({
               </ListItemIcon>
               <ListItemText primary="Privacy & Telemetry" secondary="Opt-in usage stats" />
             </MenuItem>
-            {/* Admin-only entries */}
-            <MenuItem onClick={handleRetiredAssets}>
-              <ListItemIcon>
-                <RetiredIcon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText primary="Retired Assets" secondary="Admin" />
-            </MenuItem>
-            <MenuItem onClick={handleAnomalyResults}>
-              <ListItemIcon>
-                <AnomalyIcon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText primary="Anomaly Results" secondary="Admin" />
-            </MenuItem>
+            {/* First-run guide - reopens the guide dialog at any time */}
+            {firstRunGuide && (
+              <MenuItem onClick={handleOpenGuide} data-testid="user-menu-first-run-guide">
+                <ListItemIcon>
+                  <GuideIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary="First-run guide" secondary="Setup steps and links" />
+              </MenuItem>
+            )}
+            {/* Admin-only entries (their API routes need the admin role).
+                A MUI Menu takes no Fragment children, so each is gated. */}
+            {isAdmin && (
+              <MenuItem onClick={handleRetiredAssets}>
+                <ListItemIcon>
+                  <RetiredIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary="Retired Assets" secondary="Admin" />
+              </MenuItem>
+            )}
+            {isAdmin && (
+              <MenuItem onClick={handleAnomalyResults}>
+                <ListItemIcon>
+                  <AnomalyIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary="Anomaly Results" secondary="Admin" />
+              </MenuItem>
+            )}
+            <Divider />
+            <ListSubheader id="density-menu-label" sx={{ lineHeight: '32px' }}>
+              Table density
+            </ListSubheader>
+            {DENSITY_CHOICES.map((choice) => (
+              <MenuItem
+                key={choice.value}
+                role="menuitemradio"
+                aria-checked={density === choice.value}
+                aria-describedby="density-menu-label"
+                onClick={() => setDensity(choice.value)}
+                data-testid={`density-${choice.value}`}
+              >
+                <ListItemIcon>
+                  {density === choice.value && <CheckIcon fontSize="small" />}
+                </ListItemIcon>
+                <ListItemText primary={choice.label} secondary={choice.hint} />
+              </MenuItem>
+            ))}
+            {onLogout && <Divider />}
             {onLogout && (
               <MenuItem onClick={handleLogoutClick}>
                 <ListItemIcon>
@@ -543,7 +622,10 @@ export const Layout: React.FC<LayoutProps> = ({
         }}
       >
         {children}
+        {/* "NETMapper <version>, printed <date>": on paper only. */}
+        <PrintFooter />
       </Box>
+      <BackToTop />
       {username && (
         <ChangePasswordDialog
           open={changePasswordOpen}

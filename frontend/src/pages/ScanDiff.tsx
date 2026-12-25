@@ -21,10 +21,18 @@ import {
   Paper,
   Typography,
 } from '@mui/material';
+import {
+  AddCircleOutlineOutlined as AddedIcon,
+  RemoveCircleOutlineOutlined as RemovedIcon,
+  SwapHoriz as MovedIcon,
+} from '@mui/icons-material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
+import { MONO_CLASS } from '../theme/tokens';
 import { scanDiffApi } from '../services/api';
 import type { ScanDiffDevice, ScanDiffMoved, ScanDiffResponse, ScanProgress } from '../types';
 import { ScanDiffPicker, type ScanPickerValue } from '../components/ScanDiffPicker';
+import { EmptyState } from '../components/EmptyState';
+import { useStartScanAction } from '../hooks/useScanAction';
 
 // ---------------------------------------------------------------------------
 // Minimal local fetch for /scan-history (read-only, no CSRF needed).
@@ -68,19 +76,20 @@ async function fetchScanHistory(limit = 100): Promise<ScanProgress[]> {
 // ---------------------------------------------------------------------------
 
 const addedRemovedColumns: GridColDef<ScanDiffDevice>[] = [
-  { field: 'mac_address', headerName: 'MAC', flex: 1, minWidth: 130 },
-  { field: 'ip_address', headerName: 'IP', flex: 1, minWidth: 120, valueGetter: (value) => value ?? '-' },
+  { field: 'mac_address', headerName: 'MAC', flex: 1, minWidth: 130, cellClassName: MONO_CLASS },
+  { field: 'ip_address', headerName: 'IP', flex: 1, minWidth: 120, cellClassName: MONO_CLASS, valueGetter: (value) => value ?? '-' },
   { field: 'switch_name', headerName: 'Switch', flex: 1, minWidth: 120, valueGetter: (value) => value ?? '-' },
-  { field: 'port', headerName: 'Port', flex: 0.7, minWidth: 80, valueGetter: (value) => value ?? '-' },
+  { field: 'port', headerName: 'Port', flex: 0.7, minWidth: 80, cellClassName: MONO_CLASS, valueGetter: (value) => value ?? '-' },
 ];
 
 const movedColumns: GridColDef<ScanDiffMoved>[] = [
-  { field: 'mac_address', headerName: 'MAC', flex: 1, minWidth: 130 },
+  { field: 'mac_address', headerName: 'MAC', flex: 1, minWidth: 130, cellClassName: MONO_CLASS },
   {
     field: 'old_port',
     headerName: 'From Port',
     flex: 0.8,
     minWidth: 90,
+    cellClassName: MONO_CLASS,
     valueGetter: (value) => value ?? '-',
   },
   {
@@ -88,9 +97,20 @@ const movedColumns: GridColDef<ScanDiffMoved>[] = [
     headerName: 'To Port',
     flex: 0.8,
     minWidth: 90,
+    cellClassName: MONO_CLASS,
     valueGetter: (value) => value ?? '-',
   },
 ];
+
+// Panel tone: the status fill as header band, the status colour for text
+// and an icon, so the panel title is not told apart by colour alone.
+type DiffTone = 'success' | 'error' | 'warning';
+
+const TONE_ICON: Record<DiffTone, React.ReactElement> = {
+  success: <AddedIcon fontSize="small" />,
+  error: <RemovedIcon fontSize="small" />,
+  warning: <MovedIcon fontSize="small" />,
+};
 
 // ---------------------------------------------------------------------------
 // Panel component - one column (Added / Removed / Moved).
@@ -100,7 +120,7 @@ interface DiffPanelProps<R extends { id: number }> {
   count: number;
   rows: R[];
   columns: GridColDef<R>[];
-  headerColor: string;
+  tone: DiffTone;
 }
 
 function DiffPanel<R extends { id: number }>({
@@ -108,30 +128,36 @@ function DiffPanel<R extends { id: number }>({
   count,
   rows,
   columns,
-  headerColor,
+  tone,
 }: DiffPanelProps<R>) {
   return (
     <Paper
       variant="outlined"
-      sx={{ flex: '1 1 300px', minWidth: 280, display: 'flex', flexDirection: 'column' }}
+      sx={{
+        flex: '1 1 300px',
+        minWidth: 280,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+      }}
     >
       <Box
+        data-testid={`diff-panel-header-${tone}`}
         sx={{
           px: 2,
           py: 1,
-          background: headerColor,
-          borderRadius: '4px 4px 0 0',
+          bgcolor: `${tone}.light`,
+          color: `${tone}.main`,
           display: 'flex',
           alignItems: 'center',
           gap: 1,
         }}
       >
-        <Typography variant="subtitle2" color="white" sx={{
-          fontWeight: 700
-        }}>
+        {TONE_ICON[tone]}
+        <Typography variant="subtitle2" component="h2" sx={{ color: 'inherit' }}>
           {title}
         </Typography>
-        <Typography variant="subtitle2" color="white">
+        <Typography variant="subtitle2" component="span" sx={{ color: 'inherit' }}>
           ({count})
         </Typography>
       </Box>
@@ -168,6 +194,8 @@ export const ScanDiff: React.FC<ScanDiffProps> = ({
     aId: initialAId,
     bId: initialBId,
   });
+  // "Start Scan" for the empty state (undefined without scan:trigger).
+  const scanAction = useStartScanAction();
 
   // Scan history for the picker selects.
   const [scans, setScans] = useState<ScanProgress[]>([]);
@@ -275,22 +303,27 @@ export const ScanDiff: React.FC<ScanDiffProps> = ({
           scans={scans}
         />
       )}
-      {/* Empty state - no ids selected */}
+      {/* Empty state: fewer than two scans in the history, or no pair picked */}
       {!diffLoading && !diffResult && !diffError && (
-        <Box
-          data-testid="empty-state"
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            minHeight: 200,
-            color: 'text.secondary',
-          }}
-        >
-          <Typography variant="body1">
-            Select Scan A and Scan B above to compare them.
-          </Typography>
-        </Box>
+        !scansLoading && !scansError && scans.length < 2 ? (
+          <EmptyState
+            drawing="scan"
+            title={scans.length === 0 ? 'No scans yet' : 'Only one scan so far'}
+            description={
+              scans.length === 0
+                ? 'A comparison needs two scans. Each scan adds a row to the scan history.'
+                : 'Run one more scan, then compare the two.'
+            }
+            action={scanAction}
+          />
+        ) : (
+          <EmptyState
+            compact
+            drawing="scan"
+            title="Pick two scans"
+            description="Select Scan A and Scan B above to compare them."
+          />
+        )
       )}
       {/* Loading diff */}
       {diffLoading && (
@@ -329,21 +362,21 @@ export const ScanDiff: React.FC<ScanDiffProps> = ({
               count={diffResult.added.length}
               rows={diffResult.added}
               columns={addedRemovedColumns}
-              headerColor="#388e3c"
+              tone="success"
             />
             <DiffPanel<ScanDiffDevice>
               title="Removed"
               count={diffResult.removed.length}
               rows={diffResult.removed}
               columns={addedRemovedColumns}
-              headerColor="#c62828"
+              tone="error"
             />
             <DiffPanel<ScanDiffMoved>
               title="Moved"
               count={diffResult.moved.length}
               rows={diffResult.moved}
               columns={movedColumns}
-              headerColor="#f57c00"
+              tone="warning"
             />
           </Box>
 

@@ -2,7 +2,7 @@
 // Includes SSH key auth UI (auth_method radio + key fields + has_ssh_key chip).
 // Column definitions live in Switches.columns.ts; ImportDialog lives in Switches.dialog.tsx.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -39,10 +39,13 @@ import {
   Refresh as RefreshIcon,
   PlayArrow as ScanIcon,
   Key as KeyIcon,
-  HelpOutlined as HelpIcon,
+  // Book icon for the help panel; the "?" next to the title is the hint.
+  MenuBookOutlined as HelpIcon,
   RotateRight as RotateIcon,
 } from '@mui/icons-material';
 import { ContextHelpDrawer } from '../components/ContextHelpDrawer';
+import { subscribeAddSwitch, takeAddSwitchRequest } from '../services/paletteHandoff';
+import { FeatureHint } from '../components/FeatureHint';
 import { PageTour } from '../components/PageTour';
 import { EmptyState } from '../components/EmptyState';
 import { PageSettingsLink } from '../components/PageSettingsLink';
@@ -51,6 +54,7 @@ import { DataGrid, type GridRowSelectionModel } from '@mui/x-data-grid';
 import { sshHostKeyApi, switchApi, switchRotationApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { useToast } from '../hooks/useToast';
+import { usePermissions } from '../hooks/usePermissions';
 import type { Switch, SwitchInput, EntityStatus, SshHostKeyRefusal } from '../types';
 import { DEVICE_TYPES, sshHostKeyRefusalFrom } from '../types';
 import { formatDistanceToNow } from 'date-fns';
@@ -60,6 +64,10 @@ import { StatusChip } from '../components/StatusChip';
 import { SshHostKeyStatusChip } from '../components/SshHostKeyStatusChip';
 import { STATUS_FILTER_OPTIONS } from '../components/statusChipOptions';
 import { hostKeyActionError, hostKeyErrorText } from '../utils/sshHostKey';
+import { MONO_CLASS } from '../theme/tokens';
+import { PrintButton } from '../components/print/PrintButton';
+import { PrintTable } from '../components/print/PrintTable';
+import { SWITCH_PRINT_COLUMNS } from '../components/print/printColumns';
 
 interface SwitchesProps {
   /** Whether a scan is currently in-flight (controls button disabled state). */
@@ -81,6 +89,10 @@ export const Switches: React.FC<SwitchesProps> = ({
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const pushToast = useToast();
+  // Hide what the user cannot run; the API still checks every request.
+  const { can } = usePermissions();
+  const canWrite = can('switches:write');
+  const canScan = can('scan:trigger');
 
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -134,7 +146,7 @@ export const Switches: React.FC<SwitchesProps> = ({
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [tourActive, setTourActive] = useState(false);
-  const switchesTourSteps = getTourForPage('switches') ?? [];
+  const switchesTourSteps = getTourForPage('switches', can) ?? [];
 
   // Auto-fire the tour on first visit.
   useEffect(() => {
@@ -184,6 +196,26 @@ export const Switches: React.FC<SwitchesProps> = ({
     setHostKeyRefusal(null);
     setDialogOpen(true);
   };
+
+  // "Add switch" in the command palette (services/paletteHandoff.ts): open
+  // the dialog when the page loads with a request, or when one arrives
+  // while the page is open.
+  const openAddDialogRef = useRef(handleOpenDialog);
+  useEffect(() => {
+    openAddDialogRef.current = handleOpenDialog;
+  });
+  useEffect(() => {
+    if (!canWrite) return;
+    const openIfRequested = () => {
+      if (takeAddSwitchRequest()) openAddDialogRef.current();
+    };
+    const timer = setTimeout(openIfRequested, 0);
+    const unsubscribe = subscribeAddSwitch(openIfRequested);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [canWrite]);
 
   const handleCloseDialog = () => {
     setDialogOpen(false);
@@ -371,9 +403,10 @@ export const Switches: React.FC<SwitchesProps> = ({
         onEdit: handleOpenDialog,
         onDelete: handleDelete,
         onOpenDetail: onNavigateToDetail ? (sw) => onNavigateToDetail(sw.id) : undefined,
+        canWrite,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [canWrite],
   );
 
   if (error) {
@@ -387,20 +420,35 @@ export const Switches: React.FC<SwitchesProps> = ({
     );
   }
 
+  // One empty state for the grid and the mobile cards: no switches at all
+  // (Add Switch when allowed), or none matching the status filter.
+  const renderEmptyState = (compact: boolean) =>
+    (switches?.length ?? 0) > 0 && statusFilter !== 'all' ? (
+      <EmptyState
+        compact={compact}
+        drawing="search"
+        title="No switches match the filter"
+        description="Choose another status to see more switches."
+      />
+    ) : (
+      <EmptyState
+        compact={compact}
+        drawing="switch"
+        title="No switches configured"
+        description={
+          canWrite
+            ? 'Add a switch to start scanning your network.'
+            : 'Ask an administrator to add a switch.'
+        }
+        action={
+          canWrite ? { label: 'Add your first switch', onClick: () => handleOpenDialog() } : undefined
+        }
+      />
+    );
+
   const renderMobileCards = () => (
-    <Stack spacing={1.5} data-testid="switch-card-list">
-      {(!filteredSwitches || filteredSwitches.length === 0) && (
-        <Typography
-          align="center"
-          sx={{
-            color: "text.secondary",
-            py: 4
-          }}>
-          {statusFilter === 'all'
-            ? 'No switches configured. Add one with the button above.'
-            : 'No switches match the selected status filter.'}
-        </Typography>
-      )}
+    <Stack spacing={1.5} data-testid="switch-card-list" data-no-print="true">
+      {(!filteredSwitches || filteredSwitches.length === 0) && renderEmptyState(true)}
       {filteredSwitches.map((sw) => (
         <Card key={sw.id} variant="outlined">
           <CardContent sx={{ pb: '12px !important' }}>
@@ -413,12 +461,9 @@ export const Switches: React.FC<SwitchesProps> = ({
               <Box>
                 <Typography variant="subtitle2">{sw.name}</Typography>
                 <Typography
-                  variant="body2"
-                  sx={{
-                    color: "text.secondary",
-                    fontFamily: 'monospace',
-                    fontSize: '0.8rem'
-                  }}>
+                  variant="mono"
+                  component="div"
+                  sx={{ color: "text.secondary" }}>
                   {sw.ip_address}
                 </Typography>
               </Box>
@@ -471,16 +516,20 @@ export const Switches: React.FC<SwitchesProps> = ({
                 mt: 1,
                 gap: 1
               }}>
-              <Tooltip title="Edit switch">
-                <IconButton color="primary" size="small" onClick={() => handleOpenDialog(sw)} aria-label={`Edit switch ${sw.name}`}>
-                  <EditIcon />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Delete switch">
-                <IconButton color="error" size="small" onClick={() => handleDelete(sw.id)} aria-label={`Delete switch ${sw.name}`}>
-                  <DeleteIcon />
-                </IconButton>
-              </Tooltip>
+              {canWrite && (
+                <>
+                  <Tooltip title="Edit switch">
+                    <IconButton color="primary" size="small" onClick={() => handleOpenDialog(sw)} aria-label={`Edit switch ${sw.name}`}>
+                      <EditIcon />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Delete switch">
+                    <IconButton color="error" size="small" onClick={() => handleDelete(sw.id)} aria-label={`Delete switch ${sw.name}`}>
+                      <DeleteIcon />
+                    </IconButton>
+                  </Tooltip>
+                </>
+              )}
             </Box>
           </CardContent>
         </Card>
@@ -497,9 +546,12 @@ export const Switches: React.FC<SwitchesProps> = ({
           alignItems: "center",
           mb: 3
         }}>
-        <Typography variant="h4" component="h1">
-          Switches
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Switches
+          </Typography>
+          <FeatureHint hint="switches" />
+        </Box>
         <Box
           sx={{
             display: "flex",
@@ -521,39 +573,46 @@ export const Switches: React.FC<SwitchesProps> = ({
               <HelpIcon />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Manually trigger a scan of all active switches">
-            <span data-tour="switches-scan">
+          {canScan && (
+            <Tooltip title="Manually trigger a scan of all active switches">
+              <span data-tour="switches-scan">
+                <Button
+                  variant="contained"
+                  color="primary"
+                  startIcon={scanning ? <CircularProgress size={20} color="inherit" /> : <ScanIcon />}
+                  onClick={handleScan}
+                  disabled={scanning}
+                >
+                  {scanning ? 'Scanning...' : 'Start Scan'}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
+          {canWrite && (
+            <Tooltip title="Add a new switch to the inventory" describeChild>
               <Button
                 variant="contained"
-                color="primary"
-                startIcon={scanning ? <CircularProgress size={20} color="inherit" /> : <ScanIcon />}
-                onClick={handleScan}
-                disabled={scanning}
+                startIcon={<AddIcon />}
+                onClick={() => handleOpenDialog()}
+                data-tour="switches-add"
               >
-                {scanning ? 'Scanning...' : 'Start Scan'}
+                Add Switch
               </Button>
-            </span>
-          </Tooltip>
-          <Tooltip title="Add a new switch to the inventory" describeChild>
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => handleOpenDialog()}
-              data-tour="switches-add"
-            >
-              Add Switch
-            </Button>
-          </Tooltip>
-          <Tooltip title="Import switches from a CSV, JSON, or YAML file">
-            <Button
-              variant="outlined"
-              startIcon={<FileUploadIcon />}
-              onClick={() => setImportDialogOpen(true)}
-              data-tour="switches-import"
-            >
-              Import switches
-            </Button>
-          </Tooltip>
+            </Tooltip>
+          )}
+          {canWrite && (
+            <Tooltip title="Import switches from a CSV, JSON, or YAML file">
+              <Button
+                variant="outlined"
+                startIcon={<FileUploadIcon />}
+                onClick={() => setImportDialogOpen(true)}
+                data-tour="switches-import"
+              >
+                Import switches
+              </Button>
+            </Tooltip>
+          )}
+          <PrintButton title="Print the switches of the current filter, or save them as a PDF" />
           <Tooltip title="Refresh the switch list">
             <span>
               <Button
@@ -585,7 +644,7 @@ export const Switches: React.FC<SwitchesProps> = ({
         </Box>
       </Box>
       {/* Bulk rotation action bar */}
-      {!isMobile && selectedRowIds.length > 0 && (
+      {!isMobile && canWrite && selectedRowIds.length > 0 && (
         <Box
           sx={{
             display: 'flex',
@@ -639,18 +698,15 @@ export const Switches: React.FC<SwitchesProps> = ({
           has no row children and fails the axe aria-required-children rule. */}
       {isMobile ? renderMobileCards() : filteredSwitches.length === 0 && !loading ? (
         <Paper sx={{ width: '100%' }} data-tour="switches-grid">
-          <EmptyState
-            title="No switches configured"
-            description="Add a switch to start scanning your network."
-          />
+          {renderEmptyState(false)}
         </Paper>
       ) : (
-        <Paper sx={{ height: 600, width: '100%' }} data-tour="switches-grid">
+        <Paper sx={{ height: 600, width: '100%' }} data-tour="switches-grid" data-no-print="true">
           <DataGrid
             rows={filteredSwitches}
             columns={columns}
             loading={loading}
-            checkboxSelection
+            checkboxSelection={canWrite}
             rowSelectionModel={selectionModel}
             onRowSelectionModelChange={(model: GridRowSelectionModel) => {
               setSelectionModel(model);
@@ -673,6 +729,19 @@ export const Switches: React.FC<SwitchesProps> = ({
           />
         </Paper>
       )}
+      {/* Paper and PDF: all switches of the current filter, by name. */}
+      <PrintTable
+        caption={
+          statusFilter === 'all'
+            ? 'Switches (all)'
+            : `Switches (filter: status ${statusFilter})`
+        }
+        columns={SWITCH_PRINT_COLUMNS}
+        rows={[...filteredSwitches].sort((a, b) => a.name.localeCompare(b.name))}
+        rowKey={(s) => s.id}
+        emptyText="No switches match the filter."
+        data-testid="switches-print-table"
+      />
       {/* Batch import dialog */}
       <ImportDialog
         open={importDialogOpen}
@@ -695,14 +764,14 @@ export const Switches: React.FC<SwitchesProps> = ({
               </Typography>
               <Typography variant="body2">
                 Endpoint:{' '}
-                <Box component="span" sx={{ fontFamily: 'monospace' }}>
+                <Box component="span" className={MONO_CLASS}>
                   {hostKeyRefusal.host}:{hostKeyRefusal.port}
                 </Box>
               </Typography>
               {hostKeyRefusal.trusted_fingerprint && (
                 <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>
                   Trusted key:{' '}
-                  <Box component="span" sx={{ fontFamily: 'monospace' }}>
+                  <Box component="span" className={MONO_CLASS}>
                     {hostKeyRefusal.trusted_fingerprint}
                   </Box>
                 </Typography>
@@ -712,7 +781,8 @@ export const Switches: React.FC<SwitchesProps> = ({
                   Presented key{hostKeyRefusal.key_type ? ` (${hostKeyRefusal.key_type})` : ''}:{' '}
                   <Box
                     component="span"
-                    sx={{ fontFamily: 'monospace', fontWeight: 600 }}
+                    className={MONO_CLASS}
+                    sx={{ fontWeight: 600 }}
                     data-testid="add-switch-presented-fp"
                   >
                     {hostKeyRefusal.fingerprint}

@@ -664,7 +664,7 @@ class TestAlertRuleThrottle:
             "/alert-rules",
             json={
                 "name": "Throttled Rule",
-                "alert_type": "test",
+                "alert_type": "device.new",
                 "severity": "info",
                 "notification_channel_ids": [],
                 "throttle_per_minute": 3,
@@ -681,7 +681,7 @@ class TestAlertRuleThrottle:
             "/alert-rules",
             json={
                 "name": "Bad Rule",
-                "alert_type": "test",
+                "alert_type": "device.new",
                 "severity": "info",
                 "notification_channel_ids": [],
                 "throttle_per_minute": 0,
@@ -695,7 +695,7 @@ class TestAlertRuleThrottle:
             "/alert-rules",
             json={
                 "name": "Unthrottled Rule",
-                "alert_type": "test",
+                "alert_type": "device.new",
                 "severity": "info",
                 "notification_channel_ids": [],
                 "throttle_per_minute": None,

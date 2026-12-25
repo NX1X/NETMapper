@@ -1,9 +1,11 @@
 // Advanced Settings page: every operator-tunable knob, grouped.
 //
 // Consumes GET /admin/settings and PUT /admin/settings. The backend resolves
-// each value as environment variable, then stored row, then default; a row it
-// reports as pinned_by_env is rendered read-only, because a write would be
-// accepted into the database and then ignored, which is worse than refusing.
+// each value as stored row, then environment variable, then default: a value
+// saved here wins, and .env gives the start value. A field its env var sets
+// stays editable and says so; "Use .env value" sends null, which clears the
+// stored row. With NETMAPPER_SETTINGS_ENV_LOCK on, the env var wins instead:
+// the API reports the row as pinned_by_env and it is rendered read-only.
 //
 // Saving sends only the fields that changed, and the API applies all of them
 // or none, so a validation error never leaves half a form applied.
@@ -42,8 +44,10 @@ import {
 } from '@mui/icons-material';
 import { adminSettingsApi, auditLogApi } from '../services/api';
 import type { AdminSetting } from '../services/api';
+import { FeatureHint } from '../components/FeatureHint';
 
-// null marks a secret the operator asked to remove.
+// null marks a stored value the operator asked to clear: a secret to remove,
+// or a plain setting to put back to its .env value or the default.
 type DraftValue = number | boolean | string | null;
 type Draft = Record<string, DraftValue>;
 
@@ -79,14 +83,79 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 /**
  * The value to send for a secret, or undefined when there is nothing to send.
- * A typed value replaces the secret; null (Remove) clears it, if one is set.
+ * A typed value replaces the secret; null (Remove) clears the stored one.
  */
 function secretPending(setting: AdminSetting, draft: DraftValue | undefined): string | undefined {
   if (draft === undefined) return undefined;
-  if (draft === null) return setting.is_set ? '' : undefined;
+  if (draft === null) return setting.source === 'database' ? '' : undefined;
   const text = String(draft);
   return text.trim() === '' ? undefined : text;
 }
+
+/** The value in force once the stored row is cleared: the .env value, else the default. */
+function baseValue(setting: AdminSetting): AdminSetting['value'] {
+  if (setting.env_set && setting.env_value !== null && setting.env_value !== undefined) {
+    return setting.env_value;
+  }
+  return setting.default;
+}
+
+/** True when the env var gives the start value and a value saved here wins. */
+function envEditable(setting: AdminSetting): boolean {
+  return Boolean(setting.env_set) && !setting.pinned_by_env;
+}
+
+const LOCK_VAR = 'NETMAPPER_SETTINGS_ENV_LOCK';
+
+/**
+ * The line under a field that its env var sets. It says which value wins, or
+ * that the lock makes the field read-only. Nothing for a field .env leaves alone.
+ */
+const EnvNote: React.FC<{
+  setting: AdminSetting;
+  dirty: boolean;
+  clearing: boolean;
+  onUseEnv: () => void;
+  onKeep: () => void;
+}> = ({ setting, dirty, clearing, onUseEnv, onKeep }) => {
+  if (setting.pinned_by_env) {
+    return (
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        sx={{ display: 'block' }}
+        data-testid={`env-note-${setting.key}`}
+      >
+        Set in .env as {setting.env_var}. Locked by {LOCK_VAR}.
+      </Typography>
+    );
+  }
+  if (!setting.env_set) return null;
+  const overrides = setting.source === 'database';
+  const envShown =
+    !setting.secret && setting.env_value !== null && setting.env_value !== undefined;
+  return (
+    <Box
+      sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}
+      data-testid={`env-note-${setting.key}`}
+    >
+      <Typography variant="caption" color="text.secondary">
+        Set in .env as {setting.env_var}. A value saved here wins.
+        {overrides && envShown && ` Overrides .env value ${String(setting.env_value)}.`}
+      </Typography>
+      {overrides && !dirty && (
+        <Button size="small" onClick={onUseEnv} sx={{ py: 0 }}>
+          Use .env value
+        </Button>
+      )}
+      {overrides && clearing && (
+        <Button size="small" color="inherit" onClick={onKeep} sx={{ py: 0 }}>
+          Keep saved value
+        </Button>
+      )}
+    </Box>
+  );
+};
 
 interface RowProps {
   setting: AdminSetting;
@@ -99,6 +168,8 @@ const SecretRow: React.FC<RowProps> = ({ setting, draft, onChange }) => {
   const disabled = setting.pinned_by_env;
   const removing = draft === null;
   const dirty = secretPending(setting, draft) !== undefined;
+  // Only a stored secret can be removed; one that comes from .env stays.
+  const canRemove = setting.source === 'database' && !disabled;
   return (
     <Box
       sx={{
@@ -124,7 +195,7 @@ const SecretRow: React.FC<RowProps> = ({ setting, draft, onChange }) => {
           />
           {setting.pinned_by_env && (
             <Tooltip
-              title={`Set by ${setting.env_var} in the environment. Remove it from .env and restart to edit this here.`}
+              title={`Set by ${setting.env_var} in the environment and locked by ${LOCK_VAR}. Remove it from .env and restart to edit this here.`}
             >
               <Chip
                 size="small"
@@ -134,15 +205,29 @@ const SecretRow: React.FC<RowProps> = ({ setting, draft, onChange }) => {
               />
             </Tooltip>
           )}
-          {removing && dirty && <Chip size="small" label="will be removed" color="warning" />}
+          {removing && dirty && (
+            <Chip
+              size="small"
+              label={setting.env_set ? 'will use .env value' : 'will be removed'}
+              color="warning"
+            />
+          )}
           {!removing && dirty && <Chip size="small" label="unsaved" color="warning" />}
         </Box>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           {setting.help}
         </Typography>
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
           {setting.env_var}
         </Typography>
+        {/* The Keep button beside the field undoes a removal. */}
+        <EnvNote
+          setting={setting}
+          dirty={dirty}
+          clearing={false}
+          onUseEnv={() => onChange(setting.key, null)}
+          onKeep={() => onChange(setting.key, '')}
+        />
       </Box>
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -157,7 +242,9 @@ const SecretRow: React.FC<RowProps> = ({ setting, draft, onChange }) => {
           onChange={(e) => onChange(setting.key, e.target.value)}
           slotProps={{ htmlInput: { 'aria-label': setting.label } }}
         />
-        {setting.is_set && !disabled && (
+        {/* With .env set, the "Use .env value" action under the help text
+            does the same thing, so Remove is only for a token without one. */}
+        {canRemove && (!setting.env_set || removing) ? (
           <Button
             size="small"
             color={removing ? 'inherit' : 'error'}
@@ -165,7 +252,7 @@ const SecretRow: React.FC<RowProps> = ({ setting, draft, onChange }) => {
           >
             {removing ? 'Keep' : 'Remove'}
           </Button>
-        )}
+        ) : null}
       </Box>
     </Box>
   );
@@ -177,14 +264,24 @@ const SecretRow: React.FC<RowProps> = ({ setting, draft, onChange }) => {
  * changed, so the registry does not become a second source of truth.
  */
 const AuditRetentionCard: React.FC = () => {
-  const [info, setInfo] = useState<{ days: number; source: string } | null>(null);
+  const [info, setInfo] = useState<{
+    days: number;
+    source: string;
+    envLocked: boolean;
+  } | null>(null);
 
   useEffect(() => {
     let alive = true;
     void (async () => {
       try {
         const res = await auditLogApi.getRetention();
-        if (alive) setInfo({ days: res.retention_days, source: res.source });
+        if (alive) {
+          setInfo({
+            days: res.retention_days,
+            source: res.source,
+            envLocked: Boolean(res.env_locked),
+          });
+        }
       } catch {
         // Show the link without the value; the Logs page reports the error.
       }
@@ -196,7 +293,9 @@ const AuditRetentionCard: React.FC = () => {
 
   const sourceText =
     info?.source === 'env'
-      ? 'set by NETMAPPER_AUDIT_RETENTION_DAYS in .env'
+      ? info.envLocked
+        ? `set by NETMAPPER_AUDIT_RETENTION_DAYS in .env, locked by ${LOCK_VAR}`
+        : 'set by NETMAPPER_AUDIT_RETENTION_DAYS in .env'
       : info?.source === 'db'
         ? 'set in Settings > Logs'
         : 'default';
@@ -218,8 +317,8 @@ const AuditRetentionCard: React.FC = () => {
       >
         <Box>
           <Typography variant="body2" color="text.secondary">
-            Managed on the Logs page. Resolves from NETMAPPER_AUDIT_RETENTION_DAYS,
-            then the Logs page value, then 90 days.
+            Managed on the Logs page. A value saved there wins over
+            NETMAPPER_AUDIT_RETENTION_DAYS. The default is 90 days.
           </Typography>
           {info && (
             <Typography variant="body2" sx={{ mt: 0.5 }}>
@@ -239,10 +338,17 @@ const SettingRow: React.FC<RowProps> = ({ setting, draft, onChange, onReset }) =
   if (setting.secret) {
     return <SecretRow setting={setting} draft={draft} onChange={onChange} onReset={onReset} />;
   }
-  const current = draft !== undefined && draft !== null ? draft : (setting.value ?? '');
-  const dirty = draft !== undefined && !sameValue(draft, setting.value);
+  // A null draft clears the stored value: show what will then be in force.
+  const clearing = draft === null;
+  const current =
+    draft === undefined ? (setting.value ?? '') : clearing ? (baseValue(setting) ?? '') : draft;
+  const dirty =
+    draft !== undefined && (clearing ? setting.source === 'database' : !sameValue(draft, setting.value));
   const atDefault = sameValue(current, setting.default);
   const disabled = setting.pinned_by_env;
+  // The reset affordance on a stored value. With .env set, "Use .env value"
+  // in the note under the help text does that job instead.
+  const canReset = setting.source === 'database' && !dirty && !disabled && !envEditable(setting);
 
   const label = (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
@@ -251,7 +357,7 @@ const SettingRow: React.FC<RowProps> = ({ setting, draft, onChange, onReset }) =
       </Typography>
       {setting.pinned_by_env && (
         <Tooltip
-          title={`Set by ${setting.env_var} in the environment. Remove it from .env and restart to edit this here.`}
+          title={`Set by ${setting.env_var} in the environment and locked by ${LOCK_VAR}. Remove it from .env and restart to edit this here.`}
         >
           <Chip
             size="small"
@@ -272,7 +378,13 @@ const SettingRow: React.FC<RowProps> = ({ setting, draft, onChange, onReset }) =
           />
         </Tooltip>
       )}
-      {dirty && <Chip size="small" label="unsaved" color="warning" />}
+      {dirty && (
+        <Chip
+          size="small"
+          label={clearing ? (setting.env_set ? 'will use .env value' : 'will reset') : 'unsaved'}
+          color="warning"
+        />
+      )}
     </Box>
   );
 
@@ -292,10 +404,17 @@ const SettingRow: React.FC<RowProps> = ({ setting, draft, onChange, onReset }) =
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           {setting.help}
         </Typography>
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
           {setting.env_var}
           {!atDefault && ` · default ${String(setting.default)}`}
         </Typography>
+        <EnvNote
+          setting={setting}
+          dirty={dirty}
+          clearing={clearing && dirty}
+          onUseEnv={() => onChange(setting.key, null)}
+          onKeep={() => onChange(setting.key, setting.value)}
+        />
       </Box>
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -335,7 +454,7 @@ const SettingRow: React.FC<RowProps> = ({ setting, draft, onChange, onReset }) =
                 </MenuItem>
               ))}
             </TextField>
-            {setting.source === 'database' && !dirty && !disabled && (
+            {canReset && (
               <Tooltip title="Reset to the default">
                 <Button
                   size="small"
@@ -363,7 +482,7 @@ const SettingRow: React.FC<RowProps> = ({ setting, draft, onChange, onReset }) =
                 ...(setting.type === 'float' ? { step: 0.1 } : {}),
               },
               input:
-                setting.source === 'database' && !dirty
+                canReset
                   ? {
                       endAdornment: (
                         <InputAdornment position="end">
@@ -421,7 +540,12 @@ export const AdvancedSettings: React.FC = () => {
   const onReset = useCallback(
     (key: string) => {
       const setting = settings?.find((s) => s.key === key);
-      if (setting) setDraft((prev) => ({ ...prev, [key]: setting.default }));
+      // With .env set (and not locked), "reset" means back to the .env value:
+      // null clears the stored row. Otherwise send the default, which the API
+      // also stores as "no row".
+      if (setting) {
+        setDraft((prev) => ({ ...prev, [key]: envEditable(setting) ? null : setting.default }));
+      }
     },
     [settings],
   );
@@ -435,6 +559,9 @@ export const AdvancedSettings: React.FC = () => {
       if (s.secret) {
         const send = secretPending(s, d);
         if (send !== undefined) out[s.key] = send;
+      } else if (d === null) {
+        // Clear the stored value; nothing to clear when none is stored.
+        if (s.source === 'database') out[s.key] = null;
       } else if (d !== undefined && !sameValue(d, s.value)) {
         out[s.key] = d;
       }
@@ -484,6 +611,8 @@ export const AdvancedSettings: React.FC = () => {
     return [...map.entries()].sort((a, b) => groupRank(a[0]) - groupRank(b[0]));
   }, [settings]);
 
+  // Only settings the lock makes read-only. A field .env merely starts is
+  // still editable here, so it is not counted.
   const pinnedCount = (settings ?? []).filter((s) => s.pinned_by_env).length;
 
   return (
@@ -499,11 +628,14 @@ export const AdvancedSettings: React.FC = () => {
         }}
       >
         <Box>
-          <Typography variant="h6">Advanced</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <Typography variant="h6">Advanced</Typography>
+            <FeatureHint hint="advanced-settings" label="About Advanced settings" />
+          </Box>
           <Typography variant="body2" color="text.secondary">
             Operational settings. You do not need to edit <code>.env</code> to
-            change these. A value set in <code>.env</code> still wins and is shown
-            read-only here.
+            change these. A value in <code>.env</code> is the start value, and a
+            value saved here wins over it.
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
@@ -533,10 +665,10 @@ export const AdvancedSettings: React.FC = () => {
 
       {pinnedCount > 0 && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          {pinnedCount} setting{pinnedCount === 1 ? ' is' : 's are'} pinned by
-          environment variables in this deployment and cannot be changed here.
-          Remove the variable from <code>.env</code> and restart to manage it in the
-          UI.
+          {pinnedCount} setting{pinnedCount === 1 ? ' is' : 's are'} locked by{' '}
+          <code>{LOCK_VAR}</code>: the <code>.env</code> value wins and cannot be
+          changed here. Remove the variable from <code>.env</code>, or turn the
+          lock off, and restart to manage it in the UI.
         </Alert>
       )}
 

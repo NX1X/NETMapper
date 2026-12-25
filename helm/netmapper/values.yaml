@@ -228,14 +228,15 @@ networkPolicy:
   #         kubernetes.io/metadata.name: monitoring
 
 # --- App config ------------------------------------------------------------
-env:
+env: {}
   # The chart sets these itself and ignores them in this map:
   # NETMAPPER_ENV (always "production", secret gate on), DATABASE_URL,
   # DATABASE_MIGRATION_URL, NETMAPPER_SKIP_MIGRATIONS,
   # NETMAPPER_FORWARDED_ALLOW_IPS, NETMAPPER_BASE_URL,
   # NETMAPPER_METRICS_TOKEN, NETMAPPER_ENCRYPTION_KEY, NETMAPPER_JWT_SECRET.
-  # Scheduler runs in this replica (per the single-replica caveat above).
-  NETMAPPER_SCHEDULER_ENABLED: "true"
+  # Scheduled scans are on by default (per the single-replica caveat above,
+  # they run in this replica). To turn them off, use Settings > Advanced or:
+  # NETMAPPER_SCHEDULER_ENABLED: "false"
   # Optional: DHCP visibility via Kea Control Agent. Leave unset to
   # disable the feature (the backend returns 503 from /dhcp/leases).
   # DHCP_KEA_URL: "http://kea-ca:8000/"

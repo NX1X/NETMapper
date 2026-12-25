@@ -129,6 +129,13 @@ _SQLITE_MODE = not _POSTGRES_MODE  # default when NETMAPPER_TEST_DB is unset
 # this variable with monkeypatch.
 os.environ["NETMAPPER_TESTING"] = "1"
 
+# Scheduled scans are on by default in production. Keep them off for the
+# whole run, so the startup event never registers persisted ScanSchedule rows
+# as APScheduler jobs. A plain assignment, not setdefault: a developer shell
+# that exports the variable as true must not leak into the suite. Tests that
+# need the flag on or unset change it with monkeypatch.
+os.environ["NETMAPPER_SCHEDULER_ENABLED"] = "false"
+
 if _SQLITE_MODE:
     # Set the bypass flag and the in-memory URL BEFORE database.py is
     # imported anywhere (either by this module or by test files).

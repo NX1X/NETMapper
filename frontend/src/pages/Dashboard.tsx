@@ -25,6 +25,8 @@ import {
   Tooltip,
   Typography,
   Alert,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import {
   Close as CloseIcon,
@@ -36,22 +38,32 @@ import {
   PlayArrow as ScanIcon,
   Tune as CustomizeIcon,
   RestartAlt as ResetIcon,
-  HelpOutlined as HelpIcon,
+  // The "?" next to the title is the feature hint; the help panel and tour
+  // button uses a book icon so the two do not look the same.
+  MenuBookOutlined as HelpIcon,
 } from '@mui/icons-material';
 import { ContextHelpDrawer } from '../components/ContextHelpDrawer';
+import { FeatureHint } from '../components/FeatureHint';
 import { DeviceMixCard } from '../components/DeviceMixCard';
 import { PageTour } from '../components/PageTour';
 import { getTourForPage, isTourSeen } from '../hooks/usePageTours';
+import { usePermissions } from '../hooks/usePermissions';
 import { usePreference } from '../hooks/usePreference';
+import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
+import { useDataviz } from '../theme/dataviz';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend, ResponsiveContainer } from 'recharts';
 import { StatCard } from '../components/StatCard';
 import { SetupStatusWidget } from '../components/SetupStatusWidget';
+import { NewSinceCard } from '../components/NewSinceCard';
 import { EmptyState } from '../components/EmptyState';
 import { deviceApi, auditLogApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { useDashboardLayout, type DashboardWidgetDef } from '../hooks/useDashboardLayout';
 import type { DashboardStats, AuditLogRow } from '../types';
 import { RelativeDate } from '../components/RelativeDate';
+import { ChartSummary } from '../components/ChartSummary';
+import { PrintButton } from '../components/print/PrintButton';
+import { Assignment as ReportIcon } from '@mui/icons-material';
 
 // The canonical list of Dashboard widgets, in render order.
 // Widget IDs are stable across releases - renaming an id orphans saved
@@ -65,8 +77,6 @@ const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
   { id: 'devices-per-vlan',  label: 'Devices per VLAN',   description: 'Pie chart of top 10 VLANs + "Other" rollup' },
   { id: 'activity',          label: 'Activity feed',      description: 'Recent audit log entries (admin only)' },
 ];
-
-const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8', '#82CA9D', '#FFC658', '#FF6B9D', '#C084FC', '#FB923C'];
 
 // Devices-per-VLAN can have 100+ entries on a real network; rendering each
 // as a pie slice + legend item turns the card into noise. Show the top N
@@ -191,6 +201,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
     deviceApi.getStats,
     { interval: 10000, enabled: true }
   );
+  const tooltipStyle = useChartTooltipStyle();
+  // Start Scan shows only with scan:trigger; the API checks on its own.
+  const { can } = usePermissions();
+  const canScan = can('scan:trigger');
+  const dv = useDataviz();
+  // Phone width (below sm): KPI tiles in two columns, charts as short lists.
+  const theme = useTheme();
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
 
   // Activity feed - poll recent audit log entries (admin-only).
   // interval=0 means fetch once; no aggressive auto-refresh for an audit feed.
@@ -264,7 +282,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
     await reset();
   }, [reset, setWidgetOrderPref]);
   const [tourActive, setTourActive] = useState(false);
-  const dashboardTourSteps = getTourForPage('dashboard') ?? [];
+  const dashboardTourSteps = getTourForPage('dashboard', can) ?? [];
 
   // Auto-fire the tour on first visit (tour not yet seen).
   // Waits while an onboarding dialog (Welcome modal) is open.
@@ -342,16 +360,24 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
           flexWrap: "wrap",
           gap: 2
         }}>
-        <Typography variant="h4" component="h1">
-          Dashboard
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Dashboard
+          </Typography>
+          <FeatureHint hint="dashboard" />
+        </Box>
         <Box
           data-no-print="true"
-          sx={{
+          sx={(t) => ({
             display: "flex",
             gap: 1,
-            alignItems: "center"
-          }}>
+            alignItems: "center",
+            // Phones: the buttons wrap, each with a 44 px target.
+            flexWrap: "wrap",
+            [t.breakpoints.down('sm')]: {
+              '& .MuiButton-root, & .MuiIconButton-root': { minHeight: 44, minWidth: 44 },
+            },
+          })}>
           <Tooltip title="Page help and tour">
             <IconButton
               onClick={() => setHelpOpen(true)}
@@ -382,21 +408,40 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
               Customize
             </Button>
           </Tooltip>
-          <Tooltip title="Manually trigger a scan of all active switches">
-            <span data-tour="dashboard-start-scan">
+          {canScan && (
+            <Tooltip title="Manually trigger a scan of all active switches">
+              <span data-tour="dashboard-start-scan">
+                <Button
+                  variant="contained"
+                  color="primary"
+                  startIcon={scanning ? <CircularProgress size={20} color="inherit" /> : <ScanIcon />}
+                  onClick={handleScan}
+                  disabled={scanning}
+                >
+                  {scanning ? 'Scanning...' : 'Start Scan'}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
+          <PrintButton title="Print the Dashboard or save it as a PDF" />
+          {onNavigate && (
+            <Tooltip
+              title="One page for an audit or a change window: counts, switches, last scan and open alerts"
+              describeChild
+            >
               <Button
-                variant="contained"
-                color="primary"
-                startIcon={scanning ? <CircularProgress size={20} color="inherit" /> : <ScanIcon />}
-                onClick={handleScan}
-                disabled={scanning}
+                variant="outlined"
+                startIcon={<ReportIcon />}
+                onClick={() => onNavigate('inventory-report')}
               >
-                {scanning ? 'Scanning...' : 'Start Scan'}
+                Inventory report
               </Button>
-            </span>
-          </Tooltip>
+            </Tooltip>
+          )}
         </Box>
       </Box>
+      {/* "New since your last visit" - hidden on the first visit */}
+      <NewSinceCard />
       {/* Widgets rendered in drag/drop order */}
       <Box
         sx={{
@@ -412,20 +457,29 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
 
           if (widgetId === 'stat-cards') {
             content = (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3} data-tour="dashboard-stat-cards">
+              // Four tiles in a row from sm up, two columns on a phone.
+              <Box
+                data-tour="dashboard-stat-cards"
+                data-testid="dashboard-kpi-grid"
+                sx={{
+                  display: 'grid',
+                  gap: { xs: 1.5, sm: 3 },
+                  gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' },
+                }}
+              >
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Total Devices" value={stats.totalDevices} icon={<DevicesIcon />} color="#1976d2" />
+                  <StatCard title="Total Devices" value={stats.totalDevices} icon={<DevicesIcon />} color="primary.main" />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Active Devices" value={stats.activeDevices} icon={<ActiveIcon />} color="#2e7d32" />
+                  <StatCard title="Active Devices" value={stats.activeDevices} icon={<ActiveIcon />} color="success.main" />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Inactive Devices" value={stats.inactiveDevices} icon={<InactiveIcon />} color="#d32f2f" />
+                  <StatCard title="Inactive Devices" value={stats.inactiveDevices} icon={<InactiveIcon />} color="error.main" />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Switches" value={`${stats.activeSwitches}/${stats.totalSwitches}`} subtitle="Active / Total" icon={<RouterIcon />} color="#9c27b0" />
+                  <StatCard title="Switches" value={`${stats.activeSwitches}/${stats.totalSwitches}`} subtitle="Active / Total" icon={<RouterIcon />} color="primary.main" />
                 </Box>
-              </Stack>
+              </Box>
             );
           }
 
@@ -451,14 +505,20 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
 
           if (widgetId === 'top-vendors') {
             content = (
-              <Paper sx={{ p: 2, height: 'clamp(380px, 55vh, 720px)' }} data-tour="dashboard-vendor-chart">
+              <Paper sx={{ p: 2, height: isPhone ? 'auto' : 'clamp(380px, 55vh, 720px)' }} data-tour="dashboard-vendor-chart">
                 <Typography variant="h6" gutterBottom>Top Vendors</Typography>
-                {stats.topVendors.length > 0 ? (
+                {isPhone && stats.topVendors.length > 0 ? (
+                  <ChartSummary
+                    label="Top vendors by device count"
+                    items={stats.topVendors.map((v) => ({ label: v.vendor, count: v.count }))}
+                  />
+                ) : stats.topVendors.length > 0 ? (
                   <Box role="img" aria-label={`Bar chart: top vendors by device count. Leading vendor: ${stats.topVendors[0]?.vendor ?? 'none'}`} sx={{ height: '90%' }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={stats.topVendors}>
-                        <CartesianGrid strokeDasharray="3 3" />
+                        <CartesianGrid {...dv.grid} />
                         <XAxis
+                          {...dv.axis}
                           dataKey="vendor"
                           angle={-45}
                           textAnchor="end"
@@ -467,10 +527,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                           tickMargin={4}
                           tick={<VendorTick />}
                         />
-                        <YAxis />
-                        <ChartTooltip />
-                        <Legend verticalAlign="top" height={32} />
-                        <Bar dataKey="count" fill="#1976d2" name="Device Count" />
+                        <YAxis {...dv.axis} />
+                        <ChartTooltip {...tooltipStyle} />
+                        <Legend verticalAlign="top" height={32} {...dv.legend} />
+                        <Bar dataKey="count" fill={dv.primary} name="Device Count" />
                       </BarChart>
                     </ResponsiveContainer>
                   </Box>
@@ -482,7 +542,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                       alignItems: "center",
                       height: "90%"
                     }}>
-                    <Typography color="textSecondary">No vendor data available</Typography>
+                    <EmptyState
+                      compact
+                      drawing="chart"
+                      title="No vendor data yet"
+                      description={
+                        canScan
+                          ? 'Run a scan to see which vendors are on your network.'
+                          : 'It appears after the next scan.'
+                      }
+                    />
                   </Box>
                 )}
               </Paper>
@@ -491,9 +560,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
 
           if (widgetId === 'os-families') {
             content = (
-              <Paper sx={{ p: 2, height: 'clamp(380px, 55vh, 720px)' }}>
+              <Paper sx={{ p: 2, height: isPhone ? 'auto' : 'clamp(380px, 55vh, 720px)' }}>
                 <Typography variant="h6" gutterBottom>OS Families</Typography>
-                {stats.osFamilies.length > 0 ? (
+                {isPhone && stats.osFamilies.length > 0 ? (
+                  <ChartSummary
+                    label="OS families by device count"
+                    items={stats.osFamilies.map((o) => ({ label: o.os_family, count: o.count }))}
+                  />
+                ) : stats.osFamilies.length > 0 ? (
                   <Box role="img" aria-label="Pie chart: OS families distribution" sx={{ height: '90%' }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
@@ -510,11 +584,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                           }}
                         >
                           {stats.osFamilies.map((_, index) => (
-                            <Cell key={`os-cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                            <Cell key={`os-cell-${index}`} fill={dv.series[index % dv.series.length]} stroke={dv.pieStroke} strokeWidth={2} />
                           ))}
                         </Pie>
-                        <ChartTooltip formatter={(value, name) => [`${value} devices`, name]} />
-                        <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ fontSize: '0.75rem', paddingTop: 8 }} />
+                        <ChartTooltip {...tooltipStyle} formatter={(value, name) => [`${value} devices`, name]} />
+                        <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ ...dv.legend.wrapperStyle, paddingTop: 8 }} />
                       </PieChart>
                     </ResponsiveContainer>
                   </Box>
@@ -526,9 +600,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                       alignItems: "center",
                       height: "90%"
                     }}>
-                    <Typography color="textSecondary" align="center">
-                      No OS data yet.<br />Run a scan to populate device classification.
-                    </Typography>
+                    <EmptyState
+                      compact
+                      drawing="chart"
+                      title="No OS data yet"
+                      description={
+                        canScan
+                          ? 'Run a scan to populate device classification.'
+                          : 'It appears after the next scan.'
+                      }
+                    />
                   </Box>
                 )}
               </Paper>
@@ -538,19 +619,24 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
           if (widgetId === 'devices-per-vlan') {
             const vlanData = aggregateVlanData(stats.devicesPerVlan);
             content = (
-              <Paper sx={{ p: 2, height: 'clamp(380px, 55vh, 720px)' }}>
+              <Paper sx={{ p: 2, height: isPhone ? 'auto' : 'clamp(380px, 55vh, 720px)' }}>
                 <Typography variant="h6" gutterBottom>Devices per VLAN</Typography>
-                {stats.devicesPerVlan.length > 0 ? (
+                {isPhone && stats.devicesPerVlan.length > 0 ? (
+                  <ChartSummary
+                    label="Devices per VLAN"
+                    items={stats.devicesPerVlan.map((v) => ({ label: `VLAN ${v.vlan}`, count: v.count }))}
+                  />
+                ) : stats.devicesPerVlan.length > 0 ? (
                   <Box role="img" aria-label="Pie chart: devices per VLAN distribution" sx={{ height: '90%' }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie data={vlanData} dataKey="count" nameKey="vlan" cx="50%" cy="45%" outerRadius={110}>
                           {vlanData.map((_, index) => (
-                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                            <Cell key={`cell-${index}`} fill={dv.series[index % dv.series.length]} stroke={dv.pieStroke} strokeWidth={2} />
                           ))}
                         </Pie>
-                        <ChartTooltip formatter={(value, name) => [`${value} devices`, String(name).startsWith('Other') ? name : `VLAN ${name}`]} />
-                        <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ fontSize: '0.75rem', paddingTop: 8 }} formatter={(value) => String(value).startsWith('Other') ? value : `VLAN ${value}`} />
+                        <ChartTooltip {...tooltipStyle} formatter={(value, name) => [`${value} devices`, String(name).startsWith('Other') ? name : `VLAN ${name}`]} />
+                        <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ ...dv.legend.wrapperStyle, paddingTop: 8 }} formatter={(value) => String(value).startsWith('Other') ? value : `VLAN ${value}`} />
                       </PieChart>
                     </ResponsiveContainer>
                   </Box>
@@ -562,7 +648,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                       alignItems: "center",
                       height: "90%"
                     }}>
-                    <Typography color="textSecondary">No VLAN data available</Typography>
+                    <EmptyState
+                      compact
+                      drawing="chart"
+                      title="No VLAN data yet"
+                      description={
+                        canScan
+                          ? 'Run a scan to count the devices on each VLAN.'
+                          : 'It appears after the next scan.'
+                      }
+                    />
                   </Box>
                 )}
               </Paper>
@@ -645,7 +740,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                     ))}
                   </List>
                 ) : (
-                  <EmptyState title="No recent activity" description="Admin actions will appear here." />
+                  <EmptyState compact title="No recent activity" description="Admin actions will appear here." />
                 )}
               </Paper>
             );
