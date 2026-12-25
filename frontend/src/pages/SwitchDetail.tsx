@@ -46,6 +46,7 @@ import { HostKeyErrorAlert } from '../components/HostKeyErrorAlert';
 import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
 import { SSH_HOST_KEY_PANEL_ID } from '../utils/sshHostKey';
 import type { Switch, PortEntry, Neighbor } from '../types';
+import type { StartScanOptions } from '../hooks/useStartScan';
 import { PrintButton } from '../components/print/PrintButton';
 import { PrintTable } from '../components/print/PrintTable';
 import { NEIGHBOR_PRINT_COLUMNS, PORT_PRINT_COLUMNS } from '../components/print/printColumns';
@@ -87,7 +88,7 @@ interface SwitchDetailProps {
   /** Open the edit-switch dialog for this switch. */
   onEdit: (sw: Switch) => void;
   /** Trigger a scan (provided by App.tsx's useStartScan). */
-  handleScan: () => Promise<void>;
+  handleScan: (options?: StartScanOptions) => Promise<void>;
   scanning: boolean;
   /** Shows trust / forget / fetch on the SSH host key panel. */
   canManageSshHostKeys?: boolean;
@@ -318,11 +319,9 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
     setScanBusy(true);
     setScanError(null);
     try {
-      // The global scan API scans all switches; for now trigger the global
-      // scan which already includes this switch. The scan endpoint does not
-      // support per-switch scope in POST /scan; handleScan is the App-level
-      // hook that shows the progress chip.
-      await handleScan();
+      // Scans only this switch, as the tooltip says. handleScan is the
+      // App-level hook that shows the progress chip.
+      await handleScan({ switchIds: [switchId] });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setScanError('A scan is already in progress. Wait for it to finish.');
@@ -333,6 +332,10 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
       setScanBusy(false);
     }
   };
+
+  // "Scan now" in the SSH host key panel scans only this switch, through
+  // the same App-level scan flow (progress chip, 409 handling).
+  const handleHostKeyScan = () => handleScan({ switchIds: [switchId] });
 
   if (switchLoading && !sw) {
     return (
@@ -483,7 +486,7 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
           target={{ kind: 'switch', id: sw.id }}
           canManage={canManageSshHostKeys}
           onChanged={() => void switchRefetch()}
-          onScanNow={canScan ? handlePortScan : undefined}
+          onScanNow={canScan ? handleHostKeyScan : undefined}
           scanning={scanBusy || scanning}
         />
       )}

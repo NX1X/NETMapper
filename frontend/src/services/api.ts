@@ -332,9 +332,15 @@ export interface SwitchHealth {
 export const scanApi = {
   // POST /scan -> 202 ScanQueued immediately. Throws ApiError with status 409
   // if a scan is already running; the ApiError.data field carries the JSON
-  // body including the existing scan_id.
-  start: (): Promise<ScanQueued> =>
-    request<ScanQueued>('/scan', { method: 'POST' }),
+  // body including the existing scan_id. With switchIds (non-empty), only
+  // those switches are scanned; without, all active switches.
+  start: (switchIds?: number[]): Promise<ScanQueued> =>
+    request<ScanQueued>(
+      '/scan',
+      switchIds && switchIds.length > 0
+        ? { method: 'POST', body: { switch_ids: switchIds } }
+        : { method: 'POST' },
+    ),
 
   // GET /scans/{scan_id} -> ScanProgress (polling endpoint).
   // Accepts an optional AbortSignal forwarded from useStartScan's
