@@ -1247,6 +1247,11 @@
           "alert_type": {
             "title": "Alert Type"
           },
+          "canonical_type": {
+            "description": "The supported type this rule maps to (aliases resolved), or null.",
+            "readOnly": true,
+            "title": "Canonical Type"
+          },
           "conditions": {
             "title": "Conditions"
           },
@@ -1271,6 +1276,11 @@
           "severity": {
             "title": "Severity"
           },
+          "supported": {
+            "description": "False when the evaluator does not know the type: the rule never fires.",
+            "readOnly": true,
+            "title": "Supported"
+          },
           "throttle_per_minute": {
             "title": "Throttle Per Minute"
           },
@@ -1286,7 +1296,9 @@
           "is_active",
           "notification_channel_ids",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "supported",
+          "canonical_type"
         ],
         "title": "AlertRuleResponse",
         "type": "object"
@@ -1306,6 +1318,35 @@
           "channels"
         ],
         "title": "AlertRuleTestResponse",
+        "type": "object"
+      },
+      "AlertRuleTypeInfo": {
+        "description": "One supported alert rule type (GET /alert-rule-types).",
+        "properties": {
+          "aliases": {
+            "title": "Aliases"
+          },
+          "conditions": {
+            "title": "Conditions"
+          },
+          "description": {
+            "title": "Description"
+          },
+          "label": {
+            "title": "Label"
+          },
+          "type": {
+            "title": "Type"
+          }
+        },
+        "required": [
+          "type",
+          "label",
+          "description",
+          "conditions",
+          "aliases"
+        ],
+        "title": "AlertRuleTypeInfo",
         "type": "object"
       },
       "AlertWhy": {
@@ -10418,7 +10459,7 @@
     },
     "/alert-rule-templates": {
       "get": {
-        "description": "Return the list of pre-built alert rule templates. Any authenticated user.",
+        "description": "Return the list of pre-built alert rule templates. Any authenticated user.\n\nEach template has ``supported``: false means the evaluator cannot fire\nits type yet (``arp.growth``: NETMapper keeps no per-scan ARP count).",
         "operationId": "list_alert_rule_templates_alert_rule_templates_get",
         "parameters": [
           {
@@ -10464,6 +10505,65 @@
           }
         ],
         "summary": "Pre-built alert rule templates",
+        "tags": [
+          "alerting"
+        ]
+      }
+    },
+    "/alert-rule-types": {
+      "get": {
+        "description": "Return the alert rule types that fire, with their conditions.\n\nRules are checked after every scan. ``device.offline`` rules with\n``minutes_offline`` are also checked once a minute. A rule with any\nother type is stored but never fires. Any authenticated user.",
+        "operationId": "list_alert_rule_types_alert_rule_types_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlertRuleTypeInfo"
+                  },
+                  "title": "Response List Alert Rule Types Alert Rule Types Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Alert rule types the evaluator supports",
         "tags": [
           "alerting"
         ]
@@ -10525,7 +10625,7 @@
         "summary": "List Alert Rules"
       },
       "post": {
-        "description": "Create an alert rule. Requires alert_rules:write permission.",
+        "description": "Create an alert rule. Requires alert_rules:write permission.\n\n``alert_type`` must be a supported type or alias (see\n``GET /alert-rule-types``); other values return 422.",
         "operationId": "create_alert_rule_alert_rules_post",
         "parameters": [
           {
