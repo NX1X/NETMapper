@@ -4,6 +4,8 @@
 // exercise the real hook without mocking much. We reset location.hash
 // before each test to keep them independent.
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { renderHook, act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useHashRoute } from './useHashRoute';
@@ -27,6 +29,29 @@ describe('useHashRoute', () => {
     window.location.hash = '#/devices';
     const { result } = renderHook(() => useHashRoute());
     expect(result.current[0]).toBe('devices');
+  });
+
+  it.each(['profile', 'organization', 'scan-diff'])(
+    'opens #/%s instead of bouncing to dashboard',
+    (page) => {
+      window.location.hash = `#/${page}`;
+      const { result } = renderHook(() => useHashRoute());
+      expect(result.current[0]).toBe(page);
+    },
+  );
+
+  it('accepts every page App.tsx renders', () => {
+    // Every `case '<page>':` in App.tsx must survive the hash parser, or its
+    // menu entry silently bounces to the Dashboard.
+    const appSource = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
+    const pages = [...appSource.matchAll(/case '([a-z0-9/-]+)':/g)].map((m) => m[1]);
+    expect(pages.length).toBeGreaterThan(10);
+    for (const page of pages) {
+      window.location.hash = `#/${page}`;
+      const { result, unmount } = renderHook(() => useHashRoute());
+      expect(result.current[0], `#/${page}`).toBe(page);
+      unmount();
+    }
   });
 
   it('falls back to dashboard for an unrecognised hash', () => {

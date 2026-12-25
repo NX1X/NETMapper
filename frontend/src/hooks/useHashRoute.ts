@@ -60,6 +60,10 @@ const VALID_PAGES = new Set<string>([
   'docs',
   // Per-switch detail (switch id carried in App.tsx switchDetailId state)
   'switch-detail',
+  // Account menu "My profile", Settings > Organization, Compare Scans
+  'profile',
+  'organization',
+  'scan-diff',
   // Self-service password recovery (pre-auth, no license gate)
   'auth/forgot-password',
   'auth/reset-password',

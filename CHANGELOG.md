@@ -285,6 +285,12 @@ version number means and how deprecations work.
 
 ### Fixed
 
+- **My profile, Organization and Compare Scans open again.** The account
+  menu's **My profile**, **Settings > Organization** and **Compare Scans**
+  sent the user to the Dashboard, because the page router did not know these
+  three pages. A test now checks that the router accepts every page the app
+  renders.
+
 - **Terraform Azure: the default PostgreSQL SKU was not valid.** The default
   `postgres_sku = "Standard_B2s"` failed the azurerm plan check ("is not a
   valid sku name"). The default is now `B_Standard_B2s`, with the tier prefix
