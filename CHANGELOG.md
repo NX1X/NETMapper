@@ -103,6 +103,19 @@ version number means and how deprecations work.
 
 ### Added
 
+- **Dev and CI: Terraform check against local cloud emulators.** The new
+  `scripts/terraform-floci.sh` runs `terraform init`, `plan`, `apply` and
+  `destroy` for the AWS, Azure, GCP and OCI modules against the Floci
+  emulators, with no cloud account. It checks that each module plans and
+  that its PostgreSQL resource asks for version 18. The emulators run in
+  mock mode, pinned by digest, on an internal Docker network with no route
+  out. All credentials are throwaway values. The new workflow
+  `terraform-floci.yml` runs it for each cloud on changes under
+  `terraform/`. It is not a required check. Some resources are plan only
+  because the emulators do not support them, for example the OCI database
+  on PostgreSQL 18. See `docs/development/terraform-floci.md` for what each
+  cloud covers and what the check does not prove. Nothing changes in the
+  product images or the shipped compose files.
 - **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
   check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
   and the dark theme. It also covers Statistics, DHCP Sources, Admin and the
