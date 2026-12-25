@@ -9,7 +9,7 @@
 // from theme.nm, so the screens also render under a plain MUI theme (tests).
 //
 // Contrast (kit/style-language.md and theme/tokens.test.ts):
-// - light: #ffffff on #1f3a5f 11.6:1, #e1e8f2 on #1f3a5f 9.31:1,
+// - light: #ffffff on #1f3a5f 11.48:1, #e1e8f2 on #1f3a5f 9.31:1,
 //   sweep #c77700 on #1f3a5f 3.32:1 (non-text).
 // - dark: #eee8dc on #232a34 11.85:1, #c2bcb0 on #232a34 7.65:1,
 //   mark #a9c1e0 on #232a34 7.84:1, sweep #e29a2f on #232a34 6.13:1.
