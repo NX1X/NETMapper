@@ -10,6 +10,46 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Added
+
+- Every API error response now has a stable machine `code` next to
+  `detail`, for example `not_found`, `validation_error`, `csrf_failed`,
+  `insufficient_scope`, `scan_in_progress` and `tool_busy`. `detail` keeps
+  its old value, and a 422 keeps its list of field errors. The web app's
+  `ApiError` exposes the value as `.code`. The codes are listed in
+  `docs/api/reference.md` under "Error codes".
+- `GET /devices` takes optional `q` (search in MAC, IP, hostname and
+  vendor), `limit` (1 to 1000) and `cursor`. With `limit`, devices come in
+  id order and the `X-Next-Cursor` response header holds the cursor of the
+  next page. Without `limit` and `cursor` the response is the full list, as
+  before.
+- `GET /admin/permissions` returns `route_token_scopes`: for each route,
+  whether an API token needs the `read` or `write` scope, needs a session
+  instead (`session`), or nothing (`none`).
+- Tests that fail when a GET route depends on the CSRF check or writes an
+  audit row, and when a route is missing from the permissions map.
+
+### Changed
+
+- Every 429 response has a `Retry-After` header. The "tool busy" 429 of
+  `/tools/*` now sends 5 seconds. A rate-limit 429 sends the seconds until
+  its limit window resets, instead of always 60.
+- An unexpected server error now answers with a JSON body
+  (`{"detail": "Internal Server Error", "code": "internal_error"}`)
+  instead of plain text. A NETMapper error that reaches a route without
+  its own handling now gets its own status (for example 502
+  `device_unreachable` or 409 `conflict`) instead of 500. A database error
+  stays 500 and does not show its message.
+- **Breaking:** `GET /admin/permissions` now lists every route (about 200,
+  before about 50). `route_permissions` keys use the real path templates,
+  for example `PUT /switches/{switch_id}` instead of `PUT /switches/{id}`.
+  The values are the permissions the routes really check, or `admin`,
+  `user` or `public`. `permission_to_roles` now comes from the built-in
+  role permissions that the RBAC check uses. A script that reads these
+  keys or values must use the new ones.
+- Cross-origin clients can read the `X-Next-Cursor` and `Retry-After`
+  response headers (CORS `expose_headers`).
+
 ## [0.3.0] - 2026-12-25
 
 0.3.0 gives the whole web app a new look: new colours, fonts, buttons,
