@@ -87,7 +87,9 @@ def _trigger_audits(test_db):
 @pytest.mark.integration
 class TestScanScope:
     @patch("netmapper.main.ScannerFactory")
-    def test_no_body_scans_all_active(self, mock_factory, client, test_db, auth_headers):
+    def test_no_body_scans_all_active(
+        self, mock_factory, client, test_db, auth_headers
+    ):
         _mock_scanner(mock_factory)
         _switch(test_db, "SW1", "10.0.0.1")
         _switch(test_db, "SW2", "10.0.0.2")
@@ -386,4 +388,6 @@ class TestMigration0060:
                 mod.downgrade()
             cols = {c["name"] for c in sa.inspect(conn).get_columns("scan_history")}
             assert "switch_ids" not in cols
-            assert conn.execute(sa.text("SELECT count(*) FROM scan_history")).scalar() == 1
+            assert (
+                conn.execute(sa.text("SELECT count(*) FROM scan_history")).scalar() == 1
+            )
