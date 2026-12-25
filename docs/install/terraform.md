@@ -15,7 +15,7 @@ variables and outputs.
 | [`terraform/aws`](../../terraform/aws/README.md) | AWS | EKS, RDS PostgreSQL, an Application Load Balancer and ECR repositories | 0.1.0, beta |
 | [`terraform/azure`](../../terraform/azure/README.md) | Azure | The backend on App Service, PostgreSQL Flexible Server and Key Vault | 0.1.0, beta |
 | [`terraform/gcp`](../../terraform/gcp/README.md) | Google Cloud | GKE, Cloud SQL PostgreSQL, a static IP and Secret Manager | 0.1.0, beta |
-| [`terraform/oci`](../../terraform/oci/README.md) | Oracle Cloud | OKE, OCI Database with PostgreSQL 16 and OCI Vault | 0.1.0, beta |
+| [`terraform/oci`](../../terraform/oci/README.md) | Oracle Cloud | OKE, OCI Database with PostgreSQL (18 by default) and OCI Vault | 0.1.0, beta |
 | [`terraform/digitalocean`](../../terraform/digitalocean/README.md) | DigitalOcean | DOKS, Managed PostgreSQL and a Load Balancer | 0.1.0, beta |
 | [`terraform/linode`](../../terraform/linode/README.md) | Linode (Akamai Cloud) | LKE, Managed PostgreSQL, a NodeBalancer and Object Storage | 0.1.0, beta |
 | [`terraform/proxmox`](../../terraform/proxmox/README.md) | Proxmox VE | Three LXC containers: backend, frontend and PostgreSQL | 0.1.0, beta |

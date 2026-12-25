@@ -8,7 +8,8 @@
 #   - VCN + 2 subnets (private: nodes + DB; public: Kubernetes API endpoint
 #     and the load balancers that OKE creates for LoadBalancer Services)
 #   - OKE cluster + node pool
-#   - OCI Database with PostgreSQL 16 (private endpoint)
+#   - OCI Database with PostgreSQL, major version var.postgres_major_version
+#     (default 18; private endpoint)
 #   - OCI Vault + 2 secrets (NETMAPPER_ENCRYPTION_KEY, NETMAPPER_JWT_SECRET)
 #   - OCIR (Container Registry) repos for backend + frontend
 #
@@ -233,11 +234,17 @@ data "oci_core_images" "oke_node" {
 }
 
 # ---------------------------------------------------------------------------
-# OCI Database with PostgreSQL 16
+# OCI Database with PostgreSQL
 #
 # NETMapper needs PostgreSQL. (An Autonomous Database is Oracle Database,
 # not PostgreSQL, so it cannot be used.) OCI Database with PostgreSQL has
 # no Always Free tier.
+#
+# db_version comes from var.postgres_major_version (default 18, the version
+# of the Compose file and the Helm chart). In the pinned provider (8.29.0)
+# db_version forces a new resource: changing it destroys the DB system and
+# its data. Back up first; see README.md. The module sets no config_id, so
+# OCI picks the default configuration for the selected version.
 #
 # The primary endpoint gets a fixed private IP in the private subnet, so the
 # DATABASE_URL is known. The DB system creates the admin user. The app never
@@ -248,7 +255,7 @@ data "oci_core_images" "oke_node" {
 resource "oci_psql_db_system" "main" {
   compartment_id = var.compartment_ocid
   display_name   = "${local.prefix}-postgres"
-  db_version     = "16"
+  db_version     = var.postgres_major_version
 
   shape                       = var.postgres_shape
   instance_ocpu_count         = var.postgres_ocpus

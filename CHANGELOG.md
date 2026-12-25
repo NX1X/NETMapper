@@ -12,6 +12,16 @@ version number means and how deprecations work.
 
 ### Changed
 
+- **Terraform OCI: choose the PostgreSQL major version.** The OCI module
+  has a new variable, `postgres_major_version`. It takes the versions that
+  OCI Database with PostgreSQL offers: 14, 15, 16, 17 and 18. The default
+  is 18, the version that Compose and Helm run. The module created
+  PostgreSQL 16 before.
+  - **Breaking for an existing OCI DB system:** a new version replaces the
+    DB system, and its data is lost. To keep an existing system, set
+    `postgres_major_version = "16"` before you plan. To move it to 18,
+    back up the database first and restore it after apply. See
+    `terraform/oci/README.md`.
 - **Breaking:** a value saved in Settings now wins over `.env`. The `.env`
   value is the start value. The order is: the saved value, then `.env`,
   then the default. This holds for every setting in **Settings >

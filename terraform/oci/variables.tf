@@ -50,6 +50,22 @@ variable "node_count" {
   default     = 2
 }
 
+# Versions that OCI Database with PostgreSQL lets you select, per the OCI
+# release notes (checked 2026-12-25):
+# https://docs.oracle.com/en-us/iaas/releasenotes/services/postgresql/
+# 14 and 15 from 2024-11-11, 16 from 2025-07-22, 17 from 2026-04-29,
+# 18 from 2026-10-15.
+variable "postgres_major_version" {
+  description = "PostgreSQL major version of the OCI Database with PostgreSQL DB system. Default 18, the version that the Compose file and the Helm chart run. WARNING: with the pinned provider, changing it on an existing DB system destroys the DB system and creates a new, empty one. Back up the database first and restore it after apply (see README.md). An existing system created by an older module with PostgreSQL 16 must set \"16\" to keep it."
+  type        = string
+  default     = "18"
+
+  validation {
+    condition     = contains(["14", "15", "16", "17", "18"], var.postgres_major_version)
+    error_message = "postgres_major_version must be one of the versions OCI Database with PostgreSQL offers: \"14\", \"15\", \"16\", \"17\" or \"18\"."
+  }
+}
+
 variable "postgres_shape" {
   description = "Shape of the OCI Database with PostgreSQL DB system (a flexible shape). List the shapes in your region with: oci psql shape-summary list-shapes --compartment-id <ocid>"
   type        = string
