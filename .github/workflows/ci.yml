@@ -435,6 +435,8 @@ jobs:
               image: netmapper-frontend:ci-smoke
               build:
                 context: ${GITHUB_WORKSPACE}/frontend
+                additional_contexts:
+                  docs: ${GITHUB_WORKSPACE}/docs
           EOF
           echo "COMPOSE_FILE=docker-compose.yml:${override}" >> "$GITHUB_ENV"
 

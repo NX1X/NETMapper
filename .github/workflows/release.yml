@@ -192,6 +192,9 @@ jobs:
           # Only the frontend Dockerfile declares APP_VERSION (the UI footer);
           # the backend and postgres get an empty list.
           build-args: ${{ matrix.image == 'frontend' && format('APP_VERSION={0}', steps.version.outputs.version) || '' }}
+          # The frontend bundles the guides from docs/ (in-app help), which
+          # is outside its context: pass it as the named context "docs".
+          build-contexts: ${{ matrix.image == 'frontend' && 'docs=./docs' || '' }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=${{ matrix.image }}
