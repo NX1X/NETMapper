@@ -129,8 +129,17 @@ alert goes.
 
 - Channels: email (SMTP), Slack, Teams, webhook, Telegram and others. Each
   channel can have quiet hours. Use **Send test** to check a channel.
-- Rules: start from a template or write your own. Each rule can wait
-  between alerts (throttling) and sends to the channels you select.
+- Rules: start from a template or pick a type from the list. Each rule can
+  wait between alerts (throttling) and sends to the channels you select.
+- NETMapper checks the rules after every scan. Device offline rules with
+  `minutes_offline` are also checked once a minute.
+- Supported types: new device, device offline, device back online, device
+  moved to another switch, device moved to another port, IP address changed,
+  scan failed, switch unreachable and stored credentials that do not decrypt.
+- Conditions narrow a rule: `vlans`, `switch_ids`, `vendor` and, for offline
+  devices, `minutes_offline`. See [Alert rules](alerts.md#alert-rules).
+- A rule with a type that NETMapper does not support never fires. The rules
+  table marks it **Never fires**.
 - A webhook can sign each message with a secret. See
   [Generic Webhook Integration](integrations/webhooks.md).
 

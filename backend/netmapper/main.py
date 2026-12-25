@@ -33,7 +33,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 from sqlalchemy import ColumnElement, CursorResult, delete, or_, text, true
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from pydantic import ConfigDict, Field, HttpUrl, model_validator
+from pydantic import ConfigDict, Field, HttpUrl, computed_field, model_validator
 
 # ApiModel is a BaseModel whose datetime fields always serialise as UTC with a
 # "Z" suffix (the DB holds naive UTC). Aliased so every model below inherits it.
@@ -161,6 +161,7 @@ from netmapper import (
 )  # read-only tool whitelist for AI queries
 from netmapper import outbound as _outbound  # outbound target policy
 from netmapper import alert_why as _alert_why  # plain-language alert "why"
+from netmapper import alert_rules as _alert_rules  # alert rule evaluator
 from netmapper import last_visit as _last_visit  # "new since your last visit"
 from netmapper import redaction as _redaction  # shared secret masking
 from netmapper.redaction import log_safe  # log-injection guard
@@ -566,6 +567,28 @@ async def startup_event():
                 "anomaly_scoring: failed to register daily job at startup",
                 exc_info=True,
             )
+
+    # Alert rules with "minutes_offline" depend on time, not on a scan, so
+    # this job checks them once a minute. It does not scan switches, so it
+    # runs even when scheduled scans are off. Other rules run after each scan.
+    try:
+        scan_scheduler._scheduler.add_job(
+            _alert_rules.offline_check_job,
+            trigger="interval",
+            seconds=_alert_rules.OFFLINE_CHECK_INTERVAL_SECONDS,
+            id="alert_rules_offline_check",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        logger.info(
+            "alert_rules: offline check registered every %ds",
+            _alert_rules.OFFLINE_CHECK_INTERVAL_SECONDS,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "alert_rules: failed to register the offline check", exc_info=True
+        )
 
     # Edition plugins register their own startup work and scheduler jobs.
     _extensions.run_startup(app, scan_scheduler._scheduler)
@@ -2112,11 +2135,18 @@ def _run_scan_inner(
     # Switches that failed in this run, as "name (code)" or "name", for the
     # scan status and error message at the end.
     failed_switches: list[str] = []
+    # The same failures with their reason and the status before this scan,
+    # for the alert rule evaluator (switch.unreachable).
+    failed_info: list[_alert_rules.FailedSwitch] = []
+    # Switch, port and IP of each changed device before this scan, so the
+    # alert rules can tell "other switch" from "other port, same switch".
+    previous_state: dict[int, dict[str, Any]] = {}
     # Count change-events emitted, for the audit log line at the end.
     events_emitted = 0
 
     for switch in switches:
         logger.info(f"📡 Scanning switch: {switch.name} ({switch.ip_address})")
+        previous_switch_status = switch.last_scan_status
 
         # Create scanner using factory (automatically picks right plugin based on device_type)
         try:
@@ -2143,6 +2173,14 @@ def _run_scan_inner(
             switch.last_scan = datetime.now(timezone.utc)
             any_switch_failed = True
             failed_switches.append(switch.name)
+            failed_info.append(
+                _alert_rules.FailedSwitch(
+                    switch_id=switch.id,
+                    name=switch.name,
+                    error=switch.last_scan_error,
+                    previous_status=previous_switch_status,
+                )
+            )
             # Still count as "done" for progress tracking.
             history.switches_done += 1
             db.commit()
@@ -2197,6 +2235,15 @@ def _run_scan_inner(
                 f"{switch.name} ({switch.last_scan_error_code})"
                 if switch.last_scan_error_code
                 else switch.name
+            )
+            failed_info.append(
+                _alert_rules.FailedSwitch(
+                    switch_id=switch.id,
+                    name=switch.name,
+                    error=switch.last_scan_error,
+                    code=switch.last_scan_error_code,
+                    previous_status=previous_switch_status,
+                )
             )
             history.switches_done += 1
             db.commit()
@@ -2328,6 +2375,13 @@ def _run_scan_inner(
                     events_for_this_device.append("moved")
                 if old_ip != ip:
                     events_for_this_device.append("ip_changed")
+                if events_for_this_device:
+                    # setdefault: a MAC seen on two switches in one scan keeps
+                    # its state from before the scan.
+                    previous_state.setdefault(
+                        device.id,
+                        {"switch_id": old_switch_id, "port": old_port, "ip": old_ip},
+                    )
 
                 # Log with enhanced info
                 device_name = hostname or mac
@@ -2503,13 +2557,28 @@ def _run_scan_inner(
         f"emitted {events_emitted} change events (scan_id={scan_id})"
     )
 
-    return ScanResult(
+    result = ScanResult(
         success=not all_failed,
         message=history.error_message or "Scan completed successfully",
         devices_found=len(all_devices),
         devices=[DeviceResponse.model_validate(d) for d in all_devices],
         scan_id=scan_id,
     )
+
+    # Alert rules run after the scan's commit and never fail the scan:
+    # run_after_scan catches its own errors and rolls back only its work.
+    try:
+        _alert_rules.run_after_scan(
+            db,
+            scan_id=scan_id,
+            history=history,
+            failed_switches=failed_info,
+            previous_state=previous_state,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("alert rules after scan_id=%s failed", scan_id, exc_info=True)
+
+    return result
 
 
 # At most this many switch names in a scan's error message.
@@ -2799,6 +2868,8 @@ def _run_scan_background(
                 scan_id,
                 exc_info=True,
             )
+        # scan.failed and credential.decrypt_failed rules. Never raises.
+        _alert_rules.evaluate_scan_crash(db, scan_id=scan_id, error=exc)
     finally:
         db.close()
 
@@ -3803,6 +3874,37 @@ class AlertRuleResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def supported(self) -> bool:
+        """False when the evaluator does not know the type: the rule never fires."""
+        return _alert_rules.is_supported(self.alert_type)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def canonical_type(self) -> Optional[str]:
+        """The supported type this rule maps to (aliases resolved), or null."""
+        return _alert_rules.canonical_type(self.alert_type)
+
+
+def _check_alert_type(alert_type: str, current: Optional[str] = None) -> None:
+    """Reject an alert type the evaluator does not support (422).
+
+    ``current`` is the rule's stored type: an older rule may keep an
+    unsupported type when another field is edited, so it still saves.
+    """
+    if current is not None and alert_type == current:
+        return
+    if not _alert_rules.is_supported(alert_type):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Unsupported alert_type {alert_type!r}. Supported types: "
+                + ", ".join(_alert_rules.SUPPORTED_ALERT_TYPES)
+                + ". See GET /alert-rule-types."
+            ),
+        )
 
 
 class AlertWhyRule(BaseModel):
@@ -5841,7 +5943,12 @@ async def create_alert_rule(
     current_user: User = Depends(require_permission("alert_rules:write")),
     _csrf: None = Depends(require_csrf),
 ):
-    """Create an alert rule. Requires alert_rules:write permission."""
+    """Create an alert rule. Requires alert_rules:write permission.
+
+    ``alert_type`` must be a supported type or alias (see
+    ``GET /alert-rule-types``); other values return 422.
+    """
+    _check_alert_type(rule.alert_type)
     db_rule = AlertRule(
         name=rule.name,
         description=rule.description,
@@ -5899,6 +6006,7 @@ async def update_alert_rule(
     rule = db.query(AlertRule).filter(AlertRule.id == rule_id).first()
     if not rule:
         raise HTTPException(status_code=404, detail="Alert rule not found")
+    _check_alert_type(update.alert_type, current=rule.alert_type)
 
     rule.name = update.name
     rule.description = update.description
@@ -5977,6 +6085,8 @@ async def patch_alert_rule(
             status_code=422,
             detail=f"severity must be one of {sorted(_VALID_SEVERITIES)}",
         )
+    if patch.alert_type is not None:
+        _check_alert_type(patch.alert_type, current=rule.alert_type)
 
     changed: Dict[str, Any] = {}
     if patch.name is not None:
@@ -8616,7 +8726,7 @@ _ALERT_RULE_TEMPLATES = [
     },
     {
         "name": "new-unknown-vendor",
-        "rule_type": "new_device",
+        "rule_type": "device.new",
         "severity": "warning",
         "condition_default": '{"vendor": null}',
         "description": "Fire when a device with an unrecognised OUI/vendor is discovered.",
@@ -8663,8 +8773,43 @@ _ALERT_RULE_TEMPLATES = [
 def list_alert_rule_templates(
     current_user: User = Depends(get_current_user),
 ):
-    """Return the list of pre-built alert rule templates. Any authenticated user."""
-    return _ALERT_RULE_TEMPLATES
+    """Return the list of pre-built alert rule templates. Any authenticated user.
+
+    Each template has ``supported``: false means the evaluator cannot fire
+    its type yet (``arp.growth``: NETMapper keeps no per-scan ARP count).
+    """
+    return [
+        {**tpl, "supported": _alert_rules.is_supported(tpl["rule_type"])}
+        for tpl in _ALERT_RULE_TEMPLATES
+    ]
+
+
+class AlertRuleTypeInfo(BaseModel):
+    """One supported alert rule type (GET /alert-rule-types)."""
+
+    type: str
+    label: str
+    description: str
+    conditions: List[str]
+    aliases: List[str]
+
+
+@app.get(
+    "/alert-rule-types",
+    response_model=List[AlertRuleTypeInfo],
+    tags=["alerting"],
+    summary="Alert rule types the evaluator supports",
+)
+def list_alert_rule_types(
+    current_user: User = Depends(get_current_user),
+):
+    """Return the alert rule types that fire, with their conditions.
+
+    Rules are checked after every scan. ``device.offline`` rules with
+    ``minutes_offline`` are also checked once a minute. A rule with any
+    other type is stored but never fires. Any authenticated user.
+    """
+    return _alert_rules.supported_types()
 
 
 # ---- Endpoint: Alert deliveries ----

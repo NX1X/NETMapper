@@ -241,6 +241,29 @@ No credential rotation is needed.
 
 ### Added
 
+- **Alert rules fire.** Before this change, alert rules were stored and
+  shown, but they never fired by themselves: only anomaly detection
+  created alerts. Now NETMapper checks every active rule after each scan.
+  It creates one alert per match, with a plain-language why, and sends it
+  only to the rule's own active channels. The rule throttle applies.
+  - Supported types: `device.new`, `device.offline`, `device.online`,
+    `device.moved` (other switch), `device.moved_port` (same switch, other
+    port), `device.ip_changed`, `scan.failed`, `switch.unreachable` and
+    `credential.decrypt_failed`. Older names such as `new_device` and
+    `device_offline` still work. `GET /alert-rule-types` lists them.
+  - Conditions: `vlans`, `switch_ids`, `vendor` (`null` means unknown
+    vendor only), `minutes_offline` and `include_partial`. NETMapper checks
+    `minutes_offline` rules once a minute and fires once per offline period.
+  - Safety limits: no `device.new` alerts on the first successful scan, and
+    at most 50 alerts per rule per scan plus one summary alert.
+  - The API now refuses a new rule with an unsupported type (HTTP 422).
+    Older rules with other types still load and save. The rule response has
+    a new `supported` field, and the Alerting settings page marks such rules
+    **Never fires**. The alert type field is now a list of the supported
+    types.
+  - The first-run starter rules now use supported types. "Device count
+    spike" is replaced by "New device with unknown vendor"; anomaly
+    detection still reports a device count spike.
 - **Why an alert fired.** Every new alert stores a plain-language reason:
   the rule or detector, the condition and threshold, the observed value,
   the time window, the device, switch or port it concerns, and when it
