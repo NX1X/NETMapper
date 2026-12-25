@@ -235,6 +235,7 @@ version number means and how deprecations work.
   on PostgreSQL 18. See `docs/development/terraform-floci.md` for what each
   cloud covers and what the check does not prove. Nothing changes in the
   product images or the shipped compose files.
+
 - **Scan some switches only: `switch_ids` on `POST /scan`.** The optional
   body `{"switch_ids": [3, 7]}` limits a manual scan to these switches.
   No body or an empty list scans all active switches, as before.
@@ -246,6 +247,7 @@ version number means and how deprecations work.
   `scan.trigger`, `scan.complete` and `scheduled_scan.run` audit rows,
   `GET /scans/{id}` and `GET /scan-history` show it (`null` means all
   active switches).
+
 - **The accessibility widget in the app, and a back to top button.** Every
   screen, including sign-in, loads the Sienna accessibility widget (bottom
   left). Users can change text size, spacing, contrast and the font, among
