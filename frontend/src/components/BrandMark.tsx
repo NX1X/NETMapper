@@ -13,9 +13,11 @@
 import React, { useId } from 'react';
 import { Box, useTheme } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material';
+import { tokensFor } from '../theme/tokens';
 
-const SWEEP_LIGHT = '#c77700';
-const SWEEP_DARK = '#e29a2f';
+// The brand amber from the tokens (#c77700 light, #e29a2f dark). The mark
+// keeps it even when an admin picks another accent: the mark is the
+// product's logo, not a theme element (kit/style-language.md, "The mark").
 
 export interface BrandMarkProps {
   /** Width and height in px. */
@@ -37,8 +39,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
 }) => {
   const theme = useTheme();
   const titleId = useId();
-  const sweep =
-    sweepColor ?? (theme.palette.mode === 'dark' ? SWEEP_DARK : SWEEP_LIGHT);
+  const sweep = sweepColor ?? tokensFor(theme.palette.mode).accent;
   const sweepVar = `var(--nm-mark-sweep, ${sweep})`;
   return (
     <Box
