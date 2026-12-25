@@ -62,6 +62,7 @@ import { usePermissions } from '../hooks/usePermissions';
 import { OrgLogo } from './OrgLogo';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { InstallPwaButton } from './InstallPwaButton';
+import { BackToTop } from './BackToTop';
 import type { UpdateCheckResult } from '../types';
 import { extensions, type ExtensionContext } from '../extensions';
 
@@ -246,8 +247,10 @@ export const Layout: React.FC<LayoutProps> = ({
     </ListItem>
   );
 
+  // Bottom padding: the accessibility widget's button is fixed at the
+  // bottom left (index.html). The nav can scroll its last item clear of it.
   const drawer = (
-    <div>
+    <Box sx={{ pb: 10 }}>
       <Toolbar sx={{ gap: 1 }}>
         <OrgLogo
           logoUrl={orgProfile?.logo_url}
@@ -297,7 +300,7 @@ export const Layout: React.FC<LayoutProps> = ({
           </Tooltip>
         </ListItem>
       </List>
-    </div>
+    </Box>
   );
 
   return (
@@ -560,6 +563,7 @@ export const Layout: React.FC<LayoutProps> = ({
       >
         {children}
       </Box>
+      <BackToTop />
       {username && (
         <ChangePasswordDialog
           open={changePasswordOpen}

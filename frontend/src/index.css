@@ -50,6 +50,40 @@
   border: 0;
 }
 
+/* Sienna accessibility widget (public/vendor/sienna/sienna.js, see
+   docs/sienna.md). Sienna sets its styles with !important in its own
+   <style>, so these rules use !important and a more specific selector.
+   Same rules as the website, on the app's --nm-* tokens:
+   - The button takes the primary button colours of the active mode.
+   - No shadow, and at least 44px on small screens (Sienna draws 42px).
+   - The focus outline is offset, so it sits on the page ground. */
+.asw-container .asw-menu-btn {
+  background: var(--nm-brand, #1f3a5f) !important;
+  outline: 3px solid var(--nm-brand, #1f3a5f) !important;
+  box-shadow: none !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+}
+
+.asw-container .asw-menu-btn svg {
+  fill: var(--nm-on-brand, #ffffff) !important;
+}
+
+.asw-container .asw-menu-btn:hover {
+  background: var(--nm-brand-hover, #0f2440) !important;
+}
+
+.asw-container .asw-menu-btn:focus-visible {
+  outline: 3px solid var(--nm-focus, #1f3a5f) !important;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .asw-container .asw-menu-btn:hover {
+    transform: none !important;
+  }
+}
+
 /* Skip-to-content link - visible only on keyboard focus. */
 .skip-link {
   position: absolute;

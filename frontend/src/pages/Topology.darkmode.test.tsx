@@ -9,7 +9,7 @@ import { ThemeProvider } from '@mui/material';
 import { describe, expect, it } from 'vitest';
 import { ReactFlowProvider } from 'reactflow';
 import { getTheme } from '../theme';
-import { SwitchNode } from './Topology';
+import { SwitchNode } from '../components/topology/TopologyNodes';
 
 function renderNode(mode: 'light' | 'dark', data: Record<string, unknown> = {}) {
   const theme = getTheme(mode);
@@ -53,4 +53,29 @@ describe('SwitchNode colours follow the theme', () => {
     const card = container.querySelector('div');
     expect(getComputedStyle(card as Element).backgroundColor).toBe('rgb(255, 0, 0)');
   });
+});
+
+// ok and down have the same luminance in the Field Notebook palette, so the
+// ring colour alone does not tell a fresh switch from a stale one. Each
+// bucket must also differ by ring line style and carry a labelled icon.
+describe('SwitchNode freshness has a second cue', () => {
+  const cases = [
+    { freshness: 'fresh', ring: 'solid', label: /less than 1 hour/i },
+    { freshness: 'aging', ring: 'dashed', label: /1 to 24 hours/i },
+    { freshness: 'stale', ring: 'dotted', label: /more than 24 hours/i },
+    { freshness: 'never', ring: 'dotted', label: /never scanned/i },
+  ] as const;
+
+  for (const mode of ['light', 'dark'] as const) {
+    for (const c of cases) {
+      it(`${mode}: ${c.freshness} draws a ${c.ring} ring and a labelled icon`, () => {
+        const { container } = renderNode(mode, { freshness: c.freshness });
+        const card = container.querySelector('[data-freshness]') as HTMLElement;
+        expect(card.dataset.freshness).toBe(c.freshness);
+        expect(getComputedStyle(card).borderStyle).toBe(c.ring);
+        expect(screen.getByTestId(`freshness-icon-${c.freshness}`)).toBeTruthy();
+        expect(screen.getByRole('img', { name: c.label })).toBeTruthy();
+      });
+    }
+  }
 });

@@ -26,6 +26,13 @@ your rights under those upstream licenses. Notable runtime dependencies:
   - certifi (MPL-2.0)
   - React, Vite, Material UI, Recharts, React Flow (MIT)
 
+Files vendored unmodified in the web app, with their licence files next to
+them:
+
+  - Sienna Accessibility Widget 2.1.0, Copyright 2025 Benny Luk (MIT),
+    frontend/public/vendor/sienna/ (see docs/sienna.md)
+  - OpenDyslexic font (SIL OFL 1.1), frontend/public/vendor/sienna/fonts/
+
 Refer to each dependency's distribution for its full license terms. A complete
 audited inventory (with pinned versions) lives in
 docs/security/DEPENDENCY-POLICY.md.
