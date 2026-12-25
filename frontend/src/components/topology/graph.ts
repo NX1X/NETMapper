@@ -254,16 +254,23 @@ const LAYOUT = {
 
 const CORE_NAME = /core|spine/i;
 
+const compareText = (a: string, b: string) =>
+  a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+// By name, then by node id, so two nodes with the same name still sort the
+// same way whatever order the API returned them in.
 const byName = (names: Map<string, string>) => (a: string, b: string) =>
-  (names.get(a) ?? a).localeCompare(names.get(b) ?? b, undefined, { numeric: true, sensitivity: 'base' });
+  compareText(names.get(a) ?? a, names.get(b) ?? b) || compareText(a, b) || (a < b ? -1 : a > b ? 1 : 0);
 
 export function layoutTree(
   nodes: Array<Pick<Node, 'id' | 'type' | 'data' | 'width' | 'height'>>,
   edges: Array<Pick<Edge, 'source' | 'target'>>,
 ): Map<string, LayoutPosition> {
+  // The result depends only on the nodes and links, never on the order of
+  // the input arrays: every tie is broken by name, then by node id.
   const result = new Map<string, LayoutPosition>();
-  const order = new Map(nodes.map((n, i) => [n.id, i]));
   const names = new Map(nodes.map((n) => [n.id, String((n.data as { label?: string })?.label ?? n.id)]));
+  const nameOrder = byName(names);
   const isSwitch = new Map(nodes.map((n) => [n.id, n.type !== 'externalNode']));
   const width = new Map(nodes.map((n) => [n.id, sizeOf(n).width]));
 
@@ -276,7 +283,10 @@ export function layoutTree(
   });
   const switchDegree = (id: string) => Array.from(adj.get(id) ?? []).filter((x) => isSwitch.get(x)).length;
 
-  const switchIds = nodes.filter((n) => isSwitch.get(n.id)).map((n) => n.id);
+  const switchIds = nodes
+    .filter((n) => isSwitch.get(n.id))
+    .map((n) => n.id)
+    .sort(nameOrder);
   const seen = new Set<string>();
   const trees: Array<{ root: string; children: Map<string, string[]>; level: Map<string, number> }> = [];
   const unlinked: string[] = [];
@@ -303,7 +313,8 @@ export function layoutTree(
       continue;
     }
     // Root: a switch named core or spine first, then the most switch links,
-    // then the input order.
+    // then the name (and id). Not the input order: the API may return the
+    // same switches in another order on the next poll.
     const root = [...group].sort((a, b) => {
       const ca = CORE_NAME.test(names.get(a) ?? '') ? 1 : 0;
       const cb = CORE_NAME.test(names.get(b) ?? '') ? 1 : 0;
@@ -311,7 +322,7 @@ export function layoutTree(
       const da = switchDegree(a);
       const db = switchDegree(b);
       if (da !== db) return db - da;
-      return (order.get(a) ?? 0) - (order.get(b) ?? 0);
+      return nameOrder(a, b);
     })[0];
 
     // Breadth-first spanning tree over the switches.
@@ -322,13 +333,16 @@ export function layoutTree(
       const id = queue.shift()!;
       const next = Array.from(adj.get(id) ?? [])
         .filter((x) => isSwitch.get(x) && !level.has(x))
-        .sort(byName(names));
+        .sort(nameOrder);
       next.forEach((x) => level.set(x, (level.get(id) ?? 0) + 1));
       children.set(id, next);
       queue.push(...next);
     }
     trees.push({ root, children, level });
   }
+  // Groups left to right by root name.
+  trees.sort((x, y) => nameOrder(x.root, y.root));
+  unlinked.sort(nameOrder);
 
   // Attach each external node to one parent switch (the shallowest one).
   const externalParent = new Map<string, { tree: number; parent: string }>();
@@ -342,7 +356,7 @@ export function layoutTree(
           if (lv !== undefined) candidates.push({ tree: ti, parent: sw, level: lv });
         });
       }
-      candidates.sort((x, y) => x.level - y.level || (order.get(x.parent) ?? 0) - (order.get(y.parent) ?? 0));
+      candidates.sort((x, y) => x.level - y.level || nameOrder(x.parent, y.parent));
       if (candidates.length > 0) {
         externalParent.set(n.id, { tree: candidates[0].tree, parent: candidates[0].parent });
       }
@@ -356,7 +370,7 @@ export function layoutTree(
   trees.forEach((t) => {
     t.children.forEach((kids, parent) => {
       const sw = kids.filter((k) => isSwitch.get(k));
-      const ext = kids.filter((k) => !isSwitch.get(k)).sort(byName(names));
+      const ext = kids.filter((k) => !isSwitch.get(k)).sort(nameOrder);
       t.children.set(parent, [...sw, ...ext]);
     });
   });
@@ -429,32 +443,47 @@ function overlaps(a: Box, b: Box, margin = 16): boolean {
 
 /**
  * Merge a freshly built graph into the nodes on screen. A node that is
- * already there keeps its position (dragged or not), its selection and its
- * measured size; only a new node takes its layout position, moved right
- * until it does not cover a node already placed.
+ * already there keeps its selection and its measured size.
+ *
+ * Without `pinned`, every node that is already there keeps its position.
+ * With `pinned` (the ids of the nodes the user dragged), only those keep
+ * their position; every other node takes its new layout position. So when
+ * the links arrive after the switches (two separate polls), the map turns
+ * from the "no links" grid into the tree instead of staying a flat row.
+ *
+ * A node that takes a layout position is moved right until it does not
+ * cover a node already placed.
  */
-export function mergePositions(prev: Node[], next: Node[]): Node[] {
+export function mergePositions(prev: Node[], next: Node[], pinned?: ReadonlySet<string>): Node[] {
   const prevById = new Map(prev.map((n) => [n.id, n]));
+  const keepsPosition = (id: string) => prevById.has(id) && (!pinned || pinned.has(id));
   const placed: Box[] = [];
   const merged = next.map((n) => {
     const old = prevById.get(n.id);
     if (!old) return n;
-    const keep: Node = { ...n, position: old.position, selected: old.selected };
+    const keep: Node = keepsPosition(n.id)
+      ? { ...n, position: old.position, selected: old.selected }
+      : { ...n, selected: old.selected };
     if (old.width != null) keep.width = old.width;
     if (old.height != null) keep.height = old.height;
-    const { width: w, height: h } = sizeOf(keep);
-    placed.push({ x: old.position.x, y: old.position.y, w, h });
+    if (keepsPosition(n.id)) {
+      const { width: w, height: h } = sizeOf(keep);
+      placed.push({ x: old.position.x, y: old.position.y, w, h });
+    }
     return keep;
   });
   return merged.map((n) => {
-    if (prevById.has(n.id)) return n;
+    if (keepsPosition(n.id)) return n;
     const { width: w, height: h } = sizeOf(n);
     const box = { x: n.position.x, y: n.position.y, w, h };
     for (let i = 0; i < 200 && placed.some((p) => overlaps(box, p)); i++) {
       box.x += w + LAYOUT.gapX;
     }
-    placed.push(box);
-    return box.x === n.position.x ? n : { ...n, position: { x: box.x, y: box.y } };
+    const moved = box.x !== n.position.x;
+    // With `pinned`, the nodes that take a layout position come from one
+    // layout and do not cover each other; only a moved one is a new obstacle.
+    if (!pinned || moved) placed.push(box);
+    return moved ? { ...n, position: { x: box.x, y: box.y } } : n;
   });
 }
 

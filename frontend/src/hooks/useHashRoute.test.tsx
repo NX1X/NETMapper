@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { renderHook, act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useHashRoute } from './useHashRoute';
+import { SETTINGS_HASH_MAP } from '../pages/settingsHash';
 
 describe('useHashRoute', () => {
   beforeEach(() => {
@@ -52,6 +53,21 @@ describe('useHashRoute', () => {
       expect(result.current[0], `#/${page}`).toBe(page);
       unmount();
     }
+  });
+
+  it('routes every Settings hash that App.tsx maps to a sub-tab', () => {
+    // A key in SETTINGS_HASH_MAP needs both a VALID_PAGES entry and an
+    // App.tsx case, or the link bounces to the Dashboard.
+    const appSource = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
+    const cases = new Set([...appSource.matchAll(/case '([a-z0-9/-]+)':/g)].map((m) => m[1]));
+    for (const page of Object.keys(SETTINGS_HASH_MAP)) {
+      expect(cases.has(page), `App.tsx case '${page}'`).toBe(true);
+      window.location.hash = `#/${page}`;
+      const { result, unmount } = renderHook(() => useHashRoute());
+      expect(result.current[0], `#/${page}`).toBe(page);
+      unmount();
+    }
+    expect(SETTINGS_HASH_MAP['advanced-settings']).toBe('advanced');
   });
 
   it('falls back to dashboard for an unrecognised hash', () => {

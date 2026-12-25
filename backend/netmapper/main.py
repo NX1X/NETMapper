@@ -1183,7 +1183,8 @@ async def root():
         <title>NETMapper</title>
         <style>
             body {
-                font-family: Arial, sans-serif;
+                font-family: "Source Sans 3", system-ui, -apple-system,
+                    "Segoe UI", Roboto, Arial, sans-serif;
                 max-width: 1200px;
                 margin: 50px auto;
                 padding: 20px;
@@ -2155,6 +2156,11 @@ def _run_scan_inner(
     previous_state: dict[int, dict[str, Any]] = {}
     # Count change-events emitted, for the audit log line at the end.
     events_emitted = 0
+    # ARP entries returned by the switches, for scan_history.arp_entry_count
+    # (the arp.growth alert rule). The count is stored only when every
+    # switch in scope succeeded and reported one; otherwise it is NULL.
+    arp_entry_total = 0
+    arp_count_known = True
 
     for switch in switches:
         logger.info(f"📡 Scanning switch: {switch.name} ({switch.ip_address})")
@@ -2269,6 +2275,12 @@ def _run_scan_inner(
         switch.last_scan_error_code = None
         # Update switch last scan time
         switch.last_scan = datetime.now(timezone.utc)
+
+        arp_count = getattr(scanner, "_last_arp_count", None)
+        if isinstance(arp_count, int) and not isinstance(arp_count, bool):
+            arp_entry_total += arp_count
+        else:
+            arp_count_known = False
 
         # Persist LLDP/CDP neighbours that scan() stashed on the scanner.
         # Strategy: replace the entire neighbour set for this switch atomically
@@ -2528,6 +2540,11 @@ def _run_scan_inner(
     history.completed_at = datetime.now(timezone.utc)
     history.switch_count = len(switches)
     history.device_count = len(all_devices)
+    history.arp_entry_count = (
+        arp_entry_total
+        if switches and arp_count_known and not failed_switches
+        else None
+    )
 
     # Write the audit row INSIDE the same transaction as the scan
     # side-effects so audit + scan land atomically. For manual triggers
@@ -9099,7 +9116,10 @@ _ALERT_RULE_TEMPLATES = [
         "rule_type": "arp.growth",
         "severity": "info",
         "condition_default": '{"growth_pct": 10}',
-        "description": "Fire when the ARP table grows by more than N% in a single scan.",
+        "description": (
+            "Fire when the ARP table grows by more than N% compared with "
+            "the previous scan of the same switches."
+        ),
     },
     {
         "name": "mac-moved-switch",
@@ -9139,7 +9159,7 @@ def list_alert_rule_templates(
     """Return the list of pre-built alert rule templates. Any authenticated user.
 
     Each template has ``supported``: false means the evaluator cannot fire
-    its type yet (``arp.growth``: NETMapper keeps no per-scan ARP count).
+    its type yet.
     """
     return [
         {**tpl, "supported": _alert_rules.is_supported(tpl["rule_type"])}
@@ -10982,7 +11002,9 @@ def export_ai_conversation_html(
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>{_html_module.escape(org_name)} - AI Conversation Export</title>
 <style>
-  body {{ font-family: sans-serif; max-width: 900px; margin: 40px auto; color: #222; }}
+  body {{ font-family: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto,
+                       Arial, sans-serif;
+          max-width: 900px; margin: 40px auto; color: #222; }}
   .letterhead {{ border-bottom: 2px solid #1976d2; padding-bottom: 12px; margin-bottom: 24px; }}
   .letterhead h1 {{ margin: 0; font-size: 1.4em; color: #1976d2; }}
   .letterhead p {{ margin: 4px 0; font-size: 0.9em; color: #555; }}
@@ -10995,7 +11017,9 @@ def export_ai_conversation_html(
   .role {{ font-weight: bold; text-transform: capitalize; }}
   .ts {{ font-size: 0.8em; color: #888; }}
   .message-body {{ white-space: pre-wrap; word-break: break-word; margin: 0;
-                   font-family: monospace; font-size: 0.9em; }}
+                   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo,
+                                Consolas, monospace;
+                   font-size: 0.9em; }}
   @media print {{ body {{ margin: 20px; }} }}
 </style>
 </head>

@@ -284,6 +284,47 @@ describe('layoutTree (tree levels)', () => {
     expect(l.get(ext.id)!.level).toBe(l.get('sw-1')!.level + 1);
   });
 
+  it('gives the same levels and positions whatever the input order', () => {
+    // A 6-switch lab with no core name, where two switches tie on degree,
+    // so only a stable tie-break decides the root.
+    const lab = [sw(11, 'sw-a'), sw(12, 'sw-b'), sw(13, 'sw-c'), sw(14, 'sw-d'), sw(15, 'sw-e'), sw(16, 'sw-f')];
+    const labLinks = [
+      link(11, 12, 'p1', 'p1'),
+      link(12, 11, 'p1', 'p1'),
+      link(11, 13, 'p2', 'p1'),
+      link(12, 14, 'p2', 'p1'),
+      link(13, 15, 'p2', 'p1'),
+      link(14, 16, 'p2', 'p1'),
+    ];
+    const shapeOf = (switches: GraphSwitch[], links: GraphNeighbor[]) => {
+      const g = buildGraph(switches, links);
+      const l = layoutTree(g.nodes, g.edges);
+      return Object.fromEntries(
+        [...l.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([id, p]) => [id, [p.level, p.x, p.y]]),
+      );
+    };
+    const forward = shapeOf(lab, labLinks);
+    const reversed = shapeOf([...lab].reverse(), [...labLinks].reverse());
+    const shuffled = shapeOf(
+      [lab[3], lab[0], lab[5], lab[2], lab[4], lab[1]],
+      [labLinks[4], labLinks[1], labLinks[5], labLinks[0], labLinks[3], labLinks[2]],
+    );
+    expect(reversed).toEqual(forward);
+    expect(shuffled).toEqual(forward);
+    // And it is a tree, not a flat row.
+    const levels = Object.values(forward).map(([lv]) => lv);
+    expect(Math.max(...levels)).toBeGreaterThan(0);
+    expect(levels).not.toContain(-1);
+  });
+
+  it('gives the same campus levels in another input order', () => {
+    const a = buildGraph(CAMPUS_SWITCHES, CAMPUS_LINKS);
+    const b = buildGraph([...CAMPUS_SWITCHES].reverse(), [...CAMPUS_LINKS].reverse());
+    const la = layoutTree(a.nodes, a.edges);
+    const lb = layoutTree(b.nodes, b.edges);
+    a.nodes.forEach((n) => expect(lb.get(n.id), n.id).toEqual(la.get(n.id)));
+  });
+
   it('falls back to a grid when no switch has a link', () => {
     const five = Array.from({ length: 5 }, (_, i) => sw(i + 1, `sw-${i + 1}`));
     const g = buildGraph(five, []);
@@ -326,6 +367,38 @@ describe('mergePositions (re-poll keeps positions)', () => {
     expect(posOf(merged, 'sw-1')).toEqual(posOf(first, 'sw-1'));
     expect(posOf(merged, 'sw-2')).toEqual(posOf(first, 'sw-2'));
     expect(posOf(merged, 'sw-9')).not.toEqual(posOf(first, 'sw-1'));
+  });
+
+  it('turns the no-links grid into the tree when the links arrive late', () => {
+    // Switches and neighbours are two polls: the switches can come first.
+    const early = buildGraph(CAMPUS_SWITCHES, []).nodes;
+    // No links: the grid, 6 per row, so 8 switches make 2 flat rows.
+    expect(new Set(early.map((n) => n.position.y)).size).toBe(2);
+    const late = buildGraph(CAMPUS_SWITCHES, CAMPUS_LINKS).nodes;
+    const merged = mergePositions(early, late, new Set());
+    late.forEach((n) => expect(posOf(merged, n.id)).toEqual(n.position));
+    expect(posOf(merged, 'sw-1').y).toBeLessThan(posOf(merged, 'sw-2').y);
+  });
+
+  it('keeps only the dragged node when the layout changes', () => {
+    const early = buildGraph(CAMPUS_SWITCHES, []).nodes.map((n) =>
+      n.id === 'sw-8' ? { ...n, position: { x: 5000, y: 5000 }, selected: true } : n,
+    );
+    const late = buildGraph(CAMPUS_SWITCHES, CAMPUS_LINKS).nodes;
+    const merged = mergePositions(early, late, new Set(['sw-8']));
+    expect(posOf(merged, 'sw-8')).toEqual({ x: 5000, y: 5000 });
+    expect(merged.find((n) => n.id === 'sw-8')!.selected).toBe(true);
+    expect(posOf(merged, 'sw-1')).toEqual(posOf(late, 'sw-1'));
+  });
+
+  it('moves a layout node off a dragged node it would cover', () => {
+    const first = buildGraph(CAMPUS_SWITCHES, CAMPUS_LINKS).nodes;
+    const corePos = posOf(first, 'sw-1');
+    // The user dragged lab-switch onto the core switch's spot.
+    const onScreen = first.map((n) => (n.id === 'sw-8' ? { ...n, position: { ...corePos } } : n));
+    const merged = mergePositions(onScreen, buildGraph(CAMPUS_SWITCHES, CAMPUS_LINKS).nodes, new Set(['sw-8']));
+    expect(posOf(merged, 'sw-8')).toEqual(corePos);
+    expect(posOf(merged, 'sw-1')).not.toEqual(corePos);
   });
 
   it('drops a node that is gone from the new data', () => {

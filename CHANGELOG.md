@@ -11,6 +11,15 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **ARP table growth alert rule (`arp.growth`).** The rule fires when the
+  ARP table grew by more than `growth_pct` percent (default 10) since the
+  previous successful scan of the same switches. The
+  `arp-table-growth` template is now supported, and the rule form lists
+  the type. Every scan stores its ARP entry count in the new column
+  `scan_history.arp_entry_count` (migration `0061_scan_history_arp_count`;
+  `scripts/upgrade.sh` runs it). A scan where a switch failed stores no
+  count and is not compared. See [docs/alerts.md](docs/alerts.md).
+
 - Every API error response now has a stable machine `code` next to
   `detail`, for example `not_found`, `validation_error`, `csrf_failed`,
   `insufficient_scope`, `scan_in_progress` and `tool_busy`. `detail` keeps
@@ -36,6 +45,33 @@ version number means and how deprecations work.
   VLAN ids, as the type says.
 - **CI: the migration check is named "Alembic on Postgres 18".** The job
   already ran on PostgreSQL 18; only its old name said 16.
+- **One "and N more" summary per outage.** The once-a-minute
+  `minutes_offline` check still creates at most 50 alerts per rule per
+  run. Before, with more than 50 devices offline, every minute added
+  another summary alert. Now only the first check of an outage adds the
+  summary; the next checks send the alerts of the other devices without a
+  new one. A new summary comes for a new outage, or after you acknowledge
+  the open one.
+- **OS families chart legend.** The OS families pie on the Dashboard and
+  on Statistics now has a legend next to the pie: each family with its
+  colour, device count and share. It reads in light and dark mode. The
+  slice labels, which overlapped on small slices, are gone.
+- The backend start page at `/`, the AI conversation HTML export and the
+  update command box use the app fonts (Source Sans 3 and IBM Plex Mono),
+  with system fonts as fallbacks where the font files do not load.
+- The "finished scans" link on the Dashboard card "New since your last
+  visit" opens Compare Scans instead of Switches.
+
+### Fixed
+- `#/advanced-settings` opens **Settings > Advanced**. Before, the address
+  went to the Dashboard.
+- **Topology draws a tree when the links load late.** The switch list and
+  the LLDP/CDP links come from two separate requests. When the switches
+  arrived first, the map drew them in one flat row and kept that row after
+  the links arrived. Now only switches that you dragged keep their place;
+  the others move into the tree. The tree layout also no longer depends on
+  the order in which the API returns switches and links.
+
 - Every 429 response has a `Retry-After` header. The "tool busy" 429 of
   `/tools/*` now sends 5 seconds. A rate-limit 429 sends the seconds until
   its limit window resets, instead of always 60.

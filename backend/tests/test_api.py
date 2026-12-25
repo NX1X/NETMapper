@@ -61,6 +61,7 @@ class TestRootEndpoint:
         assert "text/html" in response.headers["content-type"]
         assert b"NETMapper" in response.content
         assert b"Scan Network" in response.content
+        assert b'"Source Sans 3", system-ui' in response.content
 
 
 # ============================================

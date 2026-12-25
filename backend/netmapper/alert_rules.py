@@ -23,7 +23,13 @@ Every entry point catches its own errors. A rule problem never fails a scan.
 Safety limits
 -------------
 * At most ``MAX_ALERTS_PER_RULE_PER_RUN`` alerts per rule per run. Extra
-  matches become one summary alert ("and N more").
+  matches become one summary alert ("and N more"). For the once-a-minute
+  ``minutes_offline`` check, one summary per outage wave: while an
+  unacknowledged summary of the rule covers the devices still waiting,
+  later runs send their alerts (still capped) without a new summary.
+* ``arp.growth`` compares the scan's ARP entry count with the previous
+  successful scan of the same scope. Scans with an unknown count (a switch
+  failed) are not compared.
 * ``device.new`` does not fire on the first successful scan: on that scan
   every device is new, and the user would get one alert per device.
 * ``switch.unreachable`` fires when a switch changes to failed, not on every
@@ -38,6 +44,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -120,7 +127,22 @@ SUPPORTED_ALERT_TYPES: Dict[str, Dict[str, Any]] = {
         "description": "A scan stopped because a stored switch secret could not be decrypted.",
         "conditions": [],
     },
+    "arp.growth": {
+        "label": "ARP table growth",
+        "description": (
+            "The ARP table grew by more than N% compared with the previous "
+            "successful scan of the same switches."
+        ),
+        "conditions": ["growth_pct"],
+    },
 }
+
+# Default for the ``growth_pct`` condition of ``arp.growth``.
+DEFAULT_ARP_GROWTH_PCT = 10.0
+
+# How many earlier scans ``arp.growth`` reads to find the previous scan of
+# the same scope.
+_ARP_PREVIOUS_SCAN_LOOKBACK = 200
 
 # Other names accepted for the canonical types (template names, older rows).
 _EXTRA_ALIASES: Dict[str, str] = {
@@ -141,6 +163,7 @@ _EXTRA_ALIASES: Dict[str, str] = {
     "switch_unreachable": "switch.unreachable",
     "credential_decrypt_failed": "credential.decrypt_failed",
     "decrypt_failed": "credential.decrypt_failed",
+    "arp_table_growth": "arp.growth",
 }
 
 
@@ -459,15 +482,35 @@ def _device_alert(
 
 
 def _summary_alert(
-    rule: AlertRule, canonical: str, extra: int, total: int, scan_id: Optional[int]
+    rule: AlertRule,
+    canonical: str,
+    extra: int,
+    total: int,
+    scan_id: Optional[int],
+    wave_started_at: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     where = f" in scan {scan_id}" if scan_id is not None else ""
     message = (
         f"Rule {rule.name} matched {total} times{where}. NETMapper created "
         f"{MAX_ALERTS_PER_RULE_PER_RUN} alerts and this summary for the other {extra}."
     )
+    why_summary = (
+        f"Rule {rule.name} matched {total} times; {extra} matches have no "
+        "alert of their own."
+    )
+    if wave_started_at is not None:
+        # minutes_offline check: the other devices get their own alerts in
+        # the next checks, but no further summary for this outage.
+        message += (
+            " The other devices get their own alerts in the next checks, "
+            "without another summary while this one is not acknowledged."
+        )
+        why_summary = (
+            f"Rule {rule.name} matched {total} times; {extra} matches get "
+            "their own alerts in later checks."
+        )
     why = _why.build_why(
-        summary=f"Rule {rule.name} matched {total} times; {extra} matches have no alert of their own.",
+        summary=why_summary,
         source="alert_rule",
         rule_id=rule.id,
         rule_name=rule.name,
@@ -478,34 +521,67 @@ def _summary_alert(
         target_type="network",
         target_name="all devices",
     )
+    context: Dict[str, Any] = {
+        "rule_id": rule.id,
+        "rule_name": rule.name,
+        "event": canonical,
+        "scan_id": scan_id,
+        "summary": True,
+        "not_shown": extra,
+        "total": total,
+    }
+    if wave_started_at is not None:
+        context["wave_started_at"] = _aware(wave_started_at).isoformat()
     return {
         "device_id": None,
         "title": f"{rule.name}: and {extra} more",
         "message": message,
-        "context": _why.attach_why(
-            {
-                "rule_id": rule.id,
-                "rule_name": rule.name,
-                "event": canonical,
-                "scan_id": scan_id,
-                "summary": True,
-                "not_shown": extra,
-                "total": total,
-            },
-            why,
-        ),
+        "context": _why.attach_why(context, why),
     }
 
 
 def _capped(
-    rule: AlertRule, canonical: str, items: List[Dict[str, Any]], scan_id: Optional[int]
+    rule: AlertRule,
+    canonical: str,
+    items: List[Dict[str, Any]],
+    scan_id: Optional[int],
+    *,
+    with_summary: bool = True,
+    wave_started_at: Optional[datetime] = None,
 ) -> List[Dict[str, Any]]:
+    """At most ``MAX_ALERTS_PER_RULE_PER_RUN`` items, plus one summary.
+
+    ``with_summary=False`` keeps the cap but adds no summary (an open
+    summary already covers these matches).
+    """
     if len(items) <= MAX_ALERTS_PER_RULE_PER_RUN:
         return items
+    kept = items[:MAX_ALERTS_PER_RULE_PER_RUN]
+    if not with_summary:
+        return kept
     extra = len(items) - MAX_ALERTS_PER_RULE_PER_RUN
-    return items[:MAX_ALERTS_PER_RULE_PER_RUN] + [
-        _summary_alert(rule, canonical, extra, len(items), scan_id)
+    return kept + [
+        _summary_alert(rule, canonical, extra, len(items), scan_id, wave_started_at)
     ]
+
+
+def _has_open_wave_summary(db: Session, rule: AlertRule, since: datetime) -> bool:
+    """True when the rule has an unacknowledged summary from this outage wave.
+
+    The wave started at *since*: the earliest offline time of the devices
+    still waiting for an alert. A summary created at or after it already
+    counted those devices.
+    """
+    for created, context in db.query(Alert.created_at, Alert.context).filter(
+        Alert.alert_rule_id == rule.id,
+        Alert.device_id.is_(None),
+        Alert.is_acknowledged.is_(False),
+    ):
+        if not (isinstance(context, Mapping) and context.get("summary")):
+            continue
+        if created is not None and _aware(created) >= _aware(since):
+            return True
+    return False
 
 
 def _add_alerts(
@@ -823,6 +899,11 @@ def evaluate_scan(
                     continue
                 items.append(_switch_alert(rule, fs, scan_id))
 
+        elif canonical == "arp.growth":
+            item = _arp_growth_item(db, rule, conds, history, scan_id)
+            if item is not None:
+                items.append(item)
+
         # credential.decrypt_failed fires from evaluate_scan_crash only.
 
         if items:
@@ -832,6 +913,115 @@ def evaluate_scan(
                 pairs.append((rule, alert))
 
     return _commit_and_dispatch(db, pairs)
+
+
+def _growth_pct(conds: Mapping[str, Any]) -> float:
+    """The ``growth_pct`` condition; the default when missing or invalid."""
+    raw = conds.get("growth_pct")
+    if raw is None or isinstance(raw, bool):
+        return DEFAULT_ARP_GROWTH_PCT
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_ARP_GROWTH_PCT
+    if math.isnan(value) or value < 0:
+        return DEFAULT_ARP_GROWTH_PCT
+    return value
+
+
+def _scope_key(switch_ids: Any) -> Optional[tuple]:
+    """Scan scope as a comparable value. None means "all active switches"."""
+    if switch_ids is None:
+        return None
+    return tuple(sorted(_int_set(_as_list(switch_ids))))
+
+
+def _previous_arp_scan(db: Session, history: ScanHistory) -> Optional[ScanHistory]:
+    """The latest earlier successful scan of the same scope with an ARP count."""
+    scope = _scope_key(history.switch_ids)
+    q = db.query(ScanHistory).filter(
+        ScanHistory.status == "success",
+        ScanHistory.arp_entry_count.isnot(None),
+    )
+    if history.id is not None:
+        q = q.filter(ScanHistory.id < history.id)
+    for row in (
+        q.order_by(ScanHistory.id.desc()).limit(_ARP_PREVIOUS_SCAN_LOOKBACK).all()
+    ):
+        if _scope_key(row.switch_ids) == scope:
+            return row
+    return None
+
+
+def _arp_growth_item(
+    db: Session,
+    rule: AlertRule,
+    conds: Mapping[str, Any],
+    history: ScanHistory,
+    scan_id: Optional[int],
+) -> Optional[Dict[str, Any]]:
+    """An ``arp.growth`` alert when this scan's ARP count grew enough.
+
+    Compares with the previous successful scan of the same scope. No alert
+    when either count is unknown (a switch failed), or when the previous
+    count is 0 (a percentage of 0 has no meaning).
+    """
+    current = history.arp_entry_count
+    if history.status != "success" or current is None:
+        return None
+    previous = _previous_arp_scan(db, history)
+    if previous is None or not previous.arp_entry_count:
+        return None
+    before = int(previous.arp_entry_count)
+    threshold = _growth_pct(conds)
+    growth = (current - before) * 100.0 / before
+    if growth <= threshold:
+        return None
+    pct_txt = f"{growth:.1f}".rstrip("0").rstrip(".")
+    thr_txt = f"{threshold:.1f}".rstrip("0").rstrip(".")
+    message = (
+        f"The ARP table grew by {pct_txt}% from {before} to {current} entries "
+        f"since scan {previous.scan_id}. The rule fires above {thr_txt}%."
+    )
+    why = _why.build_why(
+        summary=(
+            f"The ARP table has {current} entries; the previous scan of the "
+            f"same switches had {before}."
+        ),
+        source="alert_rule",
+        rule_id=rule.id,
+        rule_name=rule.name,
+        condition=SUPPORTED_ALERT_TYPES["arp.growth"]["description"],
+        threshold=threshold,
+        observed=round(growth, 1),
+        unit="percent",
+        window=(
+            f"scan {previous.scan_id} to scan {scan_id}"
+            if scan_id is not None
+            else None
+        ),
+        target_type="network",
+        target_name="ARP table",
+    )
+    return {
+        "device_id": None,
+        "title": f"ARP table grew by {pct_txt}%",
+        "message": message,
+        "context": _why.attach_why(
+            {
+                "rule_id": rule.id,
+                "rule_name": rule.name,
+                "event": "arp.growth",
+                "scan_id": scan_id,
+                "previous_scan_id": previous.scan_id,
+                "arp_entry_count": current,
+                "previous_arp_entry_count": before,
+                "growth_pct": round(growth, 1),
+                "threshold_pct": threshold,
+            },
+            why,
+        ),
+    }
 
 
 def _scan_failed_alert(
@@ -1042,6 +1232,7 @@ def check_offline_rules(db: Session, now: Optional[datetime] = None) -> int:
             fired.setdefault(dev_id, []).append(created)
 
         items: List[Dict[str, Any]] = []
+        wave_start: Optional[datetime] = None
         for dev, offline_at in rows:
             if any(_aware(c) >= _aware(offline_at) for c in fired.get(dev.id, [])):
                 continue
@@ -1073,10 +1264,28 @@ def check_offline_rules(db: Session, now: Optional[datetime] = None) -> int:
             )
             item["context"]["offline_since"] = _aware(offline_at).isoformat()
             items.append(item)
+            if wave_start is None or _aware(offline_at) < wave_start:
+                wave_start = _aware(offline_at)
         if items:
-            for alert in _add_alerts(
-                db, rule, "device.offline", _capped(rule, "device.offline", items, None)
+            # The check runs every minute. Over the cap, only the first run
+            # of an outage wave adds the "and N more" summary; later runs
+            # send the devices left over without a new summary.
+            with_summary = True
+            if (
+                len(items) > MAX_ALERTS_PER_RULE_PER_RUN
+                and wave_start is not None
+                and _has_open_wave_summary(db, rule, wave_start)
             ):
+                with_summary = False
+            capped = _capped(
+                rule,
+                "device.offline",
+                items,
+                None,
+                with_summary=with_summary,
+                wave_started_at=wave_start,
+            )
+            for alert in _add_alerts(db, rule, "device.offline", capped):
                 pairs.append((rule, alert))
     return _commit_and_dispatch(db, pairs)
 

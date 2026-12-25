@@ -733,6 +733,7 @@ class SNMPScanner(BaseScanner):
                 the switch offline instead of reporting an empty success.
         """
         self._last_neighbors: List[Dict] = []
+        self._last_arp_count: Optional[int] = None
 
         async def _full_scan():
             if not await self._probe():
@@ -758,6 +759,7 @@ class SNMPScanner(BaseScanner):
         self._port_entries = ports
         self._mac_entries = macs
         self._arp_entries = arps
+        self._last_arp_count = len(arps)
         self._neighbor_entries = lldps
         self._reachable = True
 
