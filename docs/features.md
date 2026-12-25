@@ -74,8 +74,12 @@ The full feature list of NETMapper Core. The README has a short summary.
   localStorage on first server-side hit.
 - **Dashboard widget reordering** - drag/drop widget order with a Reset
   Layout button; persists per user.
-- **Drag-and-drop print stylesheet** - print preview hides chrome,
-  forces a clean DataGrid, and pages cleanly for management reviews.
+- **Print views and an inventory report** - see [Print and PDF](#print-and-pdf).
+- **Phone layout for the Dashboard and Alerts** - at 360 to 430 px wide,
+  the KPI tiles sit in two columns and each chart becomes a short list
+  with counts. Alerts show as cards with the severity word and icon,
+  title, object, time and the "why" line. Actions are buttons with
+  44 px targets. Desktop is unchanged.
 - **Prometheus metrics** - `/metrics` endpoint for scraping.
 - **Helm chart (beta)** - `helm/netmapper/` chart for Kubernetes deployments.
   Single replica; not yet exercised in CI.
@@ -84,6 +88,32 @@ The full feature list of NETMapper Core. The README has a short summary.
   0.2.0: Hetzner Cloud (`terraform/hetzner`) and Nutanix AHV
   (`terraform/nutanix`). See [install/terraform.md](install/terraform.md).
 - **Bare-metal install** - `scripts/install-baremetal.sh` + systemd unit.
+
+## Print and PDF
+
+Print a page for an audit or a change window, or save it as a PDF from
+the browser's print dialog. No extra software is needed.
+
+- **What prints well:** Dashboard, Switches, a switch's detail page,
+  Devices, Alerts and the inventory report.
+- **How to print:** click **Print** on the page, or press Ctrl+P (Cmd+P on
+  a Mac). To get a PDF, pick "Save as PDF" as the printer.
+- **Inventory report:** on the Dashboard, click **Inventory report**. The
+  page shows the counts, the switch list, the last scan time and the open
+  alerts. Click **Print report**. It lists at most 100 switches and 25
+  open alerts, so it stays about one page.
+- **Lists print in full:** Switches, Devices and Alerts print every row
+  of the current filter, not only the visible page. The caption names the
+  filter. A list prints at most 2,000 rows; a note says how many rows were
+  left out.
+- **A switch's detail page** prints its details, the SSH host key, all
+  ports and its LLDP/CDP neighbors.
+- **On paper:** black on white, also in dark mode. The side menu, the top
+  bar, buttons, the accessibility widget and the back-to-top button are
+  left out. Table headers repeat on each page and a row never splits
+  across pages. Link addresses are not printed.
+- **Footer:** the last line says "NETMapper <version>, printed <date>",
+  and the organisation name if one is set.
 
 ## Supported gear
 - **11 vendor scanners** - HP Comware, HP ProCurve, Cisco IOS/IOS-XE, Cisco
