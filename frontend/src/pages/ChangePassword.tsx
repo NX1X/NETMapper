@@ -124,7 +124,7 @@ export const ChangePassword: React.FC<ChangePasswordProps> = ({
             color="primary"
             sx={{ fontSize: 40, mr: 1 }}
           />
-          <Typography variant="h5" component="h1">
+          <Typography variant="h4" component="h1">
             Change Your Password
           </Typography>
         </Box>

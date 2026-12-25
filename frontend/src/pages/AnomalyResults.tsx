@@ -338,7 +338,6 @@ const AnomalyResultsPage: React.FC = () => {
                         fontSize: '0.75rem',
                         overflowX: 'auto',
                         maxHeight: 160,
-                        fontFamily: 'monospace',
                       }}
                     >
                       {JSON.stringify(alert.context, null, 2)}

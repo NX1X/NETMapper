@@ -125,7 +125,7 @@ export const Help: React.FC = () => {
 
   return (
     <Box sx={{ maxWidth: 800, mx: 'auto', py: 2 }}>
-      <Typography variant="h4" gutterBottom>
+      <Typography variant="h4" component="h1" gutterBottom>
         Help & Support
       </Typography>
       <Typography

@@ -20,6 +20,7 @@ import type { Neighbor, Switch } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 import { EmptyState } from '../components/EmptyState';
 import { TruncatedCell } from '../components/TruncatedCell';
+import { MONO_CLASS } from '../theme/tokens';
 
 // Parse switch_id from hash query string e.g. '#/neighbors?switch_id=42'.
 function parseSwitchIdFromHash(): number | null {
@@ -114,6 +115,7 @@ export const Neighbors: React.FC = () => {
       headerName: 'Local Port',
       width: 140,
       filterable: true,
+      cellClassName: MONO_CLASS,
     },
     {
       field: 'neighbor_device',
@@ -135,7 +137,7 @@ export const Neighbors: React.FC = () => {
       filterable: true,
       renderCell: (params) =>
         params.value ? (
-          <TruncatedCell value={params.value as string} />
+          <TruncatedCell value={params.value as string} mono />
         ) : (
           <Typography color="textSecondary">-</Typography>
         ),
