@@ -1,13 +1,54 @@
 """
 Custom Exceptions for NETMapper
 Provides specific error types for better error handling and user feedback
+
+Each class carries the HTTP status and the machine error ``code`` that the
+API returns when the exception reaches a request handler unhandled (see
+``netmapper.api_errors``). ``expose_message`` says whether ``message`` is
+safe to show to the client; when False the API answers with a generic text.
 """
 
-from typing import Optional
+from typing import Any, Mapping, Optional
+
+from fastapi import HTTPException
+
+
+class APIError(HTTPException):
+    """An ``HTTPException`` with a specific machine error ``code``.
+
+    Raise it from a route when the status-based default code (for example
+    ``conflict`` for 409) is not precise enough::
+
+        raise APIError(409, "A scan is already running", code="scan_in_progress")
+
+    It is still an ``HTTPException``, so existing ``except HTTPException``
+    blocks and tests keep working. The error body is
+    ``{"detail": ..., "code": ...}``.
+    """
+
+    def __init__(
+        self,
+        status_code: int,
+        detail: Any = None,
+        *,
+        code: str,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> None:
+        super().__init__(
+            status_code=status_code,
+            detail=detail,
+            headers=dict(headers) if headers else None,
+        )
+        self.code = code
 
 
 class NETMapperException(Exception):
     """Base exception for all NETMapper errors"""
+
+    # HTTP mapping used by netmapper.api_errors when this escapes a route.
+    http_status: int = 500
+    error_code: str = "internal_error"
+    expose_message: bool = False
 
     def __init__(self, message: str, details: Optional[dict] = None):
         self.message = message
@@ -31,11 +72,15 @@ class NETMapperException(Exception):
 class ConnectionError(NETMapperException):
     """Base class for connection-related errors"""
 
-    pass
+    http_status = 502
+    error_code = "device_connection_failed"
+    expose_message = True
 
 
 class DeviceUnreachableError(ConnectionError):
     """Device cannot be reached (timeout, network down, etc.)"""
+
+    error_code = "device_unreachable"
 
     def __init__(self, host: str, details: Optional[dict] = None):
         message = f"Device {host} is unreachable. Check network connectivity and firewall rules."
@@ -46,6 +91,8 @@ class DeviceUnreachableError(ConnectionError):
 class AuthenticationError(ConnectionError):
     """Authentication failed (wrong credentials)"""
 
+    error_code = "device_auth_failed"
+
     def __init__(self, host: str, details: Optional[dict] = None):
         message = f"Authentication failed for {host}. Verify username and password."
         super().__init__(message, details)
@@ -54,6 +101,8 @@ class AuthenticationError(ConnectionError):
 
 class SSHError(ConnectionError):
     """SSH-specific errors (key exchange, algorithms, etc.)"""
+
+    error_code = "ssh_error"
 
     def __init__(
         self, host: str, reason: Optional[str] = None, details: Optional[dict] = None
@@ -73,7 +122,9 @@ class SSHError(ConnectionError):
 class ScannerError(NETMapperException):
     """Base class for scanner-related errors"""
 
-    pass
+    http_status = 502
+    error_code = "scanner_error"
+    expose_message = True
 
 
 class CommandExecutionError(ScannerError):
@@ -110,6 +161,9 @@ class ParsingError(ScannerError):
 class UnsupportedDeviceError(ScannerError):
     """Device type not supported"""
 
+    http_status = 400
+    error_code = "unsupported_device"
+
     def __init__(self, device_type: str, details: Optional[dict] = None):
         message = (
             f"Device type '{device_type}' is not supported. Supported types: hp_comware"
@@ -126,7 +180,8 @@ class UnsupportedDeviceError(ScannerError):
 class DatabaseError(NETMapperException):
     """Base class for database-related errors"""
 
-    pass
+    # The message can hold driver text; never shown to the client.
+    error_code = "database_error"
 
 
 class DatabaseConnectionError(DatabaseError):
@@ -158,6 +213,10 @@ class DatabaseOperationError(DatabaseError):
 class DuplicateEntryError(DatabaseError):
     """Attempted to insert duplicate entry"""
 
+    http_status = 409
+    error_code = "conflict"
+    expose_message = True
+
     def __init__(self, entity: str, identifier: str, details: Optional[dict] = None):
         message = f"{entity} with identifier '{identifier}' already exists"
         super().__init__(message, details)
@@ -173,7 +232,9 @@ class DuplicateEntryError(DatabaseError):
 class ValidationError(NETMapperException):
     """Base class for validation errors"""
 
-    pass
+    http_status = 422
+    error_code = "validation_error"
+    expose_message = True
 
 
 class InvalidIPAddressError(ValidationError):
@@ -211,7 +272,7 @@ class InvalidPortError(ValidationError):
 class ConfigurationError(NETMapperException):
     """Base class for configuration errors"""
 
-    pass
+    error_code = "configuration_error"
 
 
 class MissingConfigurationError(ConfigurationError):

@@ -8048,7 +8048,7 @@
     },
     "/admin/permissions": {
       "get": {
-        "description": "Return the inverse permission map and route->permission lookup. Admin-only.",
+        "description": "Return the inverse permission map and route->permission lookup. Admin-only.\n\n- ``permission_to_roles``: permission -> built-in roles that hold it, from\n  the seed sets the RBAC check uses (``netmapper.permissions``). The\n  pseudo permissions of ``ROUTE_PERMISSIONS`` are included: ``admin``\n  (admin role only), ``user`` and ``public`` (every role).\n- ``route_permissions``: ``\"METHOD /path\"`` -> permission, for every route.\n- ``route_token_scopes``: ``\"METHOD /path\"`` -> what an API token needs:\n  ``read``, ``write``, ``session`` (no API token accepted) or ``none``\n  (public route).",
         "operationId": "get_admin_permissions_admin_permissions_get",
         "parameters": [
           {
@@ -12319,7 +12319,7 @@
     },
     "/devices": {
       "get": {
-        "description": "List all discovered devices. Requires devices:read permission.\n\nQuery parameters:\n- active_only: If true, only return active devices (default: false)\n- switch_id: If set, only return devices on this switch.",
+        "description": "List all discovered devices. Requires devices:read permission.\n\nQuery parameters:\n- active_only: If true, only return active devices (default: false)\n- switch_id: If set, only return devices on this switch.\n- q: Case-insensitive search in MAC, IP, hostname and vendor.\n- limit: Page size (1 to 1000). Without ``limit`` and ``cursor`` the\n  response is the full list, newest ``last_seen`` first, as before.\n- cursor: The ``X-Next-Cursor`` header value of the previous page.\n\nWith ``limit`` or ``cursor`` the rows are ordered by id. The body is the\nsame JSON list in both modes. When more rows follow, the response has an\n``X-Next-Cursor`` header; the last page has none.",
         "operationId": "list_devices_devices_get",
         "parameters": [
           {
@@ -12346,6 +12346,64 @@
                 }
               ],
               "title": "Switch Id"
+            }
+          },
+          {
+            "description": "Case-insensitive text search in MAC address, IP address, hostname and vendor.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive text search in MAC address, IP address, hostname and vendor.",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Page size. Without it the full list is returned, as before. With it, devices come in id order and the X-Next-Cursor response header holds the cursor of the next page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Page size. Without it the full list is returned, as before. With it, devices come in id order and the X-Next-Cursor response header holds the cursor of the next page.",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "Opaque cursor from the X-Next-Cursor header of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque cursor from the X-Next-Cursor header of the previous page.",
+              "title": "Cursor"
             }
           },
           {

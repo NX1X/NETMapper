@@ -75,6 +75,7 @@ from netmapper.database import (
     UserTotpAttempt,
     get_db,
 )
+from netmapper.exceptions import APIError
 from netmapper.redaction import log_safe
 from netmapper.request_utils import _request_ip
 from netmapper.security import (
@@ -327,23 +328,54 @@ def _rate_limit_exceeded_handler(request: Request, exc: Exception) -> JSONRespon
     # Starlette types every handler as taking ``Exception``; this one is only
     # ever registered for RateLimitExceeded.
     assert isinstance(exc, RateLimitExceeded)
-    # ``exc.detail`` looks like ``"5 per 1 minute"``. We expose the same string
-    # plus a stable error code so frontends can localise.
+    from netmapper.api_errors import error_body
+
+    # ``exc.detail`` looks like ``"5 per 1 minute"``. The body carries the
+    # shared ``code`` (rate_limited) and keeps the older ``error`` key.
     response = JSONResponse(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-        content={
-            "detail": f"Rate limit exceeded: {exc.detail}",
-            "error": "rate_limit_exceeded",
-        },
+        content=error_body(
+            f"Rate limit exceeded: {exc.detail}",
+            "rate_limited",
+            error="rate_limit_exceeded",
+        ),
     )
-    # Best-effort Retry-After (slowapi computes window seconds when available).
-    retry_after = getattr(exc, "retry_after", None)
-    if retry_after is not None:
-        response.headers["Retry-After"] = str(int(retry_after))
-    else:
-        # Fallback to 60s; the minimum login limit is per minute.
-        response.headers["Retry-After"] = "60"
+    response.headers["Retry-After"] = str(_rate_limit_retry_after(request, exc))
     return response
+
+
+def _rate_limit_retry_after(request: Request, exc: RateLimitExceeded) -> int:
+    """Seconds until the exhausted rate-limit window resets.
+
+    slowapi stores the limit that was hit and its storage key in
+    ``request.state.view_rate_limit``. The limiter that counted the hit
+    reports the window reset time. The login limiter and the API-token
+    limiter keep separate storage, so both are asked and the later reset
+    wins (a limiter that never saw the key reports "now"). Falls back to the
+    window length of the limit, then to 60 seconds.
+    """
+    window: Optional[int] = None
+    item = getattr(getattr(exc, "limit", None), "limit", None)
+    if item is not None:
+        try:
+            window = int(item.get_expiry())
+        except Exception:  # noqa: BLE001 - best effort only
+            window = None
+    best = 0
+    view = getattr(request.state, "view_rate_limit", None)
+    if view:
+        now = time.time()
+        for lim in (limiter, api_limiter):
+            try:
+                reset_at = lim.limiter.get_window_stats(view[0], *view[1])[0]
+            except Exception:  # noqa: BLE001 - storage may not know the key
+                continue
+            best = max(best, int(reset_at - now) + 1)
+    if best <= 0:
+        best = window or 60
+    if window:
+        best = min(best, window)
+    return max(1, best)
 
 
 def install_login_rate_limiter(app: FastAPI) -> None:
@@ -777,12 +809,13 @@ def _enforce_token_scope_method(request: Request) -> None:
         request.url.path,
         sorted(scope),
     )
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail=(
+    raise APIError(
+        status.HTTP_403_FORBIDDEN,
+        (
             "This API token has read-only scope. It may call only GET, HEAD "
             "and OPTIONS. Create a token with the 'write' scope to change data."
         ),
+        code="insufficient_scope",
     )
 
 
@@ -1081,13 +1114,14 @@ def get_current_user(
             user.username,
             request.url.path,
         )
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
+        raise APIError(
+            status.HTTP_403_FORBIDDEN,
+            (
                 "Password change required. POST /auth/change-password "
                 "with {old_password, new_password} before using any other "
                 "endpoint."
             ),
+            code="password_change_required",
         )
 
     request.state.auth_source = (
@@ -1139,9 +1173,10 @@ def require_cookie_session(
             if not csrf_cookie or not hmac.compare_digest(
                 csrf_cookie.encode("utf-8"), csrf_header.encode("utf-8")
             ):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="csrf token missing or mismatch",
+                raise APIError(
+                    status.HTTP_403_FORBIDDEN,
+                    "csrf token missing or mismatch",
+                    code="csrf_failed",
                 )
         return current_user
     logger.warning(
@@ -1152,13 +1187,14 @@ def require_cookie_session(
         request.method,
         log_safe(request.url.path),
     )
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail=(
+    raise APIError(
+        status.HTTP_403_FORBIDDEN,
+        (
             API_TOKEN_SELF_MANAGEMENT_DENIED
             if source == "api_token"
             else COOKIE_SESSION_REQUIRED
         ),
+        code="session_required",
     )
 
 
@@ -1192,9 +1228,10 @@ def require_token_write_scope(
         log_safe(request.url.path),
         sorted(scope),
     )
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail=TOKEN_WRITE_SCOPE_REQUIRED,
+    raise APIError(
+        status.HTTP_403_FORBIDDEN,
+        TOKEN_WRITE_SCOPE_REQUIRED,
+        code="insufficient_scope",
     )
 
 
@@ -1393,16 +1430,18 @@ def require_csrf(
 
     # Cookie session is present: enforce the double-submit check.
     if not x_csrf_token:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="csrf token missing or mismatch",
+        raise APIError(
+            status.HTTP_403_FORBIDDEN,
+            "csrf token missing or mismatch",
+            code="csrf_failed",
         )
 
     # Constant-time comparison to prevent timing-based discovery of valid tokens.
     if not hmac.compare_digest(csrf_cookie, x_csrf_token):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="csrf token missing or mismatch",
+        raise APIError(
+            status.HTTP_403_FORBIDDEN,
+            "csrf token missing or mismatch",
+            code="csrf_failed",
         )
 
 
