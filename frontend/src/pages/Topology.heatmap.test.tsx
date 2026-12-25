@@ -10,7 +10,8 @@
 // toggle state is reachable via the exported helpers.
 
 import { describe, expect, it } from 'vitest';
-import { vlanHue, switchHeatmapColor } from '../utils/vlanHeatmapUtils';
+import { densityColor, dominantVlan, vlanHue, switchHeatmapColor } from '../utils/vlanHeatmapUtils';
+import { NAVY_FILL_RAMP } from '../theme/dataviz';
 
 describe('vlanHue()', () => {
   it('returns a number between 0 and 359', () => {
@@ -40,32 +41,46 @@ describe('vlanHue()', () => {
 
 describe('switchHeatmapColor()', () => {
   it('returns the 0-density colour when vlan_device_counts is undefined', () => {
-    const color = switchHeatmapColor(undefined);
-    // densityColor(0) = '#e0e0e0' - but our function returns hsl() for non-empty.
-    // For undefined/empty it falls back to densityColor(0).
-    expect(color).toBe('#e0e0e0');
+    // For undefined/empty it falls back to densityColor(0), the navy tint.
+    expect(switchHeatmapColor(undefined)).toBe(densityColor(0));
+    expect(switchHeatmapColor(undefined)).toBe(NAVY_FILL_RAMP.light[0]);
   });
 
   it('returns the 0-density colour when vlan_device_counts is empty', () => {
-    const color = switchHeatmapColor({});
-    expect(color).toBe('#e0e0e0');
+    expect(switchHeatmapColor({})).toBe(NAVY_FILL_RAMP.light[0]);
   });
 
-  it('returns an hsl() string when vlan_device_counts is non-empty', () => {
+  it('returns a navy ramp step when vlan_device_counts is non-empty', () => {
+    // VLAN 100 holds 10 of 15 devices (67 %): the 75 % step.
     const color = switchHeatmapColor({ '100': 10, '200': 5 });
-    expect(color).toMatch(/^hsl\(\d+,\s*\d+%,\s*\d+%\)$/);
+    expect(NAVY_FILL_RAMP.light).toContain(color);
+    expect(color).toBe(NAVY_FILL_RAMP.light[3]);
   });
 
-  it('dominant VLAN is used - single VLAN produces a non-grey colour', () => {
-    const color = switchHeatmapColor({ '100': 20 });
+  it('dominant VLAN is used - single VLAN gives the full navy step', () => {
     // 20 devices, dominant is VLAN 100 (density 1.0).
-    // At density 1.0, saturation is 80% (not 0%), so it should not be grey.
-    expect(color).not.toBe('#e0e0e0');
+    expect(switchHeatmapColor({ '100': 20 })).toBe(NAVY_FILL_RAMP.light[4]);
+  });
+
+  it('follows dark mode', () => {
+    expect(switchHeatmapColor({ '100': 20 }, 'dark')).toBe(NAVY_FILL_RAMP.dark[4]);
+    expect(switchHeatmapColor(undefined, 'dark')).toBe(NAVY_FILL_RAMP.dark[0]);
   });
 
   it('does not throw for a large number of VLANs', () => {
     const counts: Record<string, number> = {};
     for (let i = 1; i <= 50; i++) counts[String(i)] = i;
     expect(() => switchHeatmapColor(counts)).not.toThrow();
+  });
+});
+
+describe('dominantVlan()', () => {
+  it('returns the VLAN with the most devices and its share', () => {
+    expect(dominantVlan({ '10': 3, '20': 1 })).toEqual({ vlan: '10', density: 0.75 });
+  });
+
+  it('returns null without VLAN data', () => {
+    expect(dominantVlan(undefined)).toBeNull();
+    expect(dominantVlan({})).toBeNull();
   });
 });

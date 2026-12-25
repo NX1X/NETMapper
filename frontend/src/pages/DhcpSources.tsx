@@ -368,7 +368,7 @@ export const DhcpSources: React.FC<DhcpSourcesProps> = ({ canManageSshHostKeys =
                   <Chip size="small" label={r.kind} variant="outlined" />
                 </TableCell>
                 <TableCell>
-                  <code style={{ fontSize: '0.8rem' }}>
+                  <code style={{ fontSize: '0.8125rem' }}>
                     {r.hostname}{r.port ? `:${r.port}` : ''}
                   </code>
                 </TableCell>

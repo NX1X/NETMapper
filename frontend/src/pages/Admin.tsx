@@ -65,6 +65,7 @@ import {
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { EmptyState } from '../components/EmptyState';
 import { TruncatedCell } from '../components/TruncatedCell';
+import { MONO_CLASS } from '../theme/tokens';
 import { adminApi, auditLogApi, auditLogExportApi, rbacApi, notificationChannelApi, vlanArpPriorityApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { useToast } from '../hooks/useToast';
@@ -434,7 +435,7 @@ const TempPasswordDialog: React.FC<TempPasswordDialogProps> = ({
             wordBreak: 'break-all',
           }}
         >
-          <Typography sx={{ flexGrow: 1, fontFamily: 'monospace' }}>
+          <Typography variant="mono" component="div" sx={{ flexGrow: 1, fontSize: '0.9375rem' }}>
             {tempPassword}
           </Typography>
           <Tooltip title={copied ? 'Copied!' : 'Copy to clipboard'}>
@@ -717,7 +718,7 @@ const ServiceUserTokensDialog: React.FC<ServiceUserTokensDialogProps> = ({
                 {tokens.map((t) => (
                   <TableRow key={t.id}>
                     <TableCell>{t.name}</TableCell>
-                    <TableCell sx={{ fontFamily: 'monospace' }}>{t.token_prefix}</TableCell>
+                    <TableCell sx={{ typography: 'mono' }}>{t.token_prefix}</TableCell>
                     <TableCell>{t.scope}</TableCell>
                     <TableCell>{t.expires_at ? formatDate(t.expires_at) : 'Never'}</TableCell>
                     <TableCell>{formatDate(t.last_used_at)}</TableCell>
@@ -1309,7 +1310,7 @@ const PermissionSection: React.FC<PermissionSectionProps> = ({
                   }
                   label={
                     <Box>
-                      <Typography variant="body2" component="span" sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
+                      <Typography variant="mono" component="span">
                         {p.key}
                       </Typography>
                       {p.description && (
@@ -1865,10 +1866,7 @@ const AdminPermissions: React.FC = () => {
               return (
                 <TableRow key={route} hover>
                   <TableCell>
-                    <Typography
-                      variant="body2"
-                      sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}
-                    >
+                    <Typography variant="mono" component="div">
                       {route}
                     </Typography>
                   </TableCell>
@@ -1884,10 +1882,11 @@ const AdminPermissions: React.FC = () => {
                   </TableCell>
                   {allRoles.map((role) => (
                     <TableCell key={role} align="center">
+                      {/* Shape and a spoken name, not colour alone. */}
                       {rolesWithPerm.includes(role) ? (
-                        <CheckCircleIcon color="success" fontSize="small" />
+                        <CheckCircleIcon color="success" fontSize="small" titleAccess="Allowed" />
                       ) : (
-                        <CloseIcon color="disabled" fontSize="small" />
+                        <CloseIcon color="disabled" fontSize="small" titleAccess="Not allowed" />
                       )}
                     </TableCell>
                   ))}
@@ -2185,6 +2184,7 @@ const AdminAuditLog: React.FC = () => {
       field: 'request_ip',
       headerName: 'IP',
       width: 130,
+      cellClassName: MONO_CLASS,
       valueGetter: (_value: unknown, row: AuditLogRow) =>
         row.request_ip ?? '-',
     },
@@ -2429,15 +2429,20 @@ const SystemStatCard: React.FC<SystemStatCardProps> = ({ label, value }) => (
   <Card variant="outlined">
     <CardContent sx={{ pb: '16px !important' }}>
       <Typography
-        variant="caption"
-        gutterBottom
+        variant="overline"
+        component="div"
         sx={{
           color: "text.secondary",
-          display: "block"
+          mb: 0.5
         }}>
         {label}
       </Typography>
-      <Typography variant="h6" component="div">
+      {/* KPI number: serif `kpi` variant in the body text colour. */}
+      <Typography
+        variant="kpi"
+        component="div"
+        sx={{ color: 'text.primary', overflowWrap: 'anywhere' }}
+      >
         {value === null || value === undefined ? 'N/A' : String(value)}
       </Typography>
     </CardContent>
@@ -2559,8 +2564,9 @@ const AdminSystem: React.FC = () => {
                 Python Version
               </Typography>
               <Typography
-                variant="body2"
-                sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}
+                variant="mono"
+                component="div"
+                sx={{ wordBreak: 'break-all' }}
               >
                 {sys?.python_version ?? 'N/A'}
               </Typography>
@@ -2580,8 +2586,8 @@ const AdminSystem: React.FC = () => {
             {sys.scheduler_jobs.map((job, i) => (
               <Typography
                 key={i}
-                variant="body2"
-                sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}
+                variant="mono"
+                component="div"
               >
                 {job}
               </Typography>

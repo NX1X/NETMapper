@@ -12,7 +12,16 @@ export {
   resolveAccent,
   type ResolvedAccent,
 } from './accent';
-export { DARK, FONT, LIGHT, RADIUS, SOFT_SHADOW, tokensFor, type NmTokens } from './tokens';
+export {
+  DARK,
+  FONT,
+  LIGHT,
+  MONO_CLASS,
+  RADIUS,
+  SOFT_SHADOW,
+  tokensFor,
+  type NmTokens,
+} from './tokens';
 
 import { createTheme, type PaletteMode, type Shadows } from '@mui/material';
 import { resolveAccent } from './accent';

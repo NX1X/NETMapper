@@ -37,6 +37,7 @@ import {
   ContentCopy as CopyIcon,
 } from '@mui/icons-material';
 import { twoFactorApi, ApiError } from '../services/api';
+import { FONT } from '../theme/tokens';
 import type { TwoFactorStatus, TwoFactorSetupResponse, TwoFactorBackupCodesResponse } from '../types';
 
 // ----------------------------------------------------------------
@@ -83,7 +84,8 @@ const BackupCodeList: React.FC<{ codes: string[] }> = ({ codes }) => {
           borderColor: 'divider',
           borderRadius: 1,
           p: 2,
-          fontFamily: 'monospace',
+          fontFamily: FONT.mono,
+          fontVariantLigatures: 'none',
           fontSize: '0.85rem',
           lineHeight: 1.8,
           display: 'grid',
@@ -95,7 +97,7 @@ const BackupCodeList: React.FC<{ codes: string[] }> = ({ codes }) => {
           <Typography
             key={i}
             component="span"
-            sx={{ fontFamily: 'monospace', fontSize: '0.85rem' }}
+            sx={{ fontFamily: FONT.mono, fontSize: '0.85rem' }}
           >
             {code}
           </Typography>
@@ -426,8 +428,9 @@ export const TwoFactorSetup: React.FC = () => {
               borderColor: 'divider',
               borderRadius: 1,
               p: 1.5,
-              fontFamily: 'monospace',
-              fontSize: '0.75rem',
+              fontFamily: FONT.mono,
+              fontVariantLigatures: 'none',
+              fontSize: '0.8125rem',
               wordBreak: 'break-all',
               mb: 1,
             }}
@@ -453,7 +456,8 @@ export const TwoFactorSetup: React.FC = () => {
               borderColor: 'divider',
               borderRadius: 1,
               p: 1.5,
-              fontFamily: 'monospace',
+              fontFamily: FONT.mono,
+              fontVariantLigatures: 'none',
               fontSize: '0.9rem',
               letterSpacing: 2,
               mb: 1,

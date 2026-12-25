@@ -54,7 +54,7 @@ export const RecommendationCodeBlock: React.FC<RecommendationCodeBlockProps> = (
         border: '1px solid',
         borderColor: 'warning.main',
         borderRadius: 1,
-        bgcolor: 'warning.50',
+        bgcolor: 'warning.light',
         my: 1,
         overflow: 'hidden',
       }}
@@ -99,7 +99,6 @@ export const RecommendationCodeBlock: React.FC<RecommendationCodeBlockProps> = (
           m: 0,
           p: 1.5,
           fontSize: '0.8125rem',
-          fontFamily: 'monospace',
           whiteSpace: 'pre-wrap',
           wordBreak: 'break-word',
           overflowX: 'auto',

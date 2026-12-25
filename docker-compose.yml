@@ -140,12 +140,11 @@ services:
       NETMAPPER_JWT_EXPIRE_MINUTES: ${NETMAPPER_JWT_EXPIRE_MINUTES:-}
       # Cookies are Secure by default. Set false in .env only for plain HTTP.
       NETMAPPER_COOKIE_SECURE: ${NETMAPPER_COOKIE_SECURE:-true}
-      # The one registry setting that keeps a compose default. A release
-      # install is expected to run its scan schedules, and the operator
-      # can still turn scheduled scans off with the separate
-      # NETMAPPER_AUTO_SCAN_ENABLED kill switch in Settings > Advanced.
-      NETMAPPER_SCHEDULER_ENABLED: ${NETMAPPER_SCHEDULER_ENABLED:-true}
       NETMAPPER_AUDIT_RETENTION_DAYS: ${NETMAPPER_AUDIT_RETENTION_DAYS:-}
+      # Scheduled scans are on by default. Empty passes no value, so the
+      # application default (or the value saved in Settings) applies. Set
+      # NETMAPPER_SCHEDULER_ENABLED=false in .env to turn them off.
+      NETMAPPER_SCHEDULER_ENABLED: ${NETMAPPER_SCHEDULER_ENABLED:-}
       # Empty on purpose: these are managed in Settings > Advanced, and a
       # value here pins them read-only in the UI. An empty value is
       # treated as unset, so the application default applies.

@@ -37,8 +37,8 @@ the API every few seconds.
 One uvicorn worker process serves both the API and the in-process
 APScheduler. Core runs as a single replica: the throttle and quiet-hours
 state is in memory and per process, and the scheduler is not shared.
-`NETMAPPER_SCHEDULER_ENABLED` controls whether persisted scan schedules
-are registered at startup. Core does not support active-active replicas.
+`NETMAPPER_SCHEDULER_ENABLED` (on by default) controls whether persisted
+scan schedules are registered at startup. Core does not support active-active replicas.
 
 Background work:
 
@@ -141,6 +141,9 @@ sets `Device.os_family`, `Device.os_label`, `Device.vendor_label` and
 - A Content-Security-Policy is set both as a meta tag in `index.html` and
   as a header in `frontend/nginx.conf`. `script-src 'self'` is strict;
   `style-src 'unsafe-inline'` stays for emotion / MUI.
+- The Sienna accessibility widget is a vendored static file
+  (`public/vendor/sienna/`), loaded by a deferred script tag in
+  `index.html`. It is not part of the bundle. See [sienna.md](sienna.md).
 
 ## Deployment
 

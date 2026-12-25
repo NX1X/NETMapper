@@ -44,6 +44,7 @@ import { PageTour } from '../components/PageTour';
 import { getTourForPage, isTourSeen } from '../hooks/usePageTours';
 import { usePreference } from '../hooks/usePreference';
 import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
+import { useDataviz } from '../theme/dataviz';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend, ResponsiveContainer } from 'recharts';
 import { StatCard } from '../components/StatCard';
 import { SetupStatusWidget } from '../components/SetupStatusWidget';
@@ -66,8 +67,6 @@ const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
   { id: 'devices-per-vlan',  label: 'Devices per VLAN',   description: 'Pie chart of top 10 VLANs + "Other" rollup' },
   { id: 'activity',          label: 'Activity feed',      description: 'Recent audit log entries (admin only)' },
 ];
-
-const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8', '#82CA9D', '#FFC658', '#FF6B9D', '#C084FC', '#FB923C'];
 
 // Devices-per-VLAN can have 100+ entries on a real network; rendering each
 // as a pie slice + legend item turns the card into noise. Show the top N
@@ -193,6 +192,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
     { interval: 10000, enabled: true }
   );
   const tooltipStyle = useChartTooltipStyle();
+  const dv = useDataviz();
 
   // Activity feed - poll recent audit log entries (admin-only).
   // interval=0 means fetch once; no aggressive auto-refresh for an audit feed.
@@ -416,16 +416,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
             content = (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3} data-tour="dashboard-stat-cards">
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Total Devices" value={stats.totalDevices} icon={<DevicesIcon />} color="#1976d2" />
+                  <StatCard title="Total Devices" value={stats.totalDevices} icon={<DevicesIcon />} color="primary.main" />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Active Devices" value={stats.activeDevices} icon={<ActiveIcon />} color="#2e7d32" />
+                  <StatCard title="Active Devices" value={stats.activeDevices} icon={<ActiveIcon />} color="success.main" />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Inactive Devices" value={stats.inactiveDevices} icon={<InactiveIcon />} color="#d32f2f" />
+                  <StatCard title="Inactive Devices" value={stats.inactiveDevices} icon={<InactiveIcon />} color="error.main" />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Switches" value={`${stats.activeSwitches}/${stats.totalSwitches}`} subtitle="Active / Total" icon={<RouterIcon />} color="#9c27b0" />
+                  <StatCard title="Switches" value={`${stats.activeSwitches}/${stats.totalSwitches}`} subtitle="Active / Total" icon={<RouterIcon />} color="primary.main" />
                 </Box>
               </Stack>
             );
@@ -459,8 +459,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                   <Box role="img" aria-label={`Bar chart: top vendors by device count. Leading vendor: ${stats.topVendors[0]?.vendor ?? 'none'}`} sx={{ height: '90%' }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={stats.topVendors}>
-                        <CartesianGrid strokeDasharray="3 3" />
+                        <CartesianGrid {...dv.grid} />
                         <XAxis
+                          {...dv.axis}
                           dataKey="vendor"
                           angle={-45}
                           textAnchor="end"
@@ -469,10 +470,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                           tickMargin={4}
                           tick={<VendorTick />}
                         />
-                        <YAxis />
+                        <YAxis {...dv.axis} />
                         <ChartTooltip {...tooltipStyle} />
-                        <Legend verticalAlign="top" height={32} />
-                        <Bar dataKey="count" fill="#1976d2" name="Device Count" />
+                        <Legend verticalAlign="top" height={32} {...dv.legend} />
+                        <Bar dataKey="count" fill={dv.primary} name="Device Count" />
                       </BarChart>
                     </ResponsiveContainer>
                   </Box>
@@ -512,11 +513,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                           }}
                         >
                           {stats.osFamilies.map((_, index) => (
-                            <Cell key={`os-cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                            <Cell key={`os-cell-${index}`} fill={dv.series[index % dv.series.length]} stroke={dv.pieStroke} strokeWidth={2} />
                           ))}
                         </Pie>
                         <ChartTooltip {...tooltipStyle} formatter={(value, name) => [`${value} devices`, name]} />
-                        <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ fontSize: '0.75rem', paddingTop: 8 }} />
+                        <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ ...dv.legend.wrapperStyle, paddingTop: 8 }} />
                       </PieChart>
                     </ResponsiveContainer>
                   </Box>
@@ -548,11 +549,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                       <PieChart>
                         <Pie data={vlanData} dataKey="count" nameKey="vlan" cx="50%" cy="45%" outerRadius={110}>
                           {vlanData.map((_, index) => (
-                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                            <Cell key={`cell-${index}`} fill={dv.series[index % dv.series.length]} stroke={dv.pieStroke} strokeWidth={2} />
                           ))}
                         </Pie>
                         <ChartTooltip {...tooltipStyle} formatter={(value, name) => [`${value} devices`, String(name).startsWith('Other') ? name : `VLAN ${name}`]} />
-                        <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ fontSize: '0.75rem', paddingTop: 8 }} formatter={(value) => String(value).startsWith('Other') ? value : `VLAN ${value}`} />
+                        <Legend verticalAlign="bottom" layout="horizontal" wrapperStyle={{ ...dv.legend.wrapperStyle, paddingTop: 8 }} formatter={(value) => String(value).startsWith('Other') ? value : `VLAN ${value}`} />
                       </PieChart>
                     </ResponsiveContainer>
                   </Box>

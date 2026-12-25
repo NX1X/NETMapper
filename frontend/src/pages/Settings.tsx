@@ -130,9 +130,8 @@ const AboutTab: React.FC = () => {
         }}>
         <BrandMark size={64} data-testid="about-netmapper-logo" />
         <Box>
-          <Typography variant="h4" data-testid="about-netmapper-title" sx={{
-            fontWeight: 700
-          }}>
+          {/* Not a page title (the page has "Settings"): a section heading. */}
+          <Typography variant="h5" component="p" data-testid="about-netmapper-title">
             NETMapper
           </Typography>
           <Typography variant="body2" sx={{

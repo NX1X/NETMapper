@@ -53,9 +53,12 @@ const StatCell: React.FC<StatCellProps> = ({ label, value }) => (
         }}>
         {label}
       </Typography>
-      <Typography variant="h6" data-testid={`stat-${label.toLowerCase().replace(/\s+/g, '-')}`} sx={{
-        fontWeight: 600
-      }}>
+      <Typography
+        variant="h6"
+        component="div"
+        data-testid={`stat-${label.toLowerCase().replace(/\s+/g, '-')}`}
+        sx={{ fontVariantNumeric: 'tabular-nums' }}
+      >
         {value}
       </Typography>
     </CardContent>

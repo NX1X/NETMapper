@@ -1,13 +1,14 @@
 // VlanHeatmapLegend - VLAN heatmap density legend.
 //
-// A compact horizontal strip showing the colour ramp that maps node shading
-// to device-density (0% to 100%). Five labelled swatches at 0/25/50/75/100%.
+// A compact horizontal strip showing the navy ramp that maps node shading
+// to device-density (0% to 100%). Five labelled swatches at 0/25/50/75/100%,
+// one per ramp step.
 //
 // Colour helpers live in utils/vlanHeatmapUtils.ts so this file only exports
 // the React component (required by react-refresh/only-export-components).
 
 import React from 'react';
-import { Box, Typography } from '@mui/material';
+import { Box, Typography, useTheme } from '@mui/material';
 import { densityColor } from '../utils/vlanHeatmapUtils';
 
 // The five percentage buckets shown in the legend.
@@ -21,6 +22,8 @@ interface VlanHeatmapLegendProps {
 export const VlanHeatmapLegend: React.FC<VlanHeatmapLegendProps> = ({
   label = 'VLAN density',
 }) => {
+  const theme = useTheme();
+  const mode = theme.palette.mode;
   return (
     <Box
       data-testid="vlan-heatmap-legend"
@@ -41,7 +44,7 @@ export const VlanHeatmapLegend: React.FC<VlanHeatmapLegendProps> = ({
         {label}:
       </Typography>
       {BUCKETS.map((pct) => {
-        const color = densityColor(pct / 100);
+        const color = densityColor(pct / 100, mode);
         return (
           <Box
             key={pct}
@@ -54,7 +57,7 @@ export const VlanHeatmapLegend: React.FC<VlanHeatmapLegendProps> = ({
                 height: 16,
                 borderRadius: 0.5,
                 background: color,
-                border: '1px solid rgba(0,0,0,0.12)',
+                border: `1px solid ${theme.palette.divider}`,
                 flexShrink: 0,
               }}
               aria-label={`${pct}% density colour`}

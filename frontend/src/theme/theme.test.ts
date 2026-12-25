@@ -4,9 +4,10 @@ import {
   DEFAULT_LIGHT_PRIMARY,
   DEFAULT_LIGHT_SECONDARY,
   getTheme,
+  MONO_CLASS,
 } from './index';
 import { contrast } from './contrast';
-import { DARK, LIGHT } from './tokens';
+import { DARK, FONT, LIGHT } from './tokens';
 
 describe('theme secondary colour (deeper navy)', () => {
   it('uses the deeper navy in light mode', () => {
@@ -321,5 +322,16 @@ describe('component overrides', () => {
     const base = c.MuiCssBaseline?.styleOverrides as Record<string, Record<string, unknown>>;
     expect(base['code, kbd, pre, samp'].fontFamily).toMatch(/^"IBM Plex Mono"/);
     expect(base['.tabular']).toEqual({ fontVariantNumeric: 'tabular-nums' });
+  });
+
+  it('has a mono class for data cells, in IBM Plex Mono without ligatures', () => {
+    const { c } = overrides();
+    const base = c.MuiCssBaseline?.styleOverrides as Record<string, Record<string, unknown>>;
+    expect(MONO_CLASS).toBe('nm-mono');
+    expect(base[`.${MONO_CLASS}`]).toEqual({
+      fontFamily: FONT.mono,
+      fontVariantLigatures: 'none',
+      fontVariantNumeric: 'tabular-nums',
+    });
   });
 });
