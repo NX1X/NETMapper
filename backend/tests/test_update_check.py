@@ -12,6 +12,7 @@ Covers:
 
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -25,6 +26,27 @@ def _update_check_enabled(monkeypatch):
     off, so pin it on; TestDisabledByPlugin turns it off again."""
     extensions.load_plugins()
     monkeypatch.setattr(extensions, "_update_check_disabled_reason", None)
+
+
+# The real GitHub fetch, kept before the autouse fixture below replaces the
+# module attribute, so TestFetchReleaseDetails can still call it.
+_REAL_FETCH_RELEASE_DETAILS = update_check.fetch_release_details
+
+
+@pytest.fixture(autouse=True)
+def _no_github(monkeypatch):
+    """No test reaches GitHub: _run_check_sync gets an offline fake."""
+
+    async def _offline(version):
+        raise update_check.ReleaseFetchError("offline in tests")
+
+    monkeypatch.setattr(update_check, "fetch_release_details", _offline)
+    monkeypatch.setattr(update_check, "_LAST_MANUAL_AT", None)
+    monkeypatch.setattr(update_check, "_LAST_DETAILS", None)
+    monkeypatch.setattr(update_check, "_LAST_DETAILS_ERROR", None)
+    monkeypatch.setattr(update_check, "_LAST_ERROR", None)
+    monkeypatch.setattr(update_check, "_LAST_RESULT", None)
+    monkeypatch.setattr(update_check, "_LAST_CHECKED_AT", None)
 
 
 # ============================================
@@ -451,3 +473,478 @@ class TestDisabledByPlugin:
         update_check._run_check_sync()
         assert called == []
         assert update_check.get_cached_result()["result"] is None
+
+    def test_admin_view_says_off_without_the_reason(self):
+        cached = update_check.get_cached_result(include_details=True)
+        assert cached["enabled"] is False
+        assert "other release channel" not in str(cached)
+
+    def test_refresh_now_refuses(self):
+        with pytest.raises(update_check.UpdateCheckDisabled):
+            update_check.refresh_now()
+
+
+# ============================================
+# GitHub release details (Updates page)
+# ============================================
+
+DIGEST_A = "sha256:" + "a" * 64
+DIGEST_B = "sha256:" + "b" * 64
+DIGEST_C = "sha256:" + "c" * 64
+ASSET_URL = "https://github.com/NX1X/NETMapper/releases/download/v0.5.0/release.env"
+
+
+def _release_env(version="0.5.0"):
+    return (
+        f"NETMAPPER_VERSION={version}\n"
+        f"NETMAPPER_BACKEND_DIGEST={DIGEST_A}\n"
+        f"NETMAPPER_FRONTEND_DIGEST={DIGEST_B}\n"
+        f"NETMAPPER_POSTGRES_DIGEST={DIGEST_C}\n"
+    )
+
+
+def _release(version, body="", assets=None, **extra):
+    rel = {
+        "tag_name": f"v{version}",
+        "draft": False,
+        "prerelease": False,
+        "html_url": f"https://github.com/NX1X/NETMapper/releases/tag/v{version}",
+        "published_at": "2026-12-20T10:00:00Z",
+        "body": body,
+        "assets": assets if assets is not None else [],
+    }
+    rel.update(extra)
+    return rel
+
+
+def _asset():
+    return [{"name": "release.env", "browser_download_url": ASSET_URL}]
+
+
+@pytest.mark.unit
+@pytest.mark.update_check
+class TestParseReleaseEnv:
+    def test_valid_file(self):
+        values = update_check.parse_release_env(_release_env(), "0.5.0")
+        assert values == {
+            "NETMAPPER_VERSION": "0.5.0",
+            "NETMAPPER_BACKEND_DIGEST": DIGEST_A,
+            "NETMAPPER_FRONTEND_DIGEST": DIGEST_B,
+            "NETMAPPER_POSTGRES_DIGEST": DIGEST_C,
+        }
+
+    def test_unknown_keys_and_comments_dropped(self):
+        text = "# comment\nEVIL=1\nPATH=/tmp\n" + _release_env()
+        values = update_check.parse_release_env(text, "0.5.0")
+        assert set(values) == set(update_check.RELEASE_ENV_KEYS)
+
+    def test_invalid_digests_dropped(self):
+        text = (
+            "NETMAPPER_VERSION=0.5.0\n"
+            "NETMAPPER_BACKEND_DIGEST=sha256:" + "A" * 64 + "\n"  # upper case
+            "NETMAPPER_FRONTEND_DIGEST=sha256:abc\n"  # too short
+            f"NETMAPPER_POSTGRES_DIGEST={DIGEST_C}; rm -rf /\n"  # trailing junk
+        )
+        values = update_check.parse_release_env(text, "0.5.0")
+        assert values == {"NETMAPPER_VERSION": "0.5.0"}
+
+    def test_version_mismatch_drops_everything(self):
+        assert update_check.parse_release_env(_release_env("0.4.9"), "0.5.0") == {}
+
+    def test_non_semver_version_drops_everything(self):
+        text = _release_env().replace("=0.5.0", "=0.5.0-rc1")
+        assert update_check.parse_release_env(text, "0.5.0") == {}
+
+    def test_duplicate_key_dropped(self):
+        text = _release_env() + f"NETMAPPER_BACKEND_DIGEST={DIGEST_C}\n"
+        values = update_check.parse_release_env(text, "0.5.0")
+        assert "NETMAPPER_BACKEND_DIGEST" not in values
+        assert values["NETMAPPER_FRONTEND_DIGEST"] == DIGEST_B
+
+
+@pytest.mark.unit
+@pytest.mark.update_check
+class TestAllowedUrl:
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://api.github.com/repos/NX1X/NETMapper/releases",
+            ASSET_URL,
+            "https://objects.githubusercontent.com/x",
+            "https://release-assets.githubusercontent.com/x",
+        ],
+    )
+    def test_allowed(self, url):
+        assert update_check._allowed_url(url) is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://github.com/NX1X/NETMapper",
+            "https://evil.example/release.env",
+            "https://github.com.evil.example/x",
+            "https://github.com:8443/x",
+            "https://user:pw@github.com/x",
+            "file:///etc/passwd",
+            "",
+        ],
+    )
+    def test_blocked(self, url):
+        assert update_check._allowed_url(url) is False
+
+
+class _FakeResp:
+    def __init__(self, status, body=b"", headers=None):
+        self.status = status
+        self.headers = headers or {}
+        self.content = MagicMock()
+        self.content.read = AsyncMock(side_effect=lambda n: body[:n])
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _FakeSession:
+    """Answers by URL; records every URL requested."""
+
+    def __init__(self, routes):
+        self.routes = routes
+        self.requested = []
+
+    def get(self, url, headers=None, allow_redirects=True):
+        assert allow_redirects is False
+        self.requested.append(url)
+        return self.routes[url]()
+
+
+@pytest.mark.asyncio
+@pytest.mark.update_check
+class TestHttpsGet:
+    async def test_follows_redirect_to_asset_host(self):
+        target = "https://release-assets.githubusercontent.com/file"
+        session = _FakeSession(
+            {
+                ASSET_URL: lambda: _FakeResp(302, headers={"Location": target}),
+                target: lambda: _FakeResp(200, b"ok"),
+            }
+        )
+        body = await update_check._https_get(
+            session, ASSET_URL, max_bytes=100, accept="application/octet-stream"
+        )
+        assert body == b"ok"
+        assert session.requested == [ASSET_URL, target]
+
+    async def test_redirect_outside_github_blocked(self):
+        session = _FakeSession(
+            {
+                ASSET_URL: lambda: _FakeResp(
+                    302, headers={"Location": "https://evil.example/x"}
+                ),
+            }
+        )
+        with pytest.raises(update_check.ReleaseFetchError, match="blocked"):
+            await update_check._https_get(
+                session, ASSET_URL, max_bytes=100, accept="*/*"
+            )
+        assert session.requested == [ASSET_URL]
+
+    async def test_too_many_redirects(self):
+        session = _FakeSession(
+            {ASSET_URL: lambda: _FakeResp(302, headers={"Location": ASSET_URL})}
+        )
+        with pytest.raises(update_check.ReleaseFetchError, match="too often"):
+            await update_check._https_get(
+                session, ASSET_URL, max_bytes=100, accept="*/*"
+            )
+        assert len(session.requested) == update_check.MAX_REDIRECTS + 1
+
+    async def test_rate_limit_reason(self):
+        session = _FakeSession({ASSET_URL: lambda: _FakeResp(403)})
+        with pytest.raises(update_check.ReleaseFetchError, match="HTTP 403"):
+            await update_check._https_get(
+                session, ASSET_URL, max_bytes=100, accept="*/*"
+            )
+
+    async def test_body_too_large(self):
+        session = _FakeSession({ASSET_URL: lambda: _FakeResp(200, b"x" * 50)})
+        with pytest.raises(update_check.ReleaseFetchError, match="too large"):
+            await update_check._https_get(
+                session, ASSET_URL, max_bytes=10, accept="*/*"
+            )
+
+
+def _fake_get(releases, env_text=None, env_error=None):
+    """A stand-in for _https_get: the releases list, then release.env."""
+    calls = []
+
+    async def _get(session, url, *, max_bytes, accept):
+        calls.append(url)
+        if url == update_check.RELEASES_API_URL:
+            if isinstance(releases, bytes):
+                return releases
+            return json.dumps(releases).encode()
+        if url == ASSET_URL:
+            if env_error:
+                raise update_check.ReleaseFetchError(env_error)
+            return (env_text or "").encode()
+        raise AssertionError(f"unexpected URL {url}")
+
+    return _get, calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.update_check
+class TestFetchReleaseDetails:
+    async def test_newer_release_with_skipped_versions_and_breaking(self, monkeypatch):
+        notes = "## Changes\n\n**Upgrade notes (Breaking):** read this first."
+        releases = [
+            _release("0.5.0", body=notes, assets=_asset()),
+            _release("0.4.2"),
+            _release("0.4.1"),
+            _release("0.4.0"),
+            _release("0.3.0"),
+        ]
+        get, calls = _fake_get(releases, env_text=_release_env())
+        monkeypatch.setattr(update_check, "_https_get", get)
+
+        details = await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+
+        assert details["latest_version"] == "0.5.0"
+        assert details["is_newer"] is True
+        assert details["release_date"] == "2026-12-20T10:00:00Z"
+        assert details["release_url"].endswith("/releases/tag/v0.5.0")
+        assert details["release_notes"] == notes
+        assert details["release_notes_truncated"] is False
+        assert details["breaking"] is True
+        assert details["skipped_versions"] == ["0.4.1", "0.4.2"]
+        assert details["skipped_versions_complete"] is True
+        assert details["release_env"]["NETMAPPER_VERSION"] == "0.5.0"
+        assert len(details["release_env"]) == 4
+        assert details["release_env_error"] is None
+        # One list request plus one release.env download, nothing else.
+        assert calls == [update_check.RELEASES_API_URL, ASSET_URL]
+
+    async def test_up_to_date_makes_one_request(self, monkeypatch):
+        get, calls = _fake_get([_release("0.4.0", body="Small fixes.")])
+        monkeypatch.setattr(update_check, "_https_get", get)
+        details = await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+        assert details["is_newer"] is False
+        assert details["breaking"] is False
+        assert details["skipped_versions"] == []
+        assert details["release_env"] == {}
+        assert calls == [update_check.RELEASES_API_URL]
+
+    async def test_breaking_word_detected(self, monkeypatch):
+        get, _ = _fake_get(
+            [_release("0.5.0", body="## Breaking changes\n- x", assets=_asset())],
+            env_text=_release_env(),
+        )
+        monkeypatch.setattr(update_check, "_https_get", get)
+        details = await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+        assert details["breaking"] is True
+
+    async def test_drafts_prereleases_and_odd_tags_ignored(self, monkeypatch):
+        releases = [
+            _release("9.0.0", draft=True),
+            _release("8.0.0", prerelease=True),
+            {"tag_name": "nightly", "draft": False, "prerelease": False},
+            "not a dict",
+            _release("0.4.0"),
+        ]
+        get, _ = _fake_get(releases)
+        monkeypatch.setattr(update_check, "_https_get", get)
+        details = await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+        assert details["latest_version"] == "0.4.0"
+        assert details["is_newer"] is False
+
+    async def test_notes_capped(self, monkeypatch):
+        long_notes = "x" * (update_check.NOTES_MAX_CHARS + 10)
+        get, _ = _fake_get([_release("0.4.0", body=long_notes)])
+        monkeypatch.setattr(update_check, "_https_get", get)
+        details = await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+        assert len(details["release_notes"]) == update_check.NOTES_MAX_CHARS
+        assert details["release_notes_truncated"] is True
+
+    async def test_foreign_urls_and_bad_date_replaced(self, monkeypatch):
+        rel = _release(
+            "0.5.0",
+            html_url="https://evil.example/release",
+            published_at="<script>",
+            assets=[
+                {
+                    "name": "release.env",
+                    "browser_download_url": "https://evil.example/release.env",
+                }
+            ],
+        )
+        get, calls = _fake_get([rel])
+        monkeypatch.setattr(update_check, "_https_get", get)
+        details = await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+        assert details["release_url"] == (
+            "https://github.com/NX1X/NETMapper/releases/tag/v0.5.0"
+        )
+        assert details["release_date"] is None
+        assert details["release_env"] == {}
+        assert "no release.env" in details["release_env_error"]
+        assert calls == [update_check.RELEASES_API_URL]
+
+    async def test_release_env_download_failure_is_reported(self, monkeypatch):
+        get, _ = _fake_get(
+            [_release("0.5.0", assets=_asset())], env_error="GitHub answered HTTP 500."
+        )
+        monkeypatch.setattr(update_check, "_https_get", get)
+        details = await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+        assert details["release_env"] == {}
+        assert "HTTP 500" in details["release_env_error"]
+
+    async def test_incomplete_release_env_is_reported(self, monkeypatch):
+        text = f"NETMAPPER_VERSION=0.5.0\nNETMAPPER_BACKEND_DIGEST={DIGEST_A}\n"
+        get, _ = _fake_get([_release("0.5.0", assets=_asset())], env_text=text)
+        monkeypatch.setattr(update_check, "_https_get", get)
+        details = await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+        assert len(details["release_env"]) == 2
+        assert "incomplete" in details["release_env_error"]
+
+    async def test_skipped_list_marked_incomplete(self, monkeypatch):
+        get, _ = _fake_get(
+            [_release("0.5.0", assets=_asset()), _release("0.4.5")],
+            env_text=_release_env(),
+        )
+        monkeypatch.setattr(update_check, "_https_get", get)
+        details = await _REAL_FETCH_RELEASE_DETAILS("0.1.0")
+        assert details["skipped_versions"] == ["0.4.5"]
+        assert details["skipped_versions_complete"] is False
+
+    async def test_no_published_release(self, monkeypatch):
+        get, _ = _fake_get([])
+        monkeypatch.setattr(update_check, "_https_get", get)
+        with pytest.raises(update_check.ReleaseFetchError, match="no published"):
+            await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+
+    async def test_invalid_json(self, monkeypatch):
+        get, _ = _fake_get(b"<html>")
+        monkeypatch.setattr(update_check, "_https_get", get)
+        with pytest.raises(update_check.ReleaseFetchError, match="could not be read"):
+            await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+
+    async def test_network_error(self, monkeypatch):
+        import aiohttp
+
+        async def _boom(*args, **kwargs):
+            raise aiohttp.ClientConnectionError("refused")
+
+        monkeypatch.setattr(update_check, "_https_get", _boom)
+        with pytest.raises(update_check.ReleaseFetchError, match="Could not reach"):
+            await _REAL_FETCH_RELEASE_DETAILS("0.4.0")
+
+
+@pytest.mark.unit
+@pytest.mark.update_check
+class TestRunCheckStoresDetails:
+    def test_details_and_errors_cached(self, monkeypatch):
+        async def _no_tags(version):
+            update_check._CHECK_FAILURE = "Docker Hub answered HTTP 500."
+            return None
+
+        async def _details(version):
+            return {"latest_version": "0.5.0", "is_newer": True}
+
+        monkeypatch.setattr(update_check, "check_for_update", _no_tags)
+        monkeypatch.setattr(update_check, "fetch_release_details", _details)
+        update_check._run_check_sync()
+
+        cached = update_check.get_cached_result(include_details=True)
+        assert cached["enabled"] is True
+        assert cached["error"] == "Docker Hub answered HTTP 500."
+        assert cached["details"]["latest_version"] == "0.5.0"
+        assert cached["details_error"] is None
+
+    def test_details_error_cached(self):
+        update_check._run_check_sync()
+        cached = update_check.get_cached_result(include_details=True)
+        assert cached["details"] is None
+        assert cached["details_error"] == "offline in tests"
+
+    def test_non_admin_view_has_no_details(self):
+        cached = update_check.get_cached_result()
+        assert set(cached) == {"result", "checked_at", "current_version"}
+
+    def test_refresh_cooldown(self, monkeypatch):
+        async def _fake_check(version):
+            return None
+
+        monkeypatch.setattr(update_check, "check_for_update", _fake_check)
+        first = update_check.refresh_now()
+        assert first["next_refresh_at"] is not None
+        with pytest.raises(update_check.RefreshCooldown) as exc:
+            update_check.refresh_now()
+        assert (
+            1 <= exc.value.retry_after <= update_check.MANUAL_REFRESH_COOLDOWN_SECONDS
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.update_check
+class TestUpdateCheckAdminEndpoints:
+    @pytest.fixture(autouse=True)
+    def _cached_details(self, monkeypatch):
+        monkeypatch.setattr(
+            update_check,
+            "_LAST_DETAILS",
+            {"latest_version": "0.5.0", "is_newer": True, "release_env": {}},
+        )
+
+        async def _fake_check(version):
+            return None
+
+        monkeypatch.setattr(update_check, "check_for_update", _fake_check)
+
+    def test_admin_gets_details(self, client, auth_headers):
+        body = client.get("/update-check", headers=auth_headers).json()
+        assert body["details"]["latest_version"] == "0.5.0"
+        assert body["enabled"] is True
+        assert "refresh_cooldown_seconds" in body
+
+    def test_viewer_gets_minimal_shape(self, client, viewer_headers):
+        body = client.get("/update-check", headers=viewer_headers).json()
+        assert set(body) == {"result", "checked_at", "current_version"}
+
+    def test_refresh_needs_admin(self, client, viewer_headers):
+        resp = client.post("/update-check/refresh", headers=viewer_headers)
+        assert resp.status_code == 403
+
+    def test_refresh_needs_auth(self, client):
+        assert client.post("/update-check/refresh").status_code == 401
+
+    def test_refresh_needs_csrf_on_cookie_session(self, client, admin_session_headers):
+        assert client.post("/update-check/refresh").status_code == 403
+        resp = client.post("/update-check/refresh", headers=admin_session_headers)
+        assert resp.status_code == 200
+
+    def test_refresh_runs_audits_and_cools_down(self, client, auth_headers, test_db):
+        from netmapper.database import AuditLog
+
+        resp = client.post("/update-check/refresh", headers=auth_headers)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        # The fake check is offline, so the details fail with a reason.
+        assert body["details"] is None
+        assert body["details_error"] == "offline in tests"
+        row = (
+            test_db.query(AuditLog)
+            .filter(AuditLog.action == "update_check.refresh")
+            .one()
+        )
+        assert row.actor_username == "test-admin"
+
+        again = client.post("/update-check/refresh", headers=auth_headers)
+        assert again.status_code == 429
+        assert int(again.headers["Retry-After"]) >= 1
+
+    def test_refresh_when_disabled(self, client, auth_headers, monkeypatch):
+        monkeypatch.setattr(extensions, "_update_check_disabled_reason", "x")
+        resp = client.post("/update-check/refresh", headers=auth_headers)
+        assert resp.status_code == 409

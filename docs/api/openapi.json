@@ -22140,7 +22140,7 @@
     },
     "/update-check": {
       "get": {
-        "description": "Return the last update-check result plus a timestamp.\n\nThe result is cached in memory for up to 1 hour (UPDATE_CHECK_CACHE_SECONDS)\nto avoid hammering the GitHub API.  Auth required (any authenticated user).\n\nReturns:\n    ``{result, checked_at, current_version}`` where ``result`` is\n    ``{latest_version, release_url, release_notes, is_newer}`` or null\n    when no check has completed yet or the last check failed.",
+        "description": "Return the last update-check result plus a timestamp.\n\nThe result is cached in memory for up to 1 hour (UPDATE_CHECK_CACHE_SECONDS)\nto avoid hammering the GitHub API.  Auth required (any authenticated user).\n\nReturns:\n    ``{result, checked_at, current_version}`` where ``result`` is\n    ``{latest_version, release_url, release_notes, is_newer}`` or null\n    when no check has completed yet or the last check failed.\n\n    Admins also get ``enabled``, ``error``, ``details`` (latest GitHub\n    release: date, URL, capped notes, Breaking flag, skipped versions\n    and the validated release.env values), ``details_error``,\n    ``refresh_cooldown_seconds`` and ``next_refresh_at`` for the Updates\n    page. The app never runs the upgrade itself.",
         "operationId": "get_update_check_update_check_get",
         "parameters": [
           {
@@ -22186,6 +22186,97 @@
           }
         ],
         "summary": "Check for a newer NETMapper release",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/update-check/refresh": {
+      "post": {
+        "description": "Re-run the update check now (\"Check now\" on the Updates page).\n\nAdmin-only and CSRF-gated. One manual run per\n``MANUAL_REFRESH_COOLDOWN_SECONDS`` (429 with Retry-After within it).\n409 when a plugin turned the check off. Writes an audit row. Returns the\nsame admin shape as ``GET /update-check``.",
+        "operationId": "refresh_update_check_update_check_refresh_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "The update check is turned off"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "A manual check ran less than a minute ago"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Run the update check now (admin)",
         "tags": [
           "system"
         ]
