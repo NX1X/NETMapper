@@ -87,6 +87,69 @@ describe("useStartScan", () => {
       expect(result.current.snackbar.severity).toBe("info");
       expect(result.current.snackbar.message).toContain("scan #1");
     });
+    // A full scan sends no scope.
+    expect(mockStart).toHaveBeenCalledWith();
+  });
+
+  it("switchIds: sends the scope, names it, and polls like a full scan", async () => {
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      result.current.handleScan({ switchIds: [42] });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockStart).toHaveBeenCalledWith([42]);
+    expect(result.current.scanning).toBe(true);
+    expect(result.current.scanId).toBe(1);
+    expect(result.current.snackbar.message).toBe("Scan of 1 switch started (scan #1).");
+
+    // The same polling loop feeds the progress chip.
+    mockGetStatus.mockResolvedValue(
+      makeProgress({ switches_total: 1, switches_done: 0, percent: 0, switch_ids: [42] } as never)
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockGetStatus).toHaveBeenCalledWith(1, expect.anything());
+    expect(result.current.progress).toEqual({ done: 0, total: 1, percent: 0 });
+  });
+
+  it("an empty switchIds list or a click event scans all switches", async () => {
+    vi.useRealTimers();
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      await result.current.handleScan({ switchIds: [] });
+    });
+    expect(mockStart).toHaveBeenLastCalledWith();
+
+    // Pages pass handleScan straight to onClick, so it can get an event.
+    await act(async () => {
+      await result.current.handleScan({ type: 'click' } as never);
+    });
+    expect(mockStart).toHaveBeenLastCalledWith();
+    expect(mockStart).toHaveBeenCalledTimes(2);
+  });
+
+  it("409 with switchIds: joins the running scan and says it may not include the switch", async () => {
+    mockStart.mockRejectedValue(
+      new ApiError('Scan in progress', 409, { detail: 'Scan in progress', scan_id: 99 })
+    );
+    const { result } = renderHook(() => useStartScan());
+
+    await act(async () => {
+      result.current.handleScan({ switchIds: [42] });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.scanId).toBe(99);
+    expect(result.current.snackbar.message).toContain("scan #99");
+    expect(result.current.snackbar.message).toContain("may not include this switch");
   });
 
   it("success path: onScanStarted fired when poll returns success", async () => {

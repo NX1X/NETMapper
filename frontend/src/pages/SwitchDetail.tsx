@@ -42,6 +42,7 @@ import { HostKeyErrorAlert } from '../components/HostKeyErrorAlert';
 import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
 import { SSH_HOST_KEY_PANEL_ID } from '../utils/sshHostKey';
 import type { Switch, PortEntry } from '../types';
+import type { StartScanOptions } from '../hooks/useStartScan';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -74,7 +75,7 @@ interface SwitchDetailProps {
   /** Open the edit-switch dialog for this switch. */
   onEdit: (sw: Switch) => void;
   /** Trigger a scan (provided by App.tsx's useStartScan). */
-  handleScan: () => Promise<void>;
+  handleScan: (options?: StartScanOptions) => Promise<void>;
   scanning: boolean;
   /** Shows trust / forget / fetch on the SSH host key panel. */
   canManageSshHostKeys?: boolean;
@@ -293,10 +294,9 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
     setScanBusy(true);
     setScanError(null);
     try {
-      // The global scan API scans all switches; for now trigger the global
-      // scan which already includes this switch. The scan endpoint does not
-      // support per-switch scope in POST /scan; handleScan is the App-level
-      // hook that shows the progress chip.
+      // This button still starts a scan of all active switches (which
+      // includes this one). handleScan is the App-level hook that shows the
+      // progress chip.
       await handleScan();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -308,6 +308,10 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
       setScanBusy(false);
     }
   };
+
+  // "Scan now" in the SSH host key panel scans only this switch, through
+  // the same App-level scan flow (progress chip, 409 handling).
+  const handleHostKeyScan = () => handleScan({ switchIds: [switchId] });
 
   if (switchLoading && !sw) {
     return (
@@ -453,7 +457,7 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
           target={{ kind: 'switch', id: sw.id }}
           canManage={canManageSshHostKeys}
           onChanged={() => void switchRefetch()}
-          onScanNow={handlePortScan}
+          onScanNow={handleHostKeyScan}
           scanning={scanBusy || scanning}
         />
       )}

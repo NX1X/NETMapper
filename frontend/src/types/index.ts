@@ -356,6 +356,8 @@ export interface ScanProgress {
   device_count: number | null;
   error_message: string | null;
   percent: number;
+  /** Switch ids in scope (sorted), or null for all active switches. */
+  switch_ids?: number[] | null;
 }
 
 // LLDP/CDP Neighbor (backend NeighborResponse)

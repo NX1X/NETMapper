@@ -101,7 +101,27 @@ version number means and how deprecations work.
   renews its cache once (`netmapper-v3`), so installed apps drop the old
   look.
 
+- **"Scan now" after Trust scans only that switch, and it is also offered
+  after Forget.** In the **SSH host key** panel of a switch, **Scan now**
+  used to scan all active switches. It now scans that one switch, through
+  the same scan flow and progress chip. After **Forget key**, the panel
+  also offers **Scan now**, so the next connection pins a key at once
+  (`accept-new`) or stores it as pending (`strict`). If a scan already
+  runs, the panel joins that scan, which may not include the switch. The
+  DHCP source dialog has no **Scan now**, as before.
+
 ### Added
+
+- **Scan some switches only: `switch_ids` on `POST /scan`.** The optional
+  body `{"switch_ids": [3, 7]}` limits a manual scan to these switches.
+  No body or an empty list scans all active switches, as before.
+  Duplicates are removed. An unknown id answers 404 and a disabled switch
+  400, before any scan starts. A scoped scan takes the same lock and
+  counts against the same cooldown and hourly limit as a full scan. The
+  new `scan_history.switch_ids` column (migration
+  `0060_scan_history_switch_ids`, reversible) stores the scope. The
+  `scan.trigger` and `scheduled_scan.run` audit rows, `GET /scans/{id}`
+  and `GET /scan-history` show it (`null` means all active switches).
 
 - **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
   check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
