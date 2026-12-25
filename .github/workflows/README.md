@@ -1,6 +1,6 @@
 # GitHub Actions workflows
 
-Twelve workflows. Each file carries a header comment with the detail; this page
+Fourteen workflows. Each file carries a header comment with the detail; this page
 is the map.
 
 | Workflow | Triggers | What it gates |
@@ -17,6 +17,7 @@ is the map.
 | `codeql.yml` | push, pull request, weekly, manual | CodeQL for Python and JavaScript/TypeScript. |
 | `scorecard.yml` | push, weekly, branch protection change | OpenSSF Scorecard. |
 | `release.yml` | push of a `v*.*.*` tag | Builds and pushes the backend, frontend and database (`nx1x/netmapper-postgres`) images to Docker Hub and GHCR, signs them with cosign, attaches SBOMs, publishes the GitHub Release with `release.env`, `SHA256SUMS`, `install.sh` and its signatures, and moves the `stable` tag. |
+| `terraform-floci.yml` | push to `main` and pull request on `terraform/**`, `ci/terraform-floci/**`, the script or the workflow; manual | Not a required check. Runs `scripts/terraform-floci.sh` for AWS, Azure, GCP and OCI: init, plan, apply and destroy of each module against a local Floci emulator (mock mode, internal network, throwaway credentials), and PostgreSQL 18 in the plan. See [docs/development/terraform-floci.md](../../docs/development/terraform-floci.md). |
 | `badges.yml` | daily 04:17 UTC, manual | Gates nothing. Writes the data for the GHCR pulls and repository views badges to the `badges` branch. See [Count badges](#count-badges). |
 
 ## Secrets

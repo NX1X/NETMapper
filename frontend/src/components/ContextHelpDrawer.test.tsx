@@ -3,6 +3,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ContextHelpDrawer } from './ContextHelpDrawer';
+import { PAGE_HELP } from '../data/page-help';
+import { NEW_ISSUE_URL, WEBSITE_URL } from '../branding';
 
 describe('<ContextHelpDrawer />', () => {
   it('renders nothing when open=false', () => {
@@ -125,24 +127,50 @@ describe('<ContextHelpDrawer />', () => {
     expect(onStartTour).toHaveBeenCalledTimes(1);
   });
 
-  it('renders "Open the docs" link with the correct URL', () => {
+  it('"Open the guide" opens the bundled guide in the app and closes the panel', () => {
+    const onClose = vi.fn();
     render(
       <ContextHelpDrawer
         open={true}
         page="devices"
-        onClose={vi.fn()}
+        onClose={onClose}
         onStartTour={vi.fn()}
         hasTour={true}
       />
     );
-    const docsLink = screen.getByRole('link', { name: /open devices documentation/i });
-    expect(docsLink).toBeInTheDocument();
-    expect(docsLink).toHaveAttribute(
-      'href',
-      'https://netmapper.nx1xlab.dev/docs/devices'
-    );
-    expect(docsLink).toHaveAttribute('target', '_blank');
+    const docsLink = screen.getByRole('link', { name: /open the devices guide/i });
+    expect(docsLink).toHaveAttribute('href', '#/docs?path=user-guide.md&section=devices');
+    expect(docsLink).not.toHaveAttribute('target');
+    fireEvent.click(docsLink);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it.each(Object.keys(PAGE_HELP))(
+    '%s: no link points at a website /docs/<page> URL',
+    (page) => {
+      render(
+        <ContextHelpDrawer
+          open={true}
+          page={page}
+          onClose={vi.fn()}
+          onStartTour={vi.fn()}
+          hasTour={false}
+        />
+      );
+      const links = screen.getAllByRole('link');
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) {
+        const href = link.getAttribute('href') ?? '';
+        expect(href.startsWith(WEBSITE_URL), href).toBe(false);
+        expect(href).not.toMatch(/\/docs\/[a-z-]+$/);
+        // Guide links stay in the app; only the feedback link leaves it.
+        expect(
+          href.startsWith('#/docs?path=') || href.startsWith(`${NEW_ISSUE_URL}?`),
+          href
+        ).toBe(true);
+      }
+    }
+  );
 
   it('renders "Send feedback" as a GitHub new-issue link scoped to the page', () => {
     render(
@@ -179,12 +207,7 @@ describe('<ContextHelpDrawer />', () => {
     expect(screen.getByRole('heading', { name: 'SSH host keys' })).toBeInTheDocument();
     expect(screen.getByText(/checks the SSH host key of each switch/i)).toBeInTheDocument();
     const link = screen.getByRole('link', { name: /read the ssh host keys guide/i });
-    expect(link).toHaveAttribute(
-      'href',
-      'https://github.com/NX1X/NETMapper/blob/main/docs/admin/ssh-host-keys.md',
-    );
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('href', '#/docs?path=admin%2Fssh-host-keys.md');
   });
 
   it('pages without extra topics render no topic section', () => {

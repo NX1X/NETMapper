@@ -76,7 +76,7 @@ holds every permission.
 | POST | `/switches` | `switches:write` | Add a switch |
 | PUT | `/switches/{id}` | `switches:write` | Update a switch |
 | DELETE | `/switches/{id}` | `switches:write` | Delete a switch |
-| POST | `/scan` | `scan:trigger` | Scan all active switches (async, 202) |
+| POST | `/scan` | `scan:trigger` | Scan all active switches, or the ones in `switch_ids` (async, 202; see [Scans](#scans)) |
 | GET | `/scans/{id}` | user | Poll scan job status |
 | GET | `/devices` | `devices:read` | List discovered devices |
 | GET | `/devices/{id}` | `devices:read` | Device detail |
@@ -243,6 +243,46 @@ default; a custom role can get it. A read-only API token gets 403. Each
 call writes an audit row (`ssh_host_key.trusted`,
 `ssh_host_key.forgotten`, `ssh_host_key.probed`) in the same transaction
 as the change.
+
+## Scans
+
+`POST /scan` starts a scan in the background and answers 202 with
+`{"scan_id": 1735123456789, "status": "queued"}`. Poll
+`GET /scans/{scan_id}` for the progress.
+
+Without a body, the scan covers all active switches. To scan some
+switches only, send their ids:
+
+```json
+{"switch_ids": [3, 7]}
+```
+
+- A missing body, `null` or an empty list scans all active switches.
+- Duplicate ids are removed.
+- An id with no switch answers 404 (`Switch not found: 9`).
+- A disabled switch answers 400.
+- An id below 1 or more than 1000 ids answers 422.
+
+None of these errors starts a scan or writes an audit row.
+
+`scan:trigger` covers every switch. There is no permission for each
+switch. A scan of some switches counts like a full scan: it takes the same
+lock (409 while another scan is pending or running), and it counts against
+the cooldown and the hourly scan limit of the user (429 with
+`Retry-After`).
+
+`GET /scans/{scan_id}` and `GET /scan-history` return `switch_ids`: the
+sorted ids in scope, or `null` for a scan of all active switches. A
+scheduled scan of one switch shows that one id.
+
+Each scan writes audit rows with the same `scan_id` and `switch_ids`:
+
+- `scan.trigger`: written by `POST /scan` when the user asks for a scan.
+  The cooldown and the hourly scan limit count only these rows, so each
+  manual scan counts once.
+- `scan.complete`: written when a manual scan ends, with the device count
+  and the result.
+- `scheduled_scan.run`: written when a scheduled scan ends.
 
 ## Tokens and rate limits
 

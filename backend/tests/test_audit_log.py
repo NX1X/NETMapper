@@ -223,8 +223,11 @@ class TestScanEndpointWritesAudit:
         row = _last_audit(test_db, "scan.trigger")
         assert row is not None
         assert (row.context or {}).get("trigger") == "manual"
-        # The background task's final audit row includes switch_count=0.
-        assert (row.context or {}).get("switch_count") == 0
+        # The background task's final audit row (scan.complete, so the scan
+        # counts once against the hourly limit) includes switch_count=0.
+        done = _last_audit(test_db, "scan.complete")
+        assert done is not None
+        assert (done.context or {}).get("switch_count") == 0
 
     @patch("netmapper.main.ScannerFactory")
     def test_scan_with_switches_writes_audit(
@@ -252,9 +255,13 @@ class TestScanEndpointWritesAudit:
         test_db.expire_all()
         row = _last_audit(test_db, "scan.trigger")
         assert row is not None
-        ctx = row.context or {}
+        assert (row.context or {}).get("trigger") == "manual"
+        done = _last_audit(test_db, "scan.complete")
+        assert done is not None
+        ctx = done.context or {}
         assert ctx.get("trigger") == "manual"
         assert ctx.get("switch_count") == 1
+        assert ctx.get("scan_id") == (row.context or {}).get("scan_id")
 
 
 @pytest.mark.integration

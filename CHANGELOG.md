@@ -178,6 +178,19 @@ version number means and how deprecations work.
   `docs/`. `docs/admin/first-time-setup.md` describes the web setup step
   and uses the same button and menu names.
 
+- **"Scan now" after Trust scans only that switch, and it is also offered
+  after Forget.** In the **SSH host key** panel of a switch, **Scan now**
+  used to scan all active switches. It now scans that one switch, through
+  the same scan flow and progress chip. After **Forget key**, the panel
+  also offers **Scan now**, so the next connection pins a key at once
+  (`accept-new`) or stores it as pending (`strict`). If a scan already
+  runs, the panel joins that scan, which may not include the switch. The
+  DHCP source dialog has no **Scan now**, as before.
+
+- **"Run port scan" on the switch page scans only that switch.** It used
+  to scan all active switches, although its tooltip said "against this
+  switch".
+
 ### Added
 
 - **Ctrl+K search.** The command palette now searches switches (name, IP),
@@ -204,6 +217,32 @@ version number means and how deprecations work.
   44 px tall. Colours do not change, so contrast stays the same in light
   and dark mode. The choice is saved per user in the browser, like the
   theme mode. A table that sets its own density keeps it.
+- **Dev and CI: Terraform check against local cloud emulators.** The new
+  `scripts/terraform-floci.sh` runs `terraform init`, `plan`, `apply` and
+  `destroy` for the AWS, Azure, GCP and OCI modules against the Floci
+  emulators, with no cloud account. It checks that each module plans and
+  that its PostgreSQL resource asks for version 18. The emulators run in
+  mock mode, pinned by digest, on an internal Docker network with no route
+  out. All credentials are throwaway values. The new workflow
+  `terraform-floci.yml` runs it for each cloud on changes under
+  `terraform/`. It is not a required check. Some resources are plan only
+  because the emulators do not support them, for example the OCI database
+  on PostgreSQL 18. See `docs/development/terraform-floci.md` for what each
+  cloud covers and what the check does not prove. Nothing changes in the
+  product images or the shipped compose files.
+
+- **Scan some switches only: `switch_ids` on `POST /scan`.** The optional
+  body `{"switch_ids": [3, 7]}` limits a manual scan to these switches.
+  No body or an empty list scans all active switches, as before.
+  Duplicates are removed. An unknown id answers 404 and a disabled switch
+  400, before any scan starts. A scoped scan takes the same lock and
+  counts against the same cooldown and hourly limit as a full scan. The
+  new `scan_history.switch_ids` column (migration
+  `0060_scan_history_switch_ids`, reversible) stores the scope. The
+  `scan.trigger`, `scan.complete` and `scheduled_scan.run` audit rows,
+  `GET /scans/{id}` and `GET /scan-history` show it (`null` means all
+  active switches).
+
 - **The accessibility widget in the app, and a back to top button.** Every
   screen, including sign-in, loads the Sienna accessibility widget (bottom
   left). Users can change text size, spacing, contrast and the font, among
@@ -215,6 +254,7 @@ version number means and how deprecations work.
   working. A "back to top" button (bottom right) appears after you scroll
   down 400 px. It moves focus to the main content and does not animate
   when you prefer reduced motion. See `docs/sienna.md`.
+
 - **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
   check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
   and the dark theme. It also covers Statistics, DHCP Sources, Admin and the
@@ -226,9 +266,50 @@ version number means and how deprecations work.
   Statistics and the Dashboard now use the theme's text and paper colours:
   the series colours on a white panel failed the text contrast check, and
   in dark mode the label was light text on white.
+- **Feature hints, with the guides bundled in the app.** A "?" next to the
+  title of the main pages opens a small card. It says in two sentences what
+  the page does, and links to its guide and to troubleshooting. The pages
+  are Dashboard, Switches, the switch page, Devices, Topology, Statistics,
+  Alerts, Schedules, Alerting settings, DHCP sources, SSH host keys, the
+  Admin console, Advanced settings and Network tools.
+  - The guides ship in the image. The build copies every `docs/**/*.md`
+    file into the app, and nginx serves them under `/help/docs/`. A new
+    guide viewer shows them, so the guides match the version you run and
+    work without internet access. "Open online" opens the same file on
+    GitHub at the release tag.
+  - The new `docs/user-guide.md` has one section for each page.
+  - The card is keyboard accessible: Escape closes it, and focus returns to
+    the "?" button. Every role sees it. The help panel button now shows a
+    book icon, so it does not look like the "?".
+  - All texts and links live in `frontend/src/data/page-help.ts`. A test
+    checks that every link names an existing file and heading.
+  - Image builds need `docs/` as a named build context:
+    `docker build --build-context docs=docs -f frontend/Dockerfile frontend`.
+    Compose and the workflows pass it.
 
 ### Fixed
 
+- **Terraform Azure: the default PostgreSQL SKU was not valid.** The default
+  `postgres_sku = "Standard_B2s"` failed the azurerm plan check ("is not a
+  valid sku name"). The default is now `B_Standard_B2s`, with the tier prefix
+  the provider needs. A custom value needs the prefix too (`B_`, `GP_` or `MO_`).
+
+- **The help panel linked to website pages that do not exist.** "Open the
+  docs" in the help panel opened `/docs/<page>` on the website, for example
+  `/docs/dashboard`, which returns "not found". It now opens the guide for
+  the page from the guides bundled in the app.
+
+- **The hourly scan limit counted each manual scan twice.** A manual scan
+  wrote a `scan.trigger` audit row when the user asked for it and another
+  when it ended. The limit counted both, so a user was refused at half the
+  configured number. The row at the end of a manual scan now has its own
+  action, `scan.complete`, and only `scan.trigger` counts. The per-user
+  cooldown now starts when the user asks for a scan, not when the scan
+  ends; a running scan still blocks a new one (409). A filter or a
+  script that read the end-of-scan result (device count, status) from
+  `scan.trigger` must now read `scan.complete`. Scheduled scans still
+  write `scheduled_scan.run`. Device bulk rescans now write
+  `scan.complete` instead of `scan.trigger`.
 - **Topology: the layout is a tree, not a grid.** The core switch (a name
   with "core" or "spine", else the switch with the most switch links) is at
   the top. Its neighbours sit one level below, and so on. External

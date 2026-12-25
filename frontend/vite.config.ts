@@ -1,10 +1,13 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { extensionUiAliasTarget } from './extension-ui-alias'
+import { bundledDocs } from './docs-bundle'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  // bundledDocs: copies docs/**/*.md into dist/help/docs/ for the in-app
+  // guides (see docs-bundle.ts).
+  plugins: [react(), bundledDocs()],
   // Edition extension seam. Must stay in sync with vitest.config.ts.
   resolve: { alias: { '@netmapper/extension-ui': extensionUiAliasTarget() } },
   build: {
