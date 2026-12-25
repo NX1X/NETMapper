@@ -16,11 +16,28 @@
 | VPC + 1 subnet (10.0.0.0/16) | Secondary ranges for GKE pods + services |
 | Private Services Access peering | Required for Cloud SQL private IP |
 | GKE Autopilot cluster (default) | Or GKE Standard 2-node e2-medium pool |
-| Cloud SQL PostgreSQL 16 | Private IP only; zonal (flip to REGIONAL for HA) |
+| Cloud SQL PostgreSQL 18 | Private IP only; zonal (flip to REGIONAL for HA) |
 | Global static IP | Reserved for the HTTPS load balancer that the GKE Ingress creates |
 | Secret Manager (x2) | NETMAPPER_ENCRYPTION_KEY + NETMAPPER_JWT_SECRET |
 | Artifact Registry repos (x2) | `netmapper-backend` + `netmapper-frontend` |
 | Google Service Account | Workload Identity binding for Secret Manager access |
+
+## PostgreSQL 18
+
+The module creates Cloud SQL PostgreSQL 18, the version that the Compose
+file and the Helm chart run. Cloud SQL lists 18 as its default version
+([database versions](https://docs.cloud.google.com/sql/docs/postgres/db-versions),
+checked on 2026-12-25). It is generally available from 2025-11-20
+([release notes](https://docs.cloud.google.com/sql/docs/postgres/release-notes)).
+The versions page does not say whether the shared-core default tier
+(`db-f1-micro`) works with 18. This module was not tested with it, so check
+it before you apply.
+
+**Warning:** an instance created on PostgreSQL 16 by an older version of
+this module gets an in-place major version upgrade on the next apply. Back
+up the database first. See [docs/operations/restore.md](../../docs/operations/restore.md)
+and the PostgreSQL 18 part of
+[docs/operations/upgrade.md](../../docs/operations/upgrade.md#020-postgresql-18).
 
 ## Cost estimate
 
@@ -197,8 +214,8 @@ Deploy in this order:
 1. Create the database roles. Generate two passwords, for example with
    `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. Cloud SQL
    has a private IP only, so run psql in a Pod inside the cluster. The image
-   is the pinned official `postgres` image that CI uses. Its psql (18) also
-   works with the PostgreSQL 16 server that this module creates.
+   is the pinned official `postgres` image that CI uses. Its psql (18)
+   matches the PostgreSQL 18 server that this module creates.
    ```bash
    IMG='postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579'
    CONN="host=$(terraform output -raw cloudsql_private_ip) port=5432 dbname=netmapper sslmode=require"

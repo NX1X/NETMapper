@@ -7,7 +7,7 @@
 # What this module provisions:
 #   - one nutanix_virtual_machine, cloned from a Debian or Ubuntu cloud image
 #     that you uploaded to Prism Central. It runs the release Docker Compose
-#     stack: PostgreSQL 16, backend, frontend, and with domain_name the HTTPS
+#     stack: PostgreSQL 18, backend, frontend, and with domain_name the HTTPS
 #     overlay (nginx + certbot).
 #
 # No firewall resource: Nutanix Flow microsegmentation needs categories and

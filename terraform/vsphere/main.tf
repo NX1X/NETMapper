@@ -11,7 +11,7 @@
 #     - netmapper-frontend (Docker; a systemd unit runs the frontend image,
 #                           container port 8080 published as port 80, with
 #                           `--add-host backend:<backend VM IP>`)
-#     - netmapper-postgres (PostgreSQL 16 from the PGDG apt repo; creates the
+#     - netmapper-postgres (PostgreSQL 18 from the PGDG apt repo; creates the
 #                           netmapper DB, an owner role for the migrations
 #                           and a runtime role for the app; TLS on)
 #
@@ -221,22 +221,22 @@ locals {
           ALTER DEFAULT PRIVILEGES FOR ROLE netmapper_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO netmapper_app;
           RESET ROLE;
 
-    # Install PostgreSQL 16 from the official PGDG apt repo
-    # (Debian 12 itself ships PostgreSQL 15).
+    # Install PostgreSQL 18, the major version of Compose and Helm, from
+    # the official PGDG apt repo (Debian 12 itself ships PostgreSQL 15).
     runcmd:
       - apt-get install -y curl ca-certificates
       - install -d /usr/share/postgresql-common/pgdg
       - curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
       - echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list
       - apt-get update -q
-      - apt-get install -y postgresql-16 openssl
+      - apt-get install -y postgresql-18 openssl
       - systemctl enable --now postgresql
       - su - postgres -c psql < /root/netmapper-init.sql
       - rm -f /root/netmapper-init.sql
       - |
         # TLS with a self-signed certificate, so the backend connects with
         # sslmode=require (encrypted; the certificate is not verified).
-        tls=/etc/postgresql/16/main/tls
+        tls=/etc/postgresql/18/main/tls
         install -d -m 0700 -o postgres -g postgres "$tls"
         openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=netmapper-postgres" -keyout "$tls/server.key" -out "$tls/server.crt" 2>/dev/null
         chown postgres:postgres "$tls/server.key" "$tls/server.crt"
@@ -245,13 +245,13 @@ locals {
         # not known here. pg_hba.conf limits who may log in: only the two
         # NETMapper roles, only from var.postgres_allowed_cidr, only over TLS.
         # Restrict port 5432 further with a firewall (see README.md).
-        echo "hostssl netmapper netmapper_owner,netmapper_app ${var.postgres_allowed_cidr} scram-sha-256" >> /etc/postgresql/16/main/pg_hba.conf
+        echo "hostssl netmapper netmapper_owner,netmapper_app ${var.postgres_allowed_cidr} scram-sha-256" >> /etc/postgresql/18/main/pg_hba.conf
         {
           echo "listen_addresses = '*'"
           echo "ssl = on"
           echo "ssl_cert_file = '$tls/server.crt'"
           echo "ssl_key_file = '$tls/server.key'"
-        } >> /etc/postgresql/16/main/postgresql.conf
+        } >> /etc/postgresql/18/main/postgresql.conf
         systemctl restart postgresql
   CLOUDINIT
 }

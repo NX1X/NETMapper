@@ -7,7 +7,7 @@
 # What this module provisions:
 #   - VPC + 1 subnet (10.0.0.0/16)
 #   - GKE Autopilot cluster (or GKE Standard 2-node e2-medium pool)
-#   - Cloud SQL PostgreSQL 16 (private IP only)
+#   - Cloud SQL PostgreSQL 18 (private IP only)
 #   - A reserved global static IP for the GKE Ingress (HTTPS load balancer)
 #   - Secret Manager entries for NETMAPPER_ENCRYPTION_KEY + NETMAPPER_JWT_SECRET
 #   - Artifact Registry repos: netmapper-backend + netmapper-frontend
@@ -145,12 +145,19 @@ resource "google_container_node_pool" "standard" {
 }
 
 # ---------------------------------------------------------------------------
-# Cloud SQL PostgreSQL 16 (private IP only)
+# Cloud SQL PostgreSQL 18 (private IP only)
+#
+# PostgreSQL 18, like Compose and Helm. Cloud SQL has it generally available
+# from 2025-11-20, and it is the Cloud SQL default:
+# https://docs.cloud.google.com/sql/docs/postgres/db-versions
+# The pinned provider (google 7.46.2) does not force a new instance when
+# database_version changes, so an instance that an older module created on
+# 16 gets an in-place major version upgrade. Back it up first (README.md).
 # ---------------------------------------------------------------------------
 
 resource "google_sql_database_instance" "main" {
   name             = "${local.prefix}-postgres"
-  database_version = "POSTGRES_16"
+  database_version = "POSTGRES_18"
   region           = var.region
   project          = var.project_id
 
