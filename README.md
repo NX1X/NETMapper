@@ -85,11 +85,11 @@ Captured against the mock scanners that ship with Core: a mock lab, not
 anyone's network. [docs/screenshots/README.md](docs/screenshots/README.md)
 explains how to reproduce them.
 
-![Dashboard](docs/screenshots/dashboard.webp)
-![Devices](docs/screenshots/devices.webp)
-![Switches](docs/screenshots/switches.webp)
-![Topology](docs/screenshots/topology.webp)
-![Settings > Advanced](docs/screenshots/settings-advanced.webp)
+![Dashboard in light mode: first-run guide progress, device and switch counts, last scan, device mix by OS family, top vendors and OS families charts](docs/screenshots/dashboard.webp)
+![Devices: searchable table with status, MAC and IP address, vendor and OS, hostname, switch port, VLAN and last seen](docs/screenshots/devices.webp)
+![Switches: six mock switches, all online, with IP address, device type, last scan and credential rotation status](docs/screenshots/switches.webp)
+![Topology: LLDP/CDP map of a core switch, two distribution switches and three access switches, with port labels on each link](docs/screenshots/topology.webp)
+![Settings > Advanced: scanning settings such as manual scan cooldown and scheduled scans, with the environment variable for each](docs/screenshots/settings-advanced.webp)
 
 ---
 

@@ -12,6 +12,14 @@ version number means and how deprecations work.
 
 ### Changed
 
+- **Docs screenshots show the 0.3.0 look.** The five README screenshots
+  now show the new theme, captured against a mock lab. Seven new captures
+  join them in `docs/screenshots/`: the first-run guide, the alert Why
+  panel, the Ctrl+K palette, a feature hint card, the inventory report,
+  the Dashboard in dark mode and the Dashboard on a phone. The E2E visual
+  snapshot spec makes them: it builds six mock switches, scans them and
+  writes `docs-<name>.png` with no masks, so the next theme change can
+  refresh them from the CI artifact.
 - **Viewers see only the actions they can run.** The web UI now hides
   buttons, menu entries and pages that the signed-in user's permissions
   do not allow. Before, a viewer saw them and got a 403 on click. The
