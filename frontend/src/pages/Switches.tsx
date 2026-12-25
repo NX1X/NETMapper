@@ -2,7 +2,7 @@
 // Includes SSH key auth UI (auth_method radio + key fields + has_ssh_key chip).
 // Column definitions live in Switches.columns.ts; ImportDialog lives in Switches.dialog.tsx.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -43,6 +43,7 @@ import {
   RotateRight as RotateIcon,
 } from '@mui/icons-material';
 import { ContextHelpDrawer } from '../components/ContextHelpDrawer';
+import { subscribeAddSwitch, takeAddSwitchRequest } from '../services/paletteHandoff';
 import { PageTour } from '../components/PageTour';
 import { EmptyState } from '../components/EmptyState';
 import { PageSettingsLink } from '../components/PageSettingsLink';
@@ -190,6 +191,26 @@ export const Switches: React.FC<SwitchesProps> = ({
     setHostKeyRefusal(null);
     setDialogOpen(true);
   };
+
+  // "Add switch" in the command palette (services/paletteHandoff.ts): open
+  // the dialog when the page loads with a request, or when one arrives
+  // while the page is open.
+  const openAddDialogRef = useRef(handleOpenDialog);
+  useEffect(() => {
+    openAddDialogRef.current = handleOpenDialog;
+  });
+  useEffect(() => {
+    if (!canWrite) return;
+    const openIfRequested = () => {
+      if (takeAddSwitchRequest()) openAddDialogRef.current();
+    };
+    const timer = setTimeout(openIfRequested, 0);
+    const unsubscribe = subscribeAddSwitch(openIfRequested);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [canWrite]);
 
   const handleCloseDialog = () => {
     setDialogOpen(false);

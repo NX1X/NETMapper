@@ -12,6 +12,7 @@ import { ResetPassword } from './pages/ResetPassword';
 import { ChangePassword } from './pages/ChangePassword';
 import { ToastProvider } from './components/ToastProvider';
 import { CommandPalette } from './components/CommandPalette';
+import { paletteShortcut } from './utils/paletteShortcut';
 // SETTINGS_HASH_MAP is static data - import eagerly from the tiny settingsHash
 // module so hash routing always works without pulling the full Settings chunk
 // into the initial bundle.
@@ -247,11 +248,12 @@ function AppInner() {
   // Ctrl+K / Cmd+K opens the command palette (only when logged in).
   useEffect(() => {
     if (!user) return;
+    // "/" opens it too when the focus is not in a text field.
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandPaletteOpen((prev) => !prev);
-      }
+      const shortcut = paletteShortcut(e);
+      if (!shortcut) return;
+      e.preventDefault();
+      setCommandPaletteOpen((prev) => (shortcut === 'toggle' ? !prev : true));
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -595,6 +597,11 @@ function AppInner() {
           onToggleTheme={toggleTheme}
           onLogout={handleLogout}
           userRole={user.role}
+          username={user.username}
+          onOpenSwitch={(id) => {
+            setSwitchDetailId(id);
+            setCurrentPage('switch-detail');
+          }}
           extensionContext={extensionContext ?? undefined}
           canRunTools={canRunTools(user)}
         />
