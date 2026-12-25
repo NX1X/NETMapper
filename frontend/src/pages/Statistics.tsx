@@ -25,6 +25,7 @@ import {
 } from '@mui/material';
 import { EmptyState } from '../components/EmptyState';
 import { StatCard } from '../components/StatCard';
+import { FeatureHint } from '../components/FeatureHint';
 import {
   BarChart,
   Bar,
@@ -421,11 +422,12 @@ const AlertsSection: React.FC = () => {
 
 export const Statistics: React.FC = () => (
   <Box>
-    <Typography variant="h4" component="h1" sx={{
-      mb: 1
-    }}>
-      Statistics
-    </Typography>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+      <Typography variant="h4" component="h1">
+        Statistics
+      </Typography>
+      <FeatureHint hint="statistics" />
+    </Box>
     <Typography
       variant="body2"
       sx={{

@@ -47,6 +47,7 @@ import { AlertWhyPanel } from '../components/AlertWhyPanel';
 import { NewMark } from '../components/NewMark';
 import { useLastVisit } from '../hooks/useLastVisit';
 import { getHashParam } from '../utils/hashParams';
+import { FeatureHint } from '../components/FeatureHint';
 
 type SeverityFilter = 'all' | (typeof ALERT_SEVERITIES)[number];
 type SinceFilter = 'new' | 'resolved' | null;
@@ -510,9 +511,12 @@ export const Alerts: React.FC = () => {
           alignItems: "center",
           mb: 3
         }}>
-        <Typography variant="h4" component="h1">
-          Alerts
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Alerts
+          </Typography>
+          <FeatureHint hint="alerts" />
+        </Box>
         <Box
           sx={{
             display: "flex",

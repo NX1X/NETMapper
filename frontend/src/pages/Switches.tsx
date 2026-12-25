@@ -39,10 +39,12 @@ import {
   Refresh as RefreshIcon,
   PlayArrow as ScanIcon,
   Key as KeyIcon,
-  HelpOutlined as HelpIcon,
+  // Book icon for the help panel; the "?" next to the title is the hint.
+  MenuBookOutlined as HelpIcon,
   RotateRight as RotateIcon,
 } from '@mui/icons-material';
 import { ContextHelpDrawer } from '../components/ContextHelpDrawer';
+import { FeatureHint } from '../components/FeatureHint';
 import { PageTour } from '../components/PageTour';
 import { EmptyState } from '../components/EmptyState';
 import { PageSettingsLink } from '../components/PageSettingsLink';
@@ -507,9 +509,12 @@ export const Switches: React.FC<SwitchesProps> = ({
           alignItems: "center",
           mb: 3
         }}>
-        <Typography variant="h4" component="h1">
-          Switches
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Switches
+          </Typography>
+          <FeatureHint hint="switches" />
+        </Box>
         <Box
           sx={{
             display: "flex",

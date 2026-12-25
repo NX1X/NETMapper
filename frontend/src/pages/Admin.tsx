@@ -97,6 +97,7 @@ import { AuditLogFilterForm } from '../components/AuditLogFilterForm';
 import { CompliancePanel } from '../components/CompliancePanel';
 import { PageSettingsLink } from '../components/PageSettingsLink';
 import { AiCachePanel } from '../components/AiCachePanel';
+import { FeatureHint } from '../components/FeatureHint';
 
 // ============================================================
 // Types and helpers
@@ -3314,9 +3315,12 @@ export const Admin: React.FC<AdminProps> = ({ userRole }) => {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        Admin Console
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+        <Typography variant="h4" component="h1">
+          Admin Console
+        </Typography>
+        <FeatureHint hint="admin" />
+      </Box>
       <Paper sx={{ mb: 3 }}>
         <Tabs
           value={activeTab}

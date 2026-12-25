@@ -36,9 +36,12 @@ import {
   PlayArrow as ScanIcon,
   Tune as CustomizeIcon,
   RestartAlt as ResetIcon,
-  HelpOutlined as HelpIcon,
+  // The "?" next to the title is the feature hint; the help panel and tour
+  // button uses a book icon so the two do not look the same.
+  MenuBookOutlined as HelpIcon,
 } from '@mui/icons-material';
 import { ContextHelpDrawer } from '../components/ContextHelpDrawer';
+import { FeatureHint } from '../components/FeatureHint';
 import { DeviceMixCard } from '../components/DeviceMixCard';
 import { PageTour } from '../components/PageTour';
 import { getTourForPage, isTourSeen } from '../hooks/usePageTours';
@@ -349,9 +352,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
           flexWrap: "wrap",
           gap: 2
         }}>
-        <Typography variant="h4" component="h1">
-          Dashboard
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Dashboard
+          </Typography>
+          <FeatureHint hint="dashboard" />
+        </Box>
         <Box
           data-no-print="true"
           sx={{

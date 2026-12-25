@@ -1,5 +1,7 @@
 // ContextHelpDrawer - right-side MUI Drawer that opens from the ? IconButton
 // in page headers. Width 360px. Content is sourced from page-help.ts.
+// Guide links open the guides bundled with this version, in the in-app guide
+// viewer (pages/Docs.tsx), through the registry helpers in page-help.ts.
 //
 // Props:
 //   open: boolean
@@ -25,14 +27,12 @@ import {
 import {
   Close as CloseIcon,
   Feedback as FeedbackIcon,
-  Launch as LaunchIcon,
+  MenuBookOutlined as GuideIcon,
   PlayCircleOutlined as TourIcon,
   TaskAlt as TaskIcon,
 } from '@mui/icons-material';
-import { PAGE_HELP } from '../data/page-help';
-import { NEW_ISSUE_URL, WEBSITE_URL } from '../branding';
-
-const DOCS_BASE = `${WEBSITE_URL}/docs`;
+import { PAGE_HELP, inAppDocHref } from '../data/page-help';
+import { NEW_ISSUE_URL } from '../branding';
 
 function buildPageFeedbackUrl(pageTitle: string): string {
   return `${NEW_ISSUE_URL}?title=${encodeURIComponent(`[Feedback] ${pageTitle} page`)}`;
@@ -116,11 +116,10 @@ export const ContextHelpDrawer: React.FC<ContextHelpDrawerProps> = ({
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                   {section.body}
                 </Typography>
-                {section.linkUrl && (
+                {section.doc && (
                   <Link
-                    href={section.linkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    href={inAppDocHref(section.doc)}
+                    onClick={onClose}
                     variant="body2"
                     sx={{ display: 'inline-block', mt: 1 }}
                   >
@@ -186,14 +185,13 @@ export const ContextHelpDrawer: React.FC<ContextHelpDrawerProps> = ({
 
             <Button
               variant="outlined"
-              startIcon={<LaunchIcon />}
-              href={`${DOCS_BASE}/${help.docsSlug}`}
-              target="_blank"
-              rel="noopener noreferrer"
+              startIcon={<GuideIcon />}
+              href={inAppDocHref(help.guide)}
+              onClick={onClose}
               component="a"
-              aria-label={`Open ${help.title} documentation`}
+              aria-label={`Open the ${help.title} guide`}
             >
-              Open the docs
+              Open the guide
             </Button>
 
             <Button
