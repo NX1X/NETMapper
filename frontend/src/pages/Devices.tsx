@@ -69,6 +69,9 @@ import { DeviceKindOverrideMenu } from '../components/DeviceKindOverrideMenu';
 import { usePreference } from '../hooks/usePreference';
 import { EmptyState } from '../components/EmptyState';
 import { makeDeviceColumns, OS_FAMILY_LABEL, type TagMap } from './Devices.columns';
+import { PrintButton } from '../components/print/PrintButton';
+import { PrintTable } from '../components/print/PrintTable';
+import { DEVICE_PRINT_COLUMNS } from '../components/print/printColumns';
 
 const EMPTY_TAG_MAP: TagMap = {};
 
@@ -524,6 +527,28 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
     return result;
   }, [devices, searchQuery, tagFilter, quickFilters, tagMap, statusFilter]);
 
+  // Paper: the rows of the current filter, last seen first (the grid's
+  // default order), and a caption that names the filter.
+  const devicePrintRows = useMemo(
+    () =>
+      [...filteredDevices].sort(
+        (a, b) => new Date(b.last_seen).getTime() - new Date(a.last_seen).getTime(),
+      ),
+    [filteredDevices],
+  );
+  const devicePrintFilter = [
+    filteredBySwitchName ? `switch ${filteredBySwitchName}` : null,
+    searchQuery ? `search "${searchQuery}"` : null,
+    statusFilter !== 'all' ? `status ${statusFilter}` : null,
+    tagFilter.length > 0 ? `tags ${tagFilter.join(', ')}` : null,
+    quickFilters.size > 0 ? `quick filters ${[...quickFilters].join(', ')}` : null,
+  ]
+    .filter(Boolean)
+    .join('; ');
+  const devicePrintCaption = devicePrintFilter
+    ? `Devices (filter: ${devicePrintFilter})`
+    : 'Devices (all)';
+
   if (error) {
     return (
       <EmptyState
@@ -537,7 +562,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
 
   // Mobile card view (rendered below sm breakpoint instead of DataGrid).
   const renderMobileCards = () => (
-    <Stack spacing={1.5} data-testid="device-card-list">
+    <Stack spacing={1.5} data-testid="device-card-list" data-no-print="true">
       {filteredDevices.length === 0 && (
         <Typography
           align="center"
@@ -725,6 +750,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
               Export CSV
             </Button>
           </Tooltip>
+          <PrintButton title="Print the devices of the current filter, or save them as a PDF" />
           <Tooltip title="Refresh the device list">
             <span>
               <Button
@@ -961,7 +987,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
           )}
         </Paper>
       ) : (
-        <Paper sx={{ height: 600, width: '100%' }}>
+        <Paper sx={{ height: 600, width: '100%' }} data-no-print="true">
           <DataGrid
             rows={filteredDevices}
             columns={columns}
@@ -995,6 +1021,15 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
           />
         </Paper>
       )}
+      {/* Paper and PDF: all devices of the current filter, last seen first. */}
+      <PrintTable
+        caption={devicePrintCaption}
+        columns={DEVICE_PRINT_COLUMNS}
+        rows={devicePrintRows}
+        rowKey={(d) => d.id}
+        emptyText="No devices match the filter."
+        data-testid="devices-print-table"
+      />
       <DeviceTimelineDrawer
         device={historyDevice}
         open={historyOpen}

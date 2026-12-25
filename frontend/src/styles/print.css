@@ -1,31 +1,187 @@
+/* Print and PDF (docs/features.md, "Print and PDF").
+   Paper gets black on white, no app chrome, serif titles and mono data.
+   A DataGrid prints poorly, so pages render a plain table of all rows of
+   the current filter while the browser prints (components/print/). */
+
+/* The plain tables. The inventory report also shows them on screen. */
+.nm-print-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.nm-print-table caption {
+  caption-side: top;
+  text-align: left;
+  font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+  font-size: 1.125rem;
+  font-weight: 600;
+  padding-bottom: 4px;
+}
+.nm-print-table th,
+.nm-print-table td {
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  padding: 2px 6px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.nm-print-table th {
+  font-weight: 600;
+}
+.nm-print-note {
+  margin: 4px 0 16px;
+  font-size: 0.8125rem;
+}
+
+/* Print-only content never shows on screen, even for a moment after the
+   print dialog closes. */
+@media screen {
+  .nm-print-only {
+    display: none !important;
+  }
+}
+
 @media print {
+  @page {
+    margin: 12mm;
+  }
+
+  /* App chrome: top bar, side drawer, buttons, inputs, the accessibility
+     widget (Sienna, see docs/sienna.md) and the back-to-top button. */
   .MuiAppBar-root,
   .MuiDrawer-root,
+  .MuiFab-root,
+  .MuiButton-root,
+  .MuiIconButton-root,
+  .MuiButtonGroup-root,
+  .MuiToggleButtonGroup-root,
+  .MuiTabs-root,
+  .MuiTextField-root,
+  .MuiTablePagination-root,
+  .skip-link,
+  .asw-widget,
+  .asw-menu,
+  .asw-menu-btn,
+  .asw-magnifier-lens,
+  .asw-super-focus-highlight,
+  .asw-reading-guide,
+  .asw-structure-modal,
+  .asw-floating-tooltip,
+  [id^="sienna"],
+  [class*="sienna"],
   .no-print,
   [data-no-print="true"] {
     display: none !important;
   }
+
+  /* Hide tooltips, menus and backdrops that might be open at print time. */
+  .MuiTooltip-popper,
+  .MuiPopover-root,
+  .MuiBackdrop-root,
+  .MuiSnackbar-root {
+    display: none !important;
+  }
+
+  /* Black on white, also in dark mode. Chart fills (SVG) keep their
+     colour; every status also has a word, so no meaning is lost. */
+  html,
   body {
-    background: white !important;
-    color: black !important;
+    background: #fff !important;
+    color: #000 !important;
   }
-  .MuiDataGrid-root {
-    border: none !important;
+  *,
+  *::before,
+  *::after {
+    color: #000 !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
   }
-  /* Keep DataGrid headers but drop sticky positioning */
-  .MuiDataGrid-columnHeaders {
-    position: static !important;
+  .MuiPaper-root,
+  .MuiCard-root {
+    border: 1px solid #bbb;
   }
-  /* Page breaks: try not to split a card */
+
+  /* The page uses the full sheet: no drawer offset, no top bar gap. */
+  [data-testid="layout-root"] {
+    display: block !important;
+  }
+  #main {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+
+  /* Serif titles, sans body, mono data (the style of the app). */
+  h1,
+  h2,
+  h3,
+  .nm-print-table caption {
+    font-family: "Source Serif 4", Georgia, "Times New Roman", serif !important;
+  }
+  .nm-mono {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  }
+
+  /* Links print as text, without the URL after them. */
+  a,
+  a:visited {
+    text-decoration: none !important;
+  }
+  a[href]::after {
+    content: none !important;
+  }
+
+  /* Tables: the header repeats on each page, a row never splits. */
+  thead {
+    display: table-header-group;
+  }
+  tr,
+  li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .nm-print-table {
+    font-size: 9pt;
+  }
+  .nm-print-table th,
+  .nm-print-table td {
+    border-color: #999 !important;
+  }
+  .nm-print-note {
+    font-size: 8pt;
+  }
+
+  /* Do not split a card or a chart. */
   .MuiCard-root,
   .MuiPaper-root {
     break-inside: avoid;
     page-break-inside: avoid;
   }
-  /* Hide tooltips and menus that might be open at print time */
-  .MuiTooltip-popper,
-  .MuiPopover-root,
-  .MuiBackdrop-root {
-    display: none !important;
+  .nm-print-table-wrap {
+    break-inside: auto;
+  }
+
+  /* Charts shrink to the sheet width instead of running off the page. */
+  .recharts-wrapper {
+    max-width: 100% !important;
+  }
+  .recharts-surface {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .MuiDataGrid-root {
+    border: none !important;
+  }
+  .MuiDataGrid-columnHeaders {
+    position: static !important;
+  }
+
+  .nm-print-footer {
+    margin-top: 16px;
+    padding-top: 4px;
+    border-top: 1px solid #999;
+    font-size: 8pt;
   }
 }

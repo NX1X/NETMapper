@@ -63,6 +63,7 @@ import { OrgLogo } from './OrgLogo';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { InstallPwaButton } from './InstallPwaButton';
 import { BackToTop } from './BackToTop';
+import { PrintFooter } from './print/PrintFooter';
 import type { UpdateCheckResult } from '../types';
 import { extensions, type ExtensionContext } from '../extensions';
 
@@ -325,7 +326,8 @@ export const Layout: React.FC<LayoutProps> = ({
             aria-label="open drawer"
             edge="start"
             onClick={handleDrawerToggle}
-            sx={{ mr: 2, display: { sm: 'none' } }}
+            // 44px touch target on phones.
+            sx={{ mr: { xs: 1, sm: 2 }, display: { sm: 'none' }, minWidth: 44, minHeight: 44 }}
           >
             <MenuIcon />
           </IconButton>
@@ -347,6 +349,7 @@ export const Layout: React.FC<LayoutProps> = ({
               // Pages contributed by an edition module.
               ...extensions.pages.map((p) => ({ text: p.title, value: p.id })),
               { text: 'Compare Scans', value: 'scan-diff' },
+              { text: 'Inventory report', value: 'inventory-report' },
             ].find(
               (item) => item.value === currentPage
             )?.text || (orgProfile?.name || 'NETMapper')}
@@ -360,7 +363,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 label={`Scanning: ${scanProgress.done}/${scanProgress.total} (${scanProgress.percent}%)`}
                 color="secondary"
                 size="small"
-                sx={{ mr: 2, fontWeight: 600 }}
+                sx={{ mr: { xs: 1, sm: 2 }, fontWeight: 600, maxWidth: { xs: 132, sm: 'none' } }}
               />
             </Tooltip>
           )}
@@ -381,7 +384,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 color="warning"
                 size="small"
                 onClick={() => setUpdateModalOpen(true)}
-                sx={{ mr: 2, fontWeight: 600, cursor: 'pointer' }}
+                sx={{ mr: { xs: 1, sm: 2 }, fontWeight: 600, cursor: 'pointer', maxWidth: { xs: 132, sm: 'none' } }}
                 aria-label={`Update available: ${updateCheck.latest_version}`}
               />
             </Tooltip>
@@ -400,6 +403,12 @@ export const Layout: React.FC<LayoutProps> = ({
                 />
               }
               label={mode === 'dark' ? 'Dark' : 'Light'}
+              // Phones: the switch without its word, so the top bar fits
+              // 360 px. The input keeps its aria-label.
+              sx={{
+                mr: { xs: 0, sm: 2 },
+                '& .MuiFormControlLabel-label': { display: { xs: 'none', sm: 'inline' } },
+              }}
             />
           </Tooltip>
           {username && (
@@ -411,7 +420,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 aria-controls={userMenuOpen ? 'user-menu' : undefined}
                 aria-haspopup="true"
                 aria-expanded={userMenuOpen ? 'true' : undefined}
-                sx={{ ml: 2 }}
+                sx={{ ml: { xs: 0, sm: 2 } }}
               >
                 <Avatar
                   sx={{
@@ -563,6 +572,8 @@ export const Layout: React.FC<LayoutProps> = ({
         }}
       >
         {children}
+        {/* "NETMapper <version>, printed <date>": on paper only. */}
+        <PrintFooter />
       </Box>
       <BackToTop />
       {username && (
