@@ -37,6 +37,7 @@ import { authApi, ApiError } from '../services/api';
 import { useOrganization } from '../hooks/useOrganization';
 import { BrandMark } from '../components/BrandMark';
 import { OrgLogo } from '../components/OrgLogo';
+import { signInCardSx, signInHeroColors, signInHeroSx } from '../components/signInHero';
 
 const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || 'dev';
 
@@ -351,36 +352,36 @@ export const ResetPassword: React.FC<ResetPasswordProps> = ({ onNavigate }) => {
       }}
     >
       <Paper
-        elevation={4}
-        sx={{
-          width: '100%',
-          maxWidth: 460,
-          mx: 'auto',
-          borderRadius: 2,
-          overflow: 'hidden',
-        }}
+        variant="outlined"
+        sx={[signInCardSx, { width: '100%', maxWidth: 460, mx: 'auto' }]}
       >
-        <Box sx={{ p: { xs: 3, md: 5 } }}>
-          {/* Logo / org branding */}
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
+        {/* Logo / org branding in the hero band: navy in light mode, the
+            band in dark mode (signInHero.ts). */}
+        <Box
+          data-testid="signin-hero"
+          sx={[
+            signInHeroSx,
+            {
+              display: 'flex',
+              alignItems: 'center',
               gap: 1.5,
-              mb: 3
-            }}>
-            <OrgLogo
-              logoUrl={orgProfile?.logo_url}
-              alt={orgProfile?.name || 'NETMapper'}
-              size={36}
-              imgSx={{ borderRadius: 1 }}
-            />
-            <Typography variant="h6" sx={{
-              fontWeight: 700
-            }}>
-              {orgProfile?.name || 'NETMapper'}
-            </Typography>
-          </Box>
+              px: { xs: 3, md: 5 },
+              py: 2.5,
+            },
+          ]}
+        >
+          <OrgLogo
+            logoUrl={orgProfile?.logo_url}
+            alt={orgProfile?.name || 'NETMapper'}
+            size={36}
+            imgSx={{ borderRadius: 1 }}
+            markSx={(theme) => ({ color: signInHeroColors(theme).mark })}
+          />
+          <Typography variant="h6" sx={{ color: 'inherit' }}>
+            {orgProfile?.name || 'NETMapper'}
+          </Typography>
+        </Box>
+        <Box sx={{ p: { xs: 3, md: 5 } }}>
 
           {renderContent()}
 
