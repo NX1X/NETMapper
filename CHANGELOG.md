@@ -10,6 +10,30 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Added
+- **Updates page for admins (Settings > Updates, `#/updates`).** It shows
+  the running and the latest version, the status (up to date, update
+  available, check off, or check failed with the reason), the release date,
+  a link to the release and its release notes. A warning appears when the
+  notes have Breaking upgrade notes, and skipped versions are listed. The
+  upgrade steps show the four `release.env` values (version and three
+  digests) to copy for `scripts/upgrade.sh`, with links to the upgrade
+  guide. The app never runs the upgrade itself; a one-click update is
+  planned. **Check now** (`POST /update-check/refresh`) runs the check
+  again: admin only, CSRF protected, once per minute, written to the audit
+  log as `update_check.refresh`. `GET /update-check` gives these details to
+  admins only; other users get the same fields as before. The release
+  details come from the GitHub releases API over HTTPS, with one list
+  request and one `release.env` download; redirects must stay on GitHub
+  hosts, and only a valid version and `sha256:` digests are kept. For admins
+  the "Update available" chip now opens this page. No credential rotation
+  or re-deploy is needed.
+
+### Fixed
+- **The "Update available" chip appears again.** The web app read the
+  `GET /update-check` answer as the result itself instead of its `result`
+  field, so the chip never showed.
+
 ### Changed
 - **CI: the frontend test files are type-checked.** The "Frontend tests"
   job runs `tsc -p tsconfig.test.json`, with the same strict options as the
