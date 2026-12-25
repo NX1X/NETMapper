@@ -190,6 +190,19 @@ version number means and how deprecations work.
   - A filter that hides every row now says so, instead of "No switches
     configured".
 
+- **"Scan now" after Trust scans only that switch, and it is also offered
+  after Forget.** In the **SSH host key** panel of a switch, **Scan now**
+  used to scan all active switches. It now scans that one switch, through
+  the same scan flow and progress chip. After **Forget key**, the panel
+  also offers **Scan now**, so the next connection pins a key at once
+  (`accept-new`) or stores it as pending (`strict`). If a scan already
+  runs, the panel joins that scan, which may not include the switch. The
+  DHCP source dialog has no **Scan now**, as before.
+
+- **"Run port scan" on the switch page scans only that switch.** It used
+  to scan all active switches, although its tooltip said "against this
+  switch".
+
 ### Added
 
 - **First-run guide.** One guided path for a new user after the first
@@ -211,6 +224,18 @@ version number means and how deprecations work.
   - A user whose role cannot do a step sees where to look instead, as the
     Welcome dialog did for viewers.
 
+- **Scan some switches only: `switch_ids` on `POST /scan`.** The optional
+  body `{"switch_ids": [3, 7]}` limits a manual scan to these switches.
+  No body or an empty list scans all active switches, as before.
+  Duplicates are removed. An unknown id answers 404 and a disabled switch
+  400, before any scan starts. A scoped scan takes the same lock and
+  counts against the same cooldown and hourly limit as a full scan. The
+  new `scan_history.switch_ids` column (migration
+  `0060_scan_history_switch_ids`, reversible) stores the scope. The
+  `scan.trigger`, `scan.complete` and `scheduled_scan.run` audit rows,
+  `GET /scans/{id}` and `GET /scan-history` show it (`null` means all
+  active switches).
+
 - **The accessibility widget in the app, and a back to top button.** Every
   screen, including sign-in, loads the Sienna accessibility widget (bottom
   left). Users can change text size, spacing, contrast and the font, among
@@ -222,6 +247,7 @@ version number means and how deprecations work.
   working. A "back to top" button (bottom right) appears after you scroll
   down 400 px. It moves focus to the main content and does not animate
   when you prefer reduced motion. See `docs/sienna.md`.
+
 - **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
   check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
   and the dark theme. It also covers Statistics, DHCP Sources, Admin and the
@@ -236,6 +262,17 @@ version number means and how deprecations work.
 
 ### Fixed
 
+- **The hourly scan limit counted each manual scan twice.** A manual scan
+  wrote a `scan.trigger` audit row when the user asked for it and another
+  when it ended. The limit counted both, so a user was refused at half the
+  configured number. The row at the end of a manual scan now has its own
+  action, `scan.complete`, and only `scan.trigger` counts. The per-user
+  cooldown now starts when the user asks for a scan, not when the scan
+  ends; a running scan still blocks a new one (409). A filter or a
+  script that read the end-of-scan result (device count, status) from
+  `scan.trigger` must now read `scan.complete`. Scheduled scans still
+  write `scheduled_scan.run`. Device bulk rescans now write
+  `scan.complete` instead of `scan.trigger`.
 - **Topology: the layout is a tree, not a grid.** The core switch (a name
   with "core" or "spine", else the switch with the most switch links) is at
   the top. Its neighbours sit one level below, and so on. External

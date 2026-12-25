@@ -1313,6 +1313,9 @@ class ScanHistory(Base):
     switches_done: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     device_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # The switches in scope, as a sorted JSON list of switch ids. NULL means
+    # "all active switches" (a plain POST /scan or a whole-network schedule).
+    switch_ids: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
 
     def __repr__(self):
         return (
