@@ -271,6 +271,26 @@ version number means and how deprecations work.
   Statistics and the Dashboard now use the theme's text and paper colours:
   the series colours on a white panel failed the text contrast check, and
   in dark mode the label was light text on white.
+- **Print views and an inventory report.** The Dashboard, Switches, a
+  switch's detail page, Devices and Alerts now print cleanly, or save as a
+  PDF from the browser's print dialog. Paper is black on white, also in
+  dark mode, without the side menu, top bar, buttons, accessibility widget
+  or back-to-top button. Switches, Devices and Alerts print every row of
+  the current filter as a plain table (at most 2,000 rows, with a note if
+  rows are left out), not one page of the grid. Table headers repeat on
+  each page, rows do not split, and link addresses are not printed. A
+  switch's page also prints its ports and LLDP/CDP neighbors. The last
+  line says "NETMapper <version>, printed <date>" and the organisation
+  name. The new **Inventory report** (Dashboard button) shows the counts,
+  the switch list, the last scan time and the open alerts on one page. See
+  "Print and PDF" in `docs/user-guide.md`. No new dependency.
+- **Dashboard and Alerts on a phone.** At phone width (360 to 430 px) the
+  Dashboard shows the KPI tiles in two columns, and each chart becomes a
+  short list with counts. Alerts show as cards with the severity word and
+  icon, title, object, time and the "why" line if there is one. Actions
+  are buttons with 44 px targets, with no swiping. The top bar fits
+  without the theme word, and nothing scrolls sideways. Desktop is
+  unchanged.
 - **Feature hints, with the guides bundled in the app.** A "?" next to the
   title of the main pages opens a small card. It says in two sentences what
   the page does, and links to its guide and to troubleshooting. The pages

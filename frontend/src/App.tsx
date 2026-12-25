@@ -69,6 +69,10 @@ const ScanDiff = lazy(() =>
 const SwitchDetail = lazy(() =>
   import('./pages/SwitchDetail').then((m) => ({ default: m.SwitchDetail }))
 );
+// One-page inventory report for print and PDF - lazy-loaded.
+const InventoryReport = lazy(() =>
+  import('./pages/InventoryReport').then((m) => ({ default: m.InventoryReport }))
+);
 import { authApi, updateCheckApi, welcomeApi, bootstrapApi, legalApi } from './services/api';
 import { refreshOrganizationProfile } from './hooks/useOrganization';
 import {
@@ -381,6 +385,12 @@ function AppInner() {
         return (
           <Suspense fallback={<RouteFallback />}>
             <Alerts />
+          </Suspense>
+        );
+      case 'inventory-report':
+        return (
+          <Suspense fallback={<RouteFallback />}>
+            <InventoryReport onBack={() => setCurrentPage('dashboard')} />
           </Suspense>
         );
       case 'tools':

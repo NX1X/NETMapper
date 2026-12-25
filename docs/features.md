@@ -81,8 +81,12 @@ The full feature list of NETMapper Core. The README has a short summary.
   localStorage on first server-side hit.
 - **Dashboard widget reordering** - drag/drop widget order with a Reset
   Layout button; persists per user.
-- **Drag-and-drop print stylesheet** - print preview hides chrome,
-  forces a clean DataGrid, and pages cleanly for management reviews.
+- **Print views and an inventory report** - see [Print and PDF](user-guide.md#print-and-pdf) in the user guide.
+- **Phone layout for the Dashboard and Alerts** - at 360 to 430 px wide,
+  the KPI tiles sit in two columns and each chart becomes a short list
+  with counts. Alerts show as cards with the severity word and icon,
+  title, object, time and the "why" line. Actions are buttons with
+  44 px targets. Desktop is unchanged.
 - **Prometheus metrics** - `/metrics` endpoint for scraping.
 - **Helm chart (beta)** - `helm/netmapper/` chart for Kubernetes deployments.
   Single replica; not yet exercised in CI.
