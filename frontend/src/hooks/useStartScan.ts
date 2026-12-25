@@ -35,6 +35,12 @@ export type ScanProgressState = {
   percent: number;
 };
 
+/** Optional scope for handleScan. */
+export interface StartScanOptions {
+  /** Scan only these switches. Missing or empty = all active switches. */
+  switchIds?: number[];
+}
+
 export interface UseStartScanResult {
   /** True while a scan is in-flight (pending/running). */
   scanning: boolean;
@@ -42,8 +48,11 @@ export interface UseStartScanResult {
   scanId: number | null;
   /** Live progress counters, null when no scan is running. */
   progress: ScanProgressState | null;
-  /** Start a scan. Handles 409 (existing scan) gracefully. */
-  handleScan: () => Promise<void>;
+  /**
+   * Start a scan of all active switches, or of options.switchIds only.
+   * Handles 409 (existing scan) gracefully by joining that scan.
+   */
+  handleScan: (options?: StartScanOptions) => Promise<void>;
   snackbar: SnackbarState;
   closeSnackbar: () => void;
 }
@@ -52,7 +61,9 @@ export interface UseStartScanResult {
  * useStartScan
  *
  * Manages the full async scan flow:
- * 1. POST /scan -> 202 {scan_id}. Shows info snackbar.
+ * 1. POST /scan -> 202 {scan_id}. Shows info snackbar. handleScan({switchIds})
+ *    sends {switch_ids} to scan only those switches; the progress chip and
+ *    the polling are the same as for a full scan.
  *    409 -> joins the existing scan, shows info snackbar with existing id.
  * 2. Polls GET /scans/{scan_id} every 3 seconds, updating progress.
  * 3. On success: fires onScanStarted() so callers can refetch their lists,
@@ -190,21 +201,34 @@ export function useStartScan(onScanStarted?: () => void): UseStartScanResult {
     [stopPolling]
   );
 
-  const handleScan = useCallback(async () => {
+  const handleScan = useCallback(async (options?: StartScanOptions) => {
+    // Pages pass handleScan straight to onClick, so options can be a click
+    // event: use switchIds only when it really is a non-empty array.
+    const switchIds =
+      Array.isArray(options?.switchIds) && options.switchIds.length > 0
+        ? options.switchIds
+        : undefined;
+    // Keep "Scan started" at the front of the message for every scope: it is
+    // the phrase users (and the golden-path E2E) look for.
+    const scope = switchIds
+      ? switchIds.length === 1
+        ? ' for 1 switch'
+        : ` for ${switchIds.length} switches`
+      : '';
     try {
       setScanning(true);
       setSnackbar({
         open: true,
-        message: 'Starting network scan...',
+        message: switchIds ? `Starting a scan${scope}...` : 'Starting network scan...',
         severity: 'info',
       });
 
-      const queued = await scanApi.start();
+      const queued = switchIds ? await scanApi.start(switchIds) : await scanApi.start();
 
       setScanId(queued.scan_id);
       setSnackbar({
         open: true,
-        message: `Scan started (scan #${queued.scan_id}).`,
+        message: `Scan started${scope} (scan #${queued.scan_id}).`,
         severity: 'info',
       });
       startPolling(queued.scan_id);
@@ -218,7 +242,9 @@ export function useStartScan(onScanStarted?: () => void): UseStartScanResult {
           setScanId(existingId);
           setSnackbar({
             open: true,
-            message: `A scan is already in progress (scan #${existingId}).`,
+            message: switchIds
+              ? `A scan is already in progress (scan #${existingId}). It may not include ${switchIds.length === 1 ? 'this switch' : 'these switches'}; scan again when it ends.`
+              : `A scan is already in progress (scan #${existingId}).`,
             severity: 'info',
           });
           // Join the existing scan so the user sees live progress.

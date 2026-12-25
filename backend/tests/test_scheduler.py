@@ -208,7 +208,8 @@ class TestScheduledScanWritesHistoryAndAudit:
         self, mock_scanner_class, test_db, admin_user
     ):
         """The manual path writes ScanHistory(trigger='manual') and
-        AuditLog(action='scan.trigger'). Mirror test for symmetry."""
+        AuditLog(action='scan.complete'). Mirror test for symmetry.
+        (``scan.trigger`` is written only by POST /scan, at request time.)"""
         from netmapper.main import _run_scan
 
         switch = Switch(
@@ -246,7 +247,7 @@ class TestScheduledScanWritesHistoryAndAudit:
 
         audit = (
             test_db.query(AuditLog)
-            .filter(AuditLog.action == "scan.trigger")
+            .filter(AuditLog.action == "scan.complete")
             .order_by(AuditLog.id.desc())
             .first()
         )

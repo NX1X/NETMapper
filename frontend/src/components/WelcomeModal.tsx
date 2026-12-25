@@ -18,6 +18,9 @@
 // entry of the side menu), and Switches, Devices and Topology are side-menu
 // entries.
 //
+// A user who cannot add switches or start scans (a viewer) gets steps 1
+// and 2 as "Browse the switches" and "Follow the scans" instead.
+//
 // Security note: no user-supplied content is rendered as HTML. All strings
 // are static or from trusted config constants.
 
@@ -35,6 +38,7 @@ import {
 import RouterIcon from '@mui/icons-material/Router';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import { welcomeApi } from '../services/api';
+import { usePermissions } from '../hooks/usePermissions';
 import { BrandMark } from './BrandMark';
 import { WELCOME_GUIDE_LINKS, type GuideLink } from '../data/page-help';
 
@@ -114,12 +118,45 @@ const STEPS: WelcomeStep[] = [
   },
 ];
 
+// Steps 1 and 2 for a user who cannot add switches or start scans (a
+// viewer): they say where to look, not what to set up.
+const BROWSE_SWITCHES_STEP: WelcomeStep = {
+  title: 'Browse the switches',
+  body: (
+    <>
+      Open <strong>Switches</strong> in the side menu to see the switches an
+      administrator has added, with their status and last scan.
+    </>
+  ),
+  guide: WELCOME_GUIDE_LINKS.addSwitch,
+  action: { label: 'Go to Switches', page: 'switches', icon: <RouterIcon /> },
+};
+
+const FOLLOW_SCANS_STEP: WelcomeStep = {
+  title: 'Follow the scans',
+  body: (
+    <>
+      Scans run in the background, on a schedule or when an administrator or
+      operator starts one. The <strong>Dashboard</strong> shows when the last
+      scan finished.
+    </>
+  ),
+  guide: WELCOME_GUIDE_LINKS.scanSchedules,
+};
+
 export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   open,
   onClose,
   onNavigate,
 }) => {
   const [marking, setMarking] = useState(false);
+  // Users who cannot add switches or start scans get the browse steps.
+  const { can } = usePermissions();
+  const steps: WelcomeStep[] = [
+    can('switches:write') ? STEPS[0] : BROWSE_SWITCHES_STEP,
+    can('scan:trigger') ? STEPS[1] : FOLLOW_SCANS_STEP,
+    STEPS[2],
+  ];
 
   const handleDontShowAgain = async () => {
     setMarking(true);
@@ -178,7 +215,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         </Box>
 
         <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-          {STEPS.map((step, i) => (
+          {steps.map((step, i) => (
             <Box
               component="li"
               key={step.title}

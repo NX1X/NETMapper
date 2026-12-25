@@ -3,6 +3,7 @@
 //   - Renders switch metadata card with hostname, IP, vendor, last scan.
 //   - Renders ports DataGrid (desktop) from mocked API.
 //   - "Run port scan" button calls the scan handler.
+//   - "Scan now" in the SSH host key panel scans only this switch.
 //   - "Edit credentials" button calls the onEdit handler.
 //   - "Back" button calls onBack.
 //   - Loading state shows CircularProgress.
@@ -14,11 +15,14 @@ import {
   render as rtlRender,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SwitchDetail } from './SwitchDetail';
 import { ToastProvider } from '../components/ToastProvider';
+import { ADMIN, VIEWER, asUser } from '../test/permissions';
+import type { PermissionsUser } from '../contexts/permissionsContextValue';
 
 // SwitchDetail mounts PortHistoryTable + PortTrafficPanel,
 // and those (or downstream) use useToast. Wrap every render in
@@ -45,6 +49,7 @@ vi.mock('../services/api', () => ({
   // SwitchDetail mounts SshHostKeyPanel.
   sshHostKeyApi: {
     getForSwitch: vi.fn(),
+    forget: vi.fn(),
   },
   ApiError: class ApiError extends Error {
     status: number;
@@ -323,6 +328,38 @@ describe('<SwitchDetail />', () => {
     await waitFor(() => {
       expect(handleScan).toHaveBeenCalledTimes(1);
     });
+    // "Run port scan" scans only this switch.
+    expect(handleScan).toHaveBeenCalledWith({ switchIds: [42] });
+  });
+
+  it('"Scan now" in the SSH host key panel scans only this switch', async () => {
+    setupPollingMock({ switchOverrides: { ssh_host_key_status: 'trusted' } });
+    const handleScan = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(sshHostKeyApi.forget).mockResolvedValue(undefined);
+    render(
+      <SwitchDetail
+        switchId={42}
+        onBack={noopSync}
+        onNavigate={noopSync}
+        onEdit={noopSync}
+        handleScan={handleScan}
+        scanning={false}
+        canManageSshHostKeys
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('ssh-host-key-status')).toHaveTextContent('Trusted');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /forget key/i }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /forget key/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /scan now/i }));
+
+    await waitFor(() => {
+      expect(handleScan).toHaveBeenCalledWith({ switchIds: [42] });
+    });
+    expect(handleScan).toHaveBeenCalledTimes(1);
   });
 
   it('calls onEdit when "Edit credentials" is clicked', async () => {
@@ -506,5 +543,45 @@ describe('<SwitchDetail />', () => {
 
     expect(onNavigate).toHaveBeenCalledWith('neighbors');
     expect(window.location.hash).toContain('switch_id=42');
+  });
+});
+
+describe('SwitchDetail - permissions', () => {
+  const renderAs = (user: PermissionsUser) => {
+    const Perm = asUser(user);
+    return rtlRender(
+      <ToastProvider>
+        <Perm>
+          <SwitchDetail
+            switchId={42}
+            onBack={noopSync}
+            onNavigate={noopSync}
+            onEdit={noopSync}
+            handleScan={noop}
+            scanning={false}
+          />
+        </Perm>
+      </ToastProvider>,
+    );
+  };
+
+  it('hides Edit credentials and Run port scan from a viewer', async () => {
+    setupPollingMock({ switchOverrides: { ssh_host_key_status: 'not_applicable' } });
+    renderAs(VIEWER);
+    await waitFor(() => {
+      expect(screen.getAllByText('core-sw-01').length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByRole('button', { name: /edit credentials/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /run port scan/i })).not.toBeInTheDocument();
+  });
+
+  it('shows Edit credentials and Run port scan to an admin', async () => {
+    setupPollingMock({ switchOverrides: { ssh_host_key_status: 'not_applicable' } });
+    renderAs(ADMIN);
+    await waitFor(() => {
+      expect(screen.getAllByText('core-sw-01').length).toBeGreaterThan(0);
+    });
+    expect(screen.getByRole('button', { name: /edit credentials/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /run port scan/i })).toBeInTheDocument();
   });
 });

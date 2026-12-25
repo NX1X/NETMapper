@@ -17,9 +17,10 @@ import threading
 import logging
 import zoneinfo
 from datetime import datetime, timedelta, timezone
-from typing import List, Literal, Optional, Dict, Any
+from typing import Annotated, List, Literal, Optional, Dict, Any
 from fastapi import (
     BackgroundTasks,
+    Body,
     FastAPI,
     Depends,
     File,
@@ -1020,6 +1021,29 @@ class ScanResult(BaseModel):
     scan_id: Optional[int] = None
 
 
+# At most this many switch ids in one POST /scan request.
+_SCAN_SWITCH_IDS_MAX = 1000
+
+
+class ScanRequest(BaseModel):
+    """Optional body of POST /scan.
+
+    ``switch_ids`` limits the scan to these switches. Missing, null or an
+    empty list means all active switches (the behaviour without a body).
+    Duplicate ids are removed. Every id must name an existing, active
+    switch, or the request fails before a scan starts.
+    """
+
+    switch_ids: Optional[List[Annotated[int, Field(ge=1)]]] = Field(
+        default=None,
+        max_length=_SCAN_SWITCH_IDS_MAX,
+        description=(
+            "Switch ids to scan. Missing or empty = all active switches. "
+            "Duplicates are removed."
+        ),
+    )
+
+
 class ScanQueued(BaseModel):
     """Response model for the async POST /scan.
 
@@ -1053,6 +1077,8 @@ class ScanProgressResponse(BaseModel):
     device_count: Optional[int] = None
     error_message: Optional[str] = None
     percent: int
+    # The switches in scope (sorted ids), or None for all active switches.
+    switch_ids: Optional[List[int]] = None
 
 
 class DeviceObservationResponse(BaseModel):
@@ -2432,9 +2458,9 @@ def _run_scan_inner(
 
     # Write the audit row INSIDE the same transaction as the scan
     # side-effects so audit + scan land atomically. For manual triggers
-    # the action is ``scan.trigger`` (actor = the calling user); for
+    # the action is ``scan.complete`` (actor = the calling user); for
     # scheduled runs the action is ``scheduled_scan.run`` (actor = None).
-    audit_action = "scan.trigger" if trigger == "manual" else "scheduled_scan.run"
+    audit_action = _scan_finish_audit_action(trigger)
     write_audit(
         db,
         actor=actor,
@@ -2449,6 +2475,8 @@ def _run_scan_inner(
             "trigger": trigger,
             "switches_failed": len(failed_switches),
             "status": history.status,
+            # None = all active switches.
+            "switch_ids": history.switch_ids,
         },
         request_ip=request_ip,
     )
@@ -2499,6 +2527,28 @@ def _scan_failure_message(failed: List[str], total: int) -> Optional[str]:
     return f"{len(failed)} of {total} switches failed: {shown}."
 
 
+def _scan_finish_audit_action(trigger: str) -> str:
+    """Audit action of the row written when a scan finishes.
+
+    ``scan.trigger`` is written once, by ``POST /scan`` when the user asks
+    for a scan; the cooldown and the hourly scan limit count those rows.
+    The end of a manual scan is ``scan.complete``, so one scan counts once.
+    A scheduled run has no request row and ends with ``scheduled_scan.run``.
+    """
+    return "scan.complete" if trigger == "manual" else "scheduled_scan.run"
+
+
+def _scan_scope(switch_ids: Optional[List[int]]) -> Optional[List[int]]:
+    """Normalise a scan scope: sorted ids without duplicates, or None.
+
+    None or an empty list means "all active switches" and maps to None,
+    the value stored in ``ScanHistory.switch_ids`` for a full scan.
+    """
+    if not switch_ids:
+        return None
+    return sorted(set(switch_ids))
+
+
 def _run_scan(
     db: Session,
     *,
@@ -2518,7 +2568,7 @@ def _run_scan(
       history row (consistent with the audit binding rule).
     * Do the per-switch scan loop via _run_scan_inner.
     * Emit the persistent ``AuditLog`` entry. For manual triggers the
-      action is ``scan.trigger`` (actor = the calling user); for scheduled
+      action is ``scan.complete`` (actor = the calling user); for scheduled
       runs the action is ``scheduled_scan.run`` (actor = None, the
       scheduler is not a user).
     * Commit the unit-of-work in one atomic shot.
@@ -2530,15 +2580,18 @@ def _run_scan(
             layer; never passed by an external client).
         request_ip: Optional client IP for the audit row (None for
             scheduled runs).
-        switch_ids: Optional restriction to a single switch (used by the
-            scheduler to run "scan switch X every N seconds"). When None,
-            scans all active switches (existing manual behaviour).
+        switch_ids: Optional restriction to some switches (used by the
+            scheduler to run "scan switch X every N seconds" and by the
+            device bulk rescan). Stored, sorted and without duplicates, in
+            ``ScanHistory.switch_ids``. When None or empty, scans all active
+            switches.
 
     Returns:
         ScanResult with success/devices_found/scan_id populated.
     """
     scan_id = int(time.time() * 1000)
     started_at = datetime.now(timezone.utc)
+    scope = _scan_scope(switch_ids)
 
     actor_label = repr(actor.username) if actor is not None else "scheduler"
     logger.info(
@@ -2556,6 +2609,7 @@ def _run_scan(
         status="running",
         trigger=trigger,
         switches_done=0,
+        switch_ids=scope,
     )
     db.add(history)
     db.flush()
@@ -2563,8 +2617,8 @@ def _run_scan(
     # Get switches (optionally restricted to ``switch_ids`` for the
     # scheduler's per-switch jobs).
     sw_query = db.query(Switch).filter(Switch.is_active == True)  # noqa: E712
-    if switch_ids:
-        sw_query = sw_query.filter(Switch.id.in_(switch_ids))
+    if scope:
+        sw_query = sw_query.filter(Switch.id.in_(scope))
     switches = sw_query.all()
 
     if not switches:
@@ -2576,7 +2630,7 @@ def _run_scan(
         history.switch_count = 0
         history.device_count = 0
 
-        audit_action = "scan.trigger" if trigger == "manual" else "scheduled_scan.run"
+        audit_action = _scan_finish_audit_action(trigger)
         write_audit(
             db,
             actor=actor,
@@ -2590,6 +2644,7 @@ def _run_scan(
                 "events_emitted": 0,
                 "trigger": trigger,
                 "no_switches_configured": True,
+                "switch_ids": scope,
             },
             request_ip=request_ip,
         )
@@ -2682,9 +2737,7 @@ def _run_scan_background(
             history.completed_at = datetime.now(timezone.utc)
             history.switch_count = 0
             history.device_count = 0
-            audit_action = (
-                "scan.trigger" if trigger == "manual" else "scheduled_scan.run"
-            )
+            audit_action = _scan_finish_audit_action(trigger)
             write_audit(
                 db,
                 actor=actor,
@@ -2698,6 +2751,7 @@ def _run_scan_background(
                     "events_emitted": 0,
                     "trigger": trigger,
                     "no_switches_configured": True,
+                    "switch_ids": history.switch_ids,
                 },
                 request_ip=request_ip,
             )
@@ -2746,6 +2800,7 @@ def _run_scan_background(
 async def scan_network(
     request: Request,
     background_tasks: BackgroundTasks,
+    body: Optional[ScanRequest] = Body(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("scan:trigger")),
     _csrf: None = Depends(require_csrf),
@@ -2755,6 +2810,13 @@ async def scan_network(
     Returns HTTP 202 with ``{scan_id, status: 'queued'}`` without blocking.
     The actual scan runs in a FastAPI BackgroundTask after the response is
     sent.  Poll ``GET /scans/{scan_id}`` for progress.
+
+    The optional body ``{"switch_ids": [...]}`` limits the scan to these
+    switches. No body, null or an empty list scans all active switches.
+    Duplicates are removed. An id with no switch returns 404; a disabled
+    switch returns 400. ``scan:trigger`` covers every switch, so there is no
+    per-switch permission check. A scoped scan counts against the cooldown
+    and the hourly budget like a full scan, and takes the same global lock.
 
     Returns HTTP 409 if a scan is already in progress (status pending or
     running) - returns the existing scan_id so the caller can poll that one
@@ -2768,6 +2830,30 @@ async def scan_network(
     expected scan frequency (operator-triggered, rare) a simple status check
     is sufficient and avoids cross-platform DDL.
     """
+    # Scope check first: a bad id is a client error, and it must not start
+    # a scan or write an audit row (which would count against the budget).
+    scope = _scan_scope(body.switch_ids if body is not None else None)
+    if scope:
+        found = {
+            row.id: row
+            for row in db.query(Switch.id, Switch.name, Switch.is_active)
+            .filter(Switch.id.in_(scope))
+            .all()
+        }
+        missing = [i for i in scope if i not in found]
+        if missing:
+            raise HTTPException(
+                status_code=404,
+                detail="Switch not found: " + ", ".join(str(i) for i in missing),
+            )
+        disabled = [found[i] for i in scope if not found[i].is_active]
+        if disabled:
+            raise HTTPException(
+                status_code=400,
+                detail="Switch is disabled and cannot be scanned: "
+                + ", ".join(f"{row.name} (id {row.id})" for row in disabled),
+            )
+
     # Governance checks (cooldown + per-user hourly budget)
     # run before the concurrency lock so a spamming user is throttled per
     # user, not just blocked by the global in-flight guard.
@@ -2809,18 +2895,25 @@ async def scan_network(
         status="pending",
         trigger="manual",
         switches_done=0,
+        switch_ids=scope,
     )
     db.add(history)
 
     # Write the audit row for the trigger action (even before the scan runs)
     # so the audit trail is complete regardless of background-task outcome.
+    # ``switch_ids`` is None for a scan of all active switches.
     write_audit(
         db,
         actor=current_user,
         action="scan.trigger",
         target_type=None,
         target_id=None,
-        context={"scan_id": scan_id, "trigger": "manual", "async": True},
+        context={
+            "scan_id": scan_id,
+            "trigger": "manual",
+            "async": True,
+            "switch_ids": scope,
+        },
         request_ip=_request_ip(request),
     )
     db.commit()
@@ -2835,13 +2928,14 @@ async def scan_network(
         actor_id=current_user.id,
         trigger="manual",
         request_ip=_request_ip(request),
-        switch_ids=None,
+        switch_ids=scope,
     )
 
     logger.info(
-        "scan_network: scan_id=%s queued for user=%r",
+        "scan_network: scan_id=%s queued for user=%r switch_ids=%r",
         scan_id,
         current_user.username,
+        scope,
     )
     return ScanQueued(scan_id=scan_id, status="queued")
 
@@ -2881,6 +2975,7 @@ async def get_scan_progress(
         device_count=history.device_count,
         error_message=history.error_message,
         percent=percent,
+        switch_ids=history.switch_ids,
     )
 
 
@@ -6315,6 +6410,8 @@ class ScanHistoryResponse(BaseModel):
     switch_count: Optional[int] = None
     device_count: Optional[int] = None
     error_message: Optional[str] = None
+    # The switches in scope (sorted ids), or None for all active switches.
+    switch_ids: Optional[List[int]] = None
 
     model_config = ConfigDict(from_attributes=True)
 

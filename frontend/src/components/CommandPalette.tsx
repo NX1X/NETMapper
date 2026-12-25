@@ -42,7 +42,8 @@ import {
 } from '@mui/icons-material';
 import { setPendingAiQuery } from '../services/aiHandoff';
 import { aiChatApi } from '../services/api';
-import type { AISearchHit } from '../types';
+import type { AISearchHit, PermissionKey } from '../types';
+import { usePermissions } from '../hooks/usePermissions';
 import { extensions, type ExtensionContext } from '../extensions';
 
 interface Command {
@@ -51,6 +52,8 @@ interface Command {
   icon?: React.ReactNode;
   keywords?: string[];
   adminOnly?: boolean;
+  /** Permission the command needs; it is hidden without it. */
+  requires?: PermissionKey;
   action: () => void;
 }
 
@@ -117,8 +120,18 @@ const CommandPaletteInner: React.FC<InnerProps> = ({ commands, onClose, onNaviga
   const [searchResultsFor, setSearchResultsFor] = useState('');
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const aiParsed = useMemo(() => parseAiQuery(query), [query]);
-  const searchParsed = useMemo(() => parseSearchQuery(query), [query]);
+  // The "?" / "ai:" and "search:" prefixes lead to AI Chat, which needs
+  // ai:query. Without it the text is a plain command filter.
+  const { can } = usePermissions();
+  const aiAllowed = can('ai:query');
+  const aiParsed = useMemo(
+    () => (aiAllowed ? parseAiQuery(query) : ({ isAi: false } as const)),
+    [query, aiAllowed],
+  );
+  const searchParsed = useMemo(
+    () => (aiAllowed ? parseSearchQuery(query) : ({ isSearch: false } as const)),
+    [query, aiAllowed],
+  );
 
   const isSearchMode = searchParsed.isSearch && !aiParsed.isAi;
   const activeSearchQ = isSearchMode && searchParsed.isSearch ? searchParsed.q.trim() : '';
@@ -232,7 +245,11 @@ const CommandPaletteInner: React.FC<InnerProps> = ({ commands, onClose, onNaviga
         <TextField
           fullWidth
           autoFocus
-          placeholder="Type to search pages, actions... (? or ai: to ask AI, search: to search chats)"
+          placeholder={
+            aiAllowed
+              ? 'Type to search pages, actions... (? or ai: to ask AI, search: to search chats)'
+              : 'Type to search pages, actions...'
+          }
           value={query}
           onChange={(e) => handleQueryChange(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -351,6 +368,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   extensionContext,
   canRunTools = true,
 }) => {
+  const { can } = usePermissions();
   const navigate = useCallback(
     (page: string) => {
       onNavigate(page);
@@ -452,6 +470,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'AI Chat',
         icon: <AIChatIcon fontSize="small" />,
         keywords: ['ai', 'chat', 'assistant', 'llm'],
+        requires: 'ai:query',
         action: () => navigate('ai-chat'),
       },
       {
@@ -481,6 +500,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'Run scan now',
         icon: <ScanIcon fontSize="small" />,
         keywords: ['scan', 'discover', 'probe'],
+        requires: 'scan:trigger',
         action: () => {
           onTriggerScan();
           onClose();
@@ -514,8 +534,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     return [...base, ...legal, ...fromExtensions]
       .filter((cmd) => !cmd.adminOnly || userRole === 'admin')
-      .filter((cmd) => canRunTools || cmd.id !== 'tools');
-  }, [navigate, onTriggerScan, onToggleTheme, onLogout, onClose, userRole, extensionContext, canRunTools]);
+      .filter((cmd) => canRunTools || cmd.id !== 'tools')
+      .filter((cmd) => !cmd.requires || can(cmd.requires));
+  }, [navigate, onTriggerScan, onToggleTheme, onLogout, onClose, userRole, extensionContext, canRunTools, can]);
 
   return (
     <Dialog

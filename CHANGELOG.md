@@ -12,6 +12,30 @@ version number means and how deprecations work.
 
 ### Changed
 
+- **Viewers see only the actions they can run.** The web UI now hides
+  buttons, menu entries and pages that the signed-in user's permissions
+  do not allow. Before, a viewer saw them and got a 403 on click. The
+  server still checks every request; this changes only what is shown.
+  - **Start Scan** (Dashboard, Switches, switch detail, command palette)
+    needs `scan:trigger`.
+  - **Add Switch, Import switches, Edit and Delete** need
+    `switches:write`. **Delete device, bulk actions, tagging and
+    re-classify** need `devices:write`.
+  - **New schedule** and the schedule row actions need
+    `schedules:manage`. **Add Channel, Send test, Edit and Delete** on
+    notification channels need `notifications:manage`. **Add Rule, Use
+    template and Delete rule** need `alert_rules:write`.
+  - **Acknowledge** and **Delete** on alerts need `alerts:acknowledge` and
+    `alerts:write`. The **Deliveries** column shows only to admins.
+  - **AI Chat**, **AI settings** and the AI tab in Settings need
+    `ai:query`. **Retired Assets** and **Anomaly Results** show only to
+    admins.
+  - The setup checklist and the first-run wizard show only the steps the
+    user can do. A viewer who has no switches yet sees "Ask an
+    administrator to add a switch" instead. The welcome dialog and empty
+    pages no longer tell a viewer to add a switch or run a scan.
+  - A bookmark to AI Chat, Retired Assets or Anomaly Results opens a short
+    notice for a user who may not use the page.
 - **Terraform: PostgreSQL 18 in every module.** All Terraform modules now
   use PostgreSQL 18, the same major version as Compose and Helm. Before,
   they used PostgreSQL 16.
@@ -154,6 +178,19 @@ version number means and how deprecations work.
   `docs/`. `docs/admin/first-time-setup.md` describes the web setup step
   and uses the same button and menu names.
 
+- **"Scan now" after Trust scans only that switch, and it is also offered
+  after Forget.** In the **SSH host key** panel of a switch, **Scan now**
+  used to scan all active switches. It now scans that one switch, through
+  the same scan flow and progress chip. After **Forget key**, the panel
+  also offers **Scan now**, so the next connection pins a key at once
+  (`accept-new`) or stores it as pending (`strict`). If a scan already
+  runs, the panel joins that scan, which may not include the switch. The
+  DHCP source dialog has no **Scan now**, as before.
+
+- **"Run port scan" on the switch page scans only that switch.** It used
+  to scan all active switches, although its tooltip said "against this
+  switch".
+
 ### Added
 
 - **Dev and CI: Terraform check against local cloud emulators.** The new
@@ -169,6 +206,18 @@ version number means and how deprecations work.
   on PostgreSQL 18. See `docs/development/terraform-floci.md` for what each
   cloud covers and what the check does not prove. Nothing changes in the
   product images or the shipped compose files.
+
+- **Scan some switches only: `switch_ids` on `POST /scan`.** The optional
+  body `{"switch_ids": [3, 7]}` limits a manual scan to these switches.
+  No body or an empty list scans all active switches, as before.
+  Duplicates are removed. An unknown id answers 404 and a disabled switch
+  400, before any scan starts. A scoped scan takes the same lock and
+  counts against the same cooldown and hourly limit as a full scan. The
+  new `scan_history.switch_ids` column (migration
+  `0060_scan_history_switch_ids`, reversible) stores the scope. The
+  `scan.trigger`, `scan.complete` and `scheduled_scan.run` audit rows,
+  `GET /scans/{id}` and `GET /scan-history` show it (`null` means all
+  active switches).
 - **The accessibility widget in the app, and a back to top button.** Every
   screen, including sign-in, loads the Sienna accessibility widget (bottom
   left). Users can change text size, spacing, contrast and the font, among
@@ -180,6 +229,7 @@ version number means and how deprecations work.
   working. A "back to top" button (bottom right) appears after you scroll
   down 400 px. It moves focus to the main content and does not animate
   when you prefer reduced motion. See `docs/sienna.md`.
+
 - **E2E: accessibility checks in dark mode, and visual snapshots.** The axe
   check (`frontend/e2e/axe-a11y.spec.ts`) now runs every route in the light
   and the dark theme. It also covers Statistics, DHCP Sources, Admin and the
@@ -198,6 +248,18 @@ version number means and how deprecations work.
   `postgres_sku = "Standard_B2s"` failed the azurerm plan check ("is not a
   valid sku name"). The default is now `B_Standard_B2s`, with the tier prefix
   the provider needs. A custom value needs the prefix too (`B_`, `GP_` or `MO_`).
+
+- **The hourly scan limit counted each manual scan twice.** A manual scan
+  wrote a `scan.trigger` audit row when the user asked for it and another
+  when it ended. The limit counted both, so a user was refused at half the
+  configured number. The row at the end of a manual scan now has its own
+  action, `scan.complete`, and only `scan.trigger` counts. The per-user
+  cooldown now starts when the user asks for a scan, not when the scan
+  ends; a running scan still blocks a new one (409). A filter or a
+  script that read the end-of-scan result (device count, status) from
+  `scan.trigger` must now read `scan.complete`. Scheduled scans still
+  write `scheduled_scan.run`. Device bulk rescans now write
+  `scan.complete` instead of `scan.trigger`.
 - **Topology: the layout is a tree, not a grid.** The core switch (a name
   with "core" or "spine", else the switch with the most switch links) is at
   the top. Its neighbours sit one level below, and so on. External

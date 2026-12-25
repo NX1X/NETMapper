@@ -56,6 +56,7 @@ import {
 } from '@mui/x-data-grid';
 import { deviceApi, switchApi, deviceKindApi, ApiError } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
 import type { Device, DevicesBulkTagResponse, Switch, EntityStatus } from '../types';
 import { STATUS_FILTER_OPTIONS } from '../components/statusChipOptions';
 import { DeviceTimelineDrawer } from '../components/DeviceTimelineDrawer';
@@ -150,6 +151,9 @@ interface DevicesProps {
 }
 
 export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
+  // Delete, bulk actions, tagging and re-classify need devices:write.
+  const { can } = usePermissions();
+  const canWrite = can('devices:write');
   // Read switch_id from hash query string on mount and on hashchange.
   const [switchIdFilter, setSwitchIdFilter] = useState<number | null>(() =>
     parseSwitchIdFromHash()
@@ -248,7 +252,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [tourActive, setTourActive] = useState(false);
-  const devicesTourSteps = getTourForPage('devices') ?? [];
+  const devicesTourSteps = getTourForPage('devices', can) ?? [];
 
   // Auto-fire the tour on first visit.
   useEffect(() => {
@@ -437,9 +441,10 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
           setKindMenuDevice(device);
         },
         tagMap,
+        canWrite,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onNavigate, tagMap],
+    [onNavigate, tagMap, canWrite],
   );
 
   const filteredDevices = useMemo(() => {
@@ -626,11 +631,13 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
                     <HistoryIcon />
                   </IconButton>
                 </Tooltip>
-                <Tooltip title="Delete device">
-                  <IconButton color="error" size="small" onClick={() => handleDelete(device.id)} aria-label={`Delete device ${device.mac_address}`}>
-                    <DeleteIcon />
-                  </IconButton>
-                </Tooltip>
+                {canWrite && (
+                  <Tooltip title="Delete device">
+                    <IconButton color="error" size="small" onClick={() => handleDelete(device.id)} aria-label={`Delete device ${device.mac_address}`}>
+                      <DeleteIcon />
+                    </IconButton>
+                  </Tooltip>
+                )}
               </Box>
             </CardContent>
           </Card>
@@ -673,32 +680,36 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
               <HelpIcon />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Classify only devices that have not yet been categorised (device_kind is null)">
-            <span>
-              <Button
-                variant="outlined"
-                startIcon={<ClassifyUnclassifiedIcon />}
-                onClick={handleClassifyUnclassified}
-                disabled={classifyingUnclassified}
-                aria-label="Re-classify all unclassified"
-              >
-                {classifyingUnclassified ? 'Classifying...' : 'Re-classify all unclassified'}
-              </Button>
-            </span>
-          </Tooltip>
-          <Tooltip title="Re-run OS and vendor classification on all devices (admin only)">
-            <span data-tour="devices-reclassify">
-              <Button
-                variant="outlined"
-                startIcon={<ClassifyIcon />}
-                onClick={() => setClassifyConfirmOpen(true)}
-                disabled={classifying}
-                aria-label="Re-classify all devices"
-              >
-                {classifying ? 'Classifying...' : 'Re-classify all'}
-              </Button>
-            </span>
-          </Tooltip>
+          {canWrite && (
+            <Tooltip title="Classify only devices that have not yet been categorised (device_kind is null)">
+              <span>
+                <Button
+                  variant="outlined"
+                  startIcon={<ClassifyUnclassifiedIcon />}
+                  onClick={handleClassifyUnclassified}
+                  disabled={classifyingUnclassified}
+                  aria-label="Re-classify all unclassified"
+                >
+                  {classifyingUnclassified ? 'Classifying...' : 'Re-classify all unclassified'}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
+          {canWrite && (
+            <Tooltip title="Re-run OS and vendor classification on all devices (admin only)">
+              <span data-tour="devices-reclassify">
+                <Button
+                  variant="outlined"
+                  startIcon={<ClassifyIcon />}
+                  onClick={() => setClassifyConfirmOpen(true)}
+                  disabled={classifying}
+                  aria-label="Re-classify all devices"
+                >
+                  {classifying ? 'Classifying...' : 'Re-classify all'}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
           <Tooltip title="Download all devices as a CSV file" describeChild>
             <Button
               variant="outlined"
@@ -931,7 +942,11 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
           {(devices?.length ?? 0) === 0 ? (
             <EmptyState
               title="No devices yet"
-              description="Run a scan to discover devices on your network."
+              description={
+                can('scan:trigger')
+                  ? 'Run a scan to discover devices on your network.'
+                  : 'Devices appear here after the next scan.'
+              }
             />
           ) : (
             <EmptyState
@@ -946,7 +961,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
             rows={filteredDevices}
             columns={columns}
             loading={loading}
-            checkboxSelection
+            checkboxSelection={canWrite}
             disableRowSelectionOnClick
             onRowSelectionModelChange={(newModel: GridRowSelectionModel) => {
               // Pass the visible (filtered) rows so the "select all" header
