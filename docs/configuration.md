@@ -81,7 +81,8 @@ in the UI.
 ## Operations
 
 - `NETMAPPER_SCHEDULER_ENABLED` - whether persisted scan schedules are
-  registered at startup. The release compose file sets it to `true`. It does
+  registered at startup; defaults to `true`. Set it to `false` to turn
+  scheduled scans off. Also in **Settings > Advanced**. It does
   not gate maintenance jobs: pruning, anomaly scoring, the telemetry ping and
   the vendor database refresh run either way.
 - `NETMAPPER_LOGIN_RATELIMIT` - defaults to `5/minute`.

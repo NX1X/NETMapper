@@ -101,6 +101,19 @@ version number means and how deprecations work.
   "not set". A colour with less than 3:1 contrast on the page ground is
   darkened (light mode) or lightened (dark mode) until it reaches 3:1; the
   settings page says when that happens.
+- **Scheduled scans are on by default.** The default of
+  `NETMAPPER_SCHEDULER_ENABLED` is now `true`, so saved scan schedules run
+  after a restart without extra setup.
+  - The release `docker-compose.yml` and the Helm chart no longer set the
+    variable. Compose passes it through empty, so the default or the value
+    saved in Settings applies.
+  - Installs that ran the release compose file or the Helm chart see no
+    change: both set it to `true` before.
+  - Bare-metal installs and the dev compose file did not set it, so their
+    scheduled scans were off. They now run after the upgrade.
+  - To turn scheduled scans off, change it in **Settings > Advanced**, or set
+    `NETMAPPER_SCHEDULER_ENABLED=false` in `.env`. Restart the backend.
+
 - **New look for the sign-in screens and the brand mark.** The sign-in,
   forgot password and reset password screens use an outlined card. Its hero
   is navy in light mode and the band colour in dark mode, and every text

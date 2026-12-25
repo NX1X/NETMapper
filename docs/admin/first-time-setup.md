@@ -107,9 +107,10 @@ Open **Schedules** and create a schedule with an interval. You can target a
 specific switch or enable "Scan all switches" to include every active switch
 automatically.
 
-Scheduled scans need `NETMAPPER_SCHEDULER_ENABLED=true`. The release compose
-file sets it. The application default is `false`, so on bare-metal set it in
-`/etc/netmapper/.env` or in **Settings > Advanced**. The
+Scheduled scans are on by default (`NETMAPPER_SCHEDULER_ENABLED`). To turn
+them off, change the setting in **Settings > Advanced**, or set
+`NETMAPPER_SCHEDULER_ENABLED=false` in `.env` (on bare-metal,
+`/etc/netmapper/.env`). Both apply on the next restart. The
 separate `NETMAPPER_AUTO_SCAN_ENABLED` switch in **Settings > Advanced** can
 also turn scheduled scans off.
 

@@ -193,13 +193,13 @@ SETTINGS: Tuple[Setting, ...] = (
         key="scheduler_enabled",
         env="NETMAPPER_SCHEDULER_ENABLED",
         type="bool",
-        default=False,
+        default=True,
         group="Scanning",
         label="Register scan schedules at startup",
         help=(
             "Whether persisted scan schedules are registered when NETMapper "
-            "starts. The release compose file sets this on. Maintenance jobs "
-            "such as pruning and the vendor database refresh run either way."
+            "starts. On by default. Maintenance jobs such as pruning and the "
+            "vendor database refresh run either way."
         ),
         restart_required=True,
     ),
