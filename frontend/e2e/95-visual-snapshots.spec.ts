@@ -278,7 +278,9 @@ test.describe('docs screenshots', () => {
   });
 
   test('docs settings advanced', async ({ page }, testInfo) => {
-    await openDocsPage(page, '/advanced-settings');
+    // Advanced has no hash route of its own: open Settings, then its tab.
+    await openDocsPage(page, '/settings');
+    await page.getByRole('tab', { name: /^advanced$/i }).filter({ visible: true }).first().click();
     await expect(page.getByText(/manual scan cooldown/i).first()).toBeVisible({ timeout: 10_000 });
     await settle(page);
     await docsSnap(page, testInfo.project.outputDir, 'settings-advanced');
@@ -288,7 +290,7 @@ test.describe('docs screenshots', () => {
     await openDocsPage(page, '/');
     await openAccountMenu(page);
     await page.getByTestId('user-menu-first-run-guide').click();
-    await expect(page.getByRole('dialog', { name: /first-run guide/i })).toBeVisible({
+    await expect(page.getByRole('progressbar', { name: /first-run guide progress/i })).toBeVisible({
       timeout: 10_000,
     });
     await settle(page);
