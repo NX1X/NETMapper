@@ -14,7 +14,7 @@
 // - Motion: colour and opacity transitions of 150ms or less.
 
 import type { Components, PaletteMode, Theme } from '@mui/material';
-import { FONT, RADIUS, SOFT_SHADOW, cssVariables, type NmTokens } from './tokens';
+import { FONT, MONO_CLASS, RADIUS, SOFT_SHADOW, cssVariables, type NmTokens } from './tokens';
 
 type StatusColor = 'success' | 'warning' | 'error' | 'info';
 const STATUS: readonly StatusColor[] = ['success', 'warning', 'error', 'info'];
@@ -67,6 +67,13 @@ export function componentOverrides(t: NmTokens, mode: PaletteMode): Components<T
         },
         // Columns of numbers line up.
         '.tabular': {
+          fontVariantNumeric: 'tabular-nums',
+        },
+        // Data in mono (MAC, IP, port, serial, fingerprint) where a
+        // Typography variant does not fit, such as a DataGrid cellClassName.
+        [`.${MONO_CLASS}`]: {
+          fontFamily: FONT.mono,
+          fontVariantLigatures: 'none',
           fontVariantNumeric: 'tabular-nums',
         },
         '@media (prefers-reduced-motion: reduce)': {

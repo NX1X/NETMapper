@@ -46,13 +46,20 @@ resource "linode_lke_cluster" "main" {
   tags = [var.app_name, "terraform"]
 }
 
-# --- Linode Managed PostgreSQL 16 --------------------------------------------
+# --- Linode Managed PostgreSQL 18 --------------------------------------------
+#
+# PostgreSQL 18, like Compose and Helm. The engines API lists postgresql/18
+# (GET https://api.linode.com/v4/databases/engines, checked 2026-12-25), and
+# https://techdocs.akamai.com/cloud-computing/docs/database-engines-plans
+# lists 15 to 18. The pinned provider (3.14.1) changes the version of a
+# cluster that an older module created on 16 in place. Back it up first
+# (see README.md).
 
 resource "linode_database_postgresql_v2" "main" {
   label     = var.postgres_label
   region    = var.region
   type      = var.postgres_type
-  engine_id = "postgresql/16"
+  engine_id = "postgresql/18"
 
   # Single node for default sizing; set cluster_size = 3 for HA.
   cluster_size = 1
@@ -197,10 +204,11 @@ resource "helm_release" "backend" {
       port       = 8000
       targetPort = 8000
     }
+    # Scheduled scans are on by default, so the module does not set
+    # NETMAPPER_SCHEDULER_ENABLED.
     env = {
-      NETMAPPER_ENV               = "production"
-      NETMAPPER_SCHEDULER_ENABLED = "true"
-      NETMAPPER_COOKIE_SECURE     = tostring(var.cookie_secure)
+      NETMAPPER_ENV           = "production"
+      NETMAPPER_COOKIE_SECURE = tostring(var.cookie_secure)
     }
     # Public URL of the app, used in password-reset links
     # (NETMAPPER_BASE_URL). Empty: the reset email is disabled.

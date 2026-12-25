@@ -35,7 +35,7 @@ variable "node_size" {
 }
 
 variable "postgres_size" {
-  description = "DigitalOcean Managed Database cluster size slug for PostgreSQL 16."
+  description = "DigitalOcean Managed Database cluster size slug for PostgreSQL 18."
   type        = string
   default     = "db-s-1vcpu-1gb"
 }

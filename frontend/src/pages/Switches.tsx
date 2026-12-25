@@ -60,6 +60,7 @@ import { StatusChip } from '../components/StatusChip';
 import { SshHostKeyStatusChip } from '../components/SshHostKeyStatusChip';
 import { STATUS_FILTER_OPTIONS } from '../components/statusChipOptions';
 import { hostKeyActionError, hostKeyErrorText } from '../utils/sshHostKey';
+import { MONO_CLASS } from '../theme/tokens';
 
 interface SwitchesProps {
   /** Whether a scan is currently in-flight (controls button disabled state). */
@@ -413,12 +414,9 @@ export const Switches: React.FC<SwitchesProps> = ({
               <Box>
                 <Typography variant="subtitle2">{sw.name}</Typography>
                 <Typography
-                  variant="body2"
-                  sx={{
-                    color: "text.secondary",
-                    fontFamily: 'monospace',
-                    fontSize: '0.8rem'
-                  }}>
+                  variant="mono"
+                  component="div"
+                  sx={{ color: "text.secondary" }}>
                   {sw.ip_address}
                 </Typography>
               </Box>
@@ -695,14 +693,14 @@ export const Switches: React.FC<SwitchesProps> = ({
               </Typography>
               <Typography variant="body2">
                 Endpoint:{' '}
-                <Box component="span" sx={{ fontFamily: 'monospace' }}>
+                <Box component="span" className={MONO_CLASS}>
                   {hostKeyRefusal.host}:{hostKeyRefusal.port}
                 </Box>
               </Typography>
               {hostKeyRefusal.trusted_fingerprint && (
                 <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>
                   Trusted key:{' '}
-                  <Box component="span" sx={{ fontFamily: 'monospace' }}>
+                  <Box component="span" className={MONO_CLASS}>
                     {hostKeyRefusal.trusted_fingerprint}
                   </Box>
                 </Typography>
@@ -712,7 +710,8 @@ export const Switches: React.FC<SwitchesProps> = ({
                   Presented key{hostKeyRefusal.key_type ? ` (${hostKeyRefusal.key_type})` : ''}:{' '}
                   <Box
                     component="span"
-                    sx={{ fontFamily: 'monospace', fontWeight: 600 }}
+                    className={MONO_CLASS}
+                    sx={{ fontWeight: 600 }}
                     data-testid="add-switch-presented-fp"
                   >
                     {hostKeyRefusal.fingerprint}

@@ -35,6 +35,7 @@ import {
   Typography,
 } from '@mui/material';
 import { legalApi } from '../services/api';
+import { FONT } from '../theme/tokens';
 import type { LegalDocument, LegalDocumentSummary } from '../types';
 
 const POLL_INTERVAL_MS = 30_000;
@@ -207,7 +208,7 @@ export const LegalGate: React.FC<LegalGateProps> = ({ authenticated }) => {
                   p: 1,
                   bgcolor: 'action.hover',
                   borderRadius: 1,
-                  fontFamily: 'monospace',
+                  fontFamily: FONT.mono,
                   fontSize: '0.85rem',
                   lineHeight: 1.55,
                 }}

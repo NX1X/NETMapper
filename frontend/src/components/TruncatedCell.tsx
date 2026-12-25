@@ -10,6 +10,7 @@
 
 import React from 'react';
 import { Tooltip } from '@mui/material';
+import { MONO_CLASS } from '../theme/tokens';
 
 interface TruncatedCellProps {
   value: string | null | undefined;
@@ -33,14 +34,13 @@ export const TruncatedCell: React.FC<TruncatedCellProps> = ({
   return (
     <Tooltip title={display} placement={placement} enterDelay={400} disableInteractive>
       <span
+        className={mono ? MONO_CLASS : undefined}
         style={{
           overflow: 'hidden',
           textOverflow: 'ellipsis',
           whiteSpace: 'nowrap',
           display: 'block',
           width: '100%',
-          fontFamily: mono ? 'monospace' : undefined,
-          fontSize: mono ? '0.8rem' : undefined,
         }}
       >
         {display}

@@ -13,7 +13,7 @@
 |---|---|
 | `netmapper-backend` VM | Cloned from Debian 12 template; Docker; a systemd unit runs the backend image on port 8000 with `NETMAPPER_ENV=production` |
 | `netmapper-frontend` VM | Cloned from Debian 12 template; Docker; a systemd unit runs the frontend image, container port 8080 published as port 80 |
-| `netmapper-postgres` VM | Cloned from Debian 12 template; PostgreSQL 16 from the PGDG apt repo via cloud-init (Debian 12 ships PostgreSQL 15) |
+| `netmapper-postgres` VM | Cloned from Debian 12 template; PostgreSQL 18 (the major version of Compose and Helm) from the PGDG apt repo via cloud-init (Debian 12 ships PostgreSQL 15) |
 
 **Cost: $0 on customer-owned hardware.** Compute cost depends on the
 operator's existing vSphere licensing and hardware amortization.
@@ -32,7 +32,7 @@ Internet ---------> frontend VM
                          |
                     Port 5432
                     postgres VM
-                    (PostgreSQL 16)
+                    (PostgreSQL 18)
 ```
 
 The frontend image proxies the API paths to the host name `backend` on
@@ -209,8 +209,17 @@ operator is responsible for:
   cron schedule. Minimum: daily `pg_dump` to a network share or object
   store.
 - **Replication**: configure streaming replication to a standby VM for HA.
-- **Upgrades**: PostgreSQL major-version upgrades (e.g. 16 -> 17) require
+- **Upgrades**: PostgreSQL major-version upgrades (e.g. 16 -> 18) require
   `pg_upgrade` or dump + restore. Test on a clone first.
+- **PostgreSQL 16 from an older module**: older versions of this module
+  installed PostgreSQL 16. cloud-init installs PostgreSQL only on the first
+  boot, so do not expect an apply to upgrade an existing VM. To move to 18,
+  back up the database, recreate the VM with
+  `terraform apply -replace=vsphere_virtual_machine.postgres`, and restore
+  the backup. The replace destroys the old VM and its data. See
+  [docs/operations/restore.md](../../docs/operations/restore.md) and the
+  PostgreSQL 18 part of
+  [docs/operations/upgrade.md](../../docs/operations/upgrade.md#020-postgresql-18).
 - **Monitoring**: `pg_stat_activity`, connection limits, disk space.
 - **pg_hba.conf**: the cloud-init script allows `postgres_allowed_cidr`
   (required, /16 or narrower) for the two NETMapper roles, over TLS only.

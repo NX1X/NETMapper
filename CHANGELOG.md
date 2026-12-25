@@ -12,6 +12,26 @@ version number means and how deprecations work.
 
 ### Changed
 
+- **Terraform: PostgreSQL 18 in every module.** All Terraform modules now
+  use PostgreSQL 18, the same major version as Compose and Helm. Before,
+  they used PostgreSQL 16.
+  - Managed services: AWS RDS, Azure Flexible Server, Google Cloud SQL,
+    OCI Database with PostgreSQL, DigitalOcean and Linode all offer 18
+    today. Each module README names its source.
+  - Proxmox and vSphere install `postgresql-18` from the PGDG apt
+    repository. Hetzner and Nutanix run the `nx1x/netmapper-postgres`
+    image, PostgreSQL 18 from 0.2.0 on.
+  - **Back up first.** A database that an older module created on
+    PostgreSQL 16 changes on the next apply:
+    - OCI replaces the DB system, and its data is lost.
+    - AWS, Azure, Google Cloud, DigitalOcean and Linode run an in-place
+      major version upgrade.
+    - Proxmox and vSphere keep PostgreSQL 16 until you recreate the
+      database container or VM, which destroys its data.
+    - See each module README, `docs/operations/restore.md` and the
+      PostgreSQL 18 part of `docs/operations/upgrade.md`.
+  - The DigitalOcean and Linode modules no longer set
+    `NETMAPPER_SCHEDULER_ENABLED`, because scheduled scans are on by default.
 - **Breaking:** a value saved in Settings now wins over `.env`. The `.env`
   value is the start value. The order is: the saved value, then `.env`,
   then the default. This holds for every setting in **Settings >
@@ -52,6 +72,17 @@ version number means and how deprecations work.
   ring (pale navy in dark mode), never the accent colour. Button ripples are
   off. KPI numbers on the Dashboard and Admin tiles are now in the body text
   colour; the tile colour stays on the icon.
+- **New look across the pages: status marks, KPI tiles, mono data and
+  headings.** Every status mark (online, offline, warning, port up and
+  down, SSH host key state, scan diff panels) uses the theme status colours
+  and also has a word and an icon of its own shape. Online and offline have
+  about the same luminance, so colour is never the only cue. KPI tiles on
+  the Dashboard, Statistics and Admin pages show the number in the serif KPI
+  font in the body text colour. MAC and IP addresses, port names, tokens
+  and SSH host key fingerprints use IBM Plex Mono from the theme. Page
+  titles use one heading style. Leftover fixed colours that broke dark
+  mode are gone: the import preview rows, the maintenance window error box
+  and the page tour highlight.
 - **New palette and fonts, the same as the website.** The web app uses the
   Field Notebook colours: navy (`#1f3a5f`, pale navy `#a9c1e0` in dark
   mode) on a warm paper ground (`#f7f4ee`, ink `#14181e` in dark mode), and
@@ -87,6 +118,30 @@ version number means and how deprecations work.
   Each pair stays apart with simulated colour blindness (tested in
   `frontend/src/theme/dataviz.test.ts`). The canvas, zoom controls,
   mini-map and legends follow dark mode.
+
+- **Scheduled scans are on by default.** The default of
+  `NETMAPPER_SCHEDULER_ENABLED` is now `true`, so saved scan schedules run
+  after a restart without extra setup.
+  - The release `docker-compose.yml` and the Helm chart no longer set the
+    variable. Compose passes it through empty, so the default or the value
+    saved in Settings applies.
+  - Installs that ran the release compose file or the Helm chart see no
+    change: both set it to `true` before.
+  - Bare-metal installs and the dev compose file did not set it, so their
+    scheduled scans were off. They now run after the upgrade.
+  - To turn scheduled scans off, change it in **Settings > Advanced**, or set
+    `NETMAPPER_SCHEDULER_ENABLED=false` in `.env`. Restart the backend.
+
+- **New look for the sign-in screens and the brand mark.** The sign-in,
+  forgot password and reset password screens use an outlined card. Its hero
+  is navy in light mode and the band colour in dark mode, and every text
+  pair in it meets AA contrast. The NETMapper mark takes its colours from
+  the theme: navy rings (pale navy in dark mode) and the brand amber sweep,
+  even when an admin picks another accent. The favicon and app icons were
+  already the website's icons and stay as they are. The browser bar follows
+  the top bar colour of each mode. After the upgrade, the service worker
+  renews its cache once (`netmapper-v3`), so installed apps drop the old
+  look.
 
 ### Added
 

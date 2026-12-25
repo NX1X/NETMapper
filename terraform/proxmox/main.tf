@@ -17,8 +17,9 @@
 # - Container 201 (frontend): nginx-unprivileged serving the React SPA on
 #                             container port 8080, published as port 80.
 #                             Docker pulls nx1x/netmapper-frontend.
-# - Container 202 (postgres): PostgreSQL 16 from the PGDG apt repository
-#                             (Debian 12 itself ships PostgreSQL 15).
+# - Container 202 (postgres): PostgreSQL 18 from the PGDG apt repository
+#                             (Debian 12 itself ships PostgreSQL 15), the
+#                             same major version as Compose and Helm.
 #
 # All three containers are on the same bridge (var.network_bridge) and
 # communicate over their static IPs. The frontend image proxies the API
@@ -118,7 +119,7 @@ locals {
     echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
       > /etc/apt/sources.list.d/pgdg.list
     apt-get update -qq
-    apt-get install -y -qq postgresql-16 openssl
+    apt-get install -y -qq postgresql-18 openssl
     systemctl enable postgresql && systemctl start postgresql
     # The two roles and the grants (see the comment on database_url above).
     su - postgres -c 'psql -v ON_ERROR_STOP=1' <<'SQL'
@@ -140,14 +141,14 @@ locals {
     SQL
     # TLS with a self-signed certificate, so the backend can connect with
     # sslmode=require.
-    tls=/etc/postgresql/16/main/tls
+    tls=/etc/postgresql/18/main/tls
     install -d -m 0700 -o postgres -g postgres "$tls"
     openssl req -x509 -newkey rsa:3072 -nodes -days 3650 \
       -subj "/CN=netmapper-postgres" \
       -keyout "$tls/server.key" -out "$tls/server.crt" 2>/dev/null
     chown postgres:postgres "$tls/server.key" "$tls/server.crt"
     chmod 0600 "$tls/server.key"
-    cat >> /etc/postgresql/16/main/postgresql.conf <<EOF
+    cat >> /etc/postgresql/18/main/postgresql.conf <<EOF
     listen_addresses = '${local.postgres_host}'
     ssl = on
     ssl_cert_file = '$tls/server.crt'
@@ -156,7 +157,7 @@ locals {
     # Only the two NETMapper roles, only from the backend container, only
     # over TLS.
     echo "hostssl netmapper netmapper_owner,netmapper_app ${local.backend_host}/32 scram-sha-256" \
-      >> /etc/postgresql/16/main/pg_hba.conf
+      >> /etc/postgresql/18/main/pg_hba.conf
     systemctl restart postgresql
   SCRIPT
 }
@@ -167,7 +168,7 @@ resource "proxmox_virtual_environment_container" "postgres" {
   node_name = var.proxmox_node
   vm_id     = var.postgres_vmid
 
-  description = "NETMapper - PostgreSQL 16 database server"
+  description = "NETMapper - PostgreSQL 18 database server"
 
   unprivileged = var.lxc_unprivileged
   started      = true

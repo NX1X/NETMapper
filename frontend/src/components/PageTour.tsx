@@ -286,7 +286,9 @@ export const PageTour: React.FC<PageTourProps> = ({ steps, pageKey, onClose }) =
               height={cutout.height}
               rx={4}
               fill="none"
-              stroke="#1976d2"
+              // The accent marks the one thing that needs attention
+              // (theme token --nm-accent, 3:1 or more on the ground).
+              style={{ stroke: 'var(--nm-accent)' }}
               strokeWidth={2}
             />
           )}

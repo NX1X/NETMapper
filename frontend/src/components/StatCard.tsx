@@ -1,4 +1,6 @@
-// Reusable Statistic Card Component
+// KPI tile: the label on top, the number in the serif `kpi` variant in the
+// body text colour, then an optional one-line note. The tile colour marks
+// the icon only, never the number.
 
 import React from 'react';
 import { Card, CardContent, Typography, Box } from '@mui/material';
@@ -8,6 +10,7 @@ interface StatCardProps {
   value: string | number;
   subtitle?: string;
   icon?: React.ReactNode;
+  /** Icon colour: a theme palette path such as `success.main`. */
   color?: string;
 }
 
@@ -17,27 +20,35 @@ export const StatCard: React.FC<StatCardProps> = ({ title, value, subtitle, icon
       <CardContent>
         <Box
           sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start"
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            gap: 1,
           }}>
-          <Box>
-            <Typography color="textSecondary" gutterBottom variant="overline">
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              variant="overline"
+              component="div"
+              sx={{ color: 'text.secondary', mb: 0.5 }}
+            >
               {title}
             </Typography>
-            {/* The number is body text. `color` tints only the icon: a
-                hard-coded hue such as #9c27b0 fails 3:1 on the dark card. */}
-            <Typography variant="h4" component="div" sx={{ color: 'text.primary' }}>
+            <Typography
+              variant="kpi"
+              component="div"
+              data-testid="kpi-value"
+              sx={{ color: 'text.primary', overflowWrap: 'anywhere' }}
+            >
               {value}
             </Typography>
             {subtitle && (
-              <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
+              <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 1 }}>
                 {subtitle}
               </Typography>
             )}
           </Box>
           {icon && (
-            <Box sx={{ color: color || 'primary.main', fontSize: 40 }}>
+            <Box aria-hidden sx={{ color: color || 'primary.main', fontSize: 40, display: 'flex' }}>
               {icon}
             </Box>
           )}

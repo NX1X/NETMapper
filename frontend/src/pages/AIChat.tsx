@@ -108,7 +108,6 @@ function renderLineSegments(segments: MdSegment[], key: string): React.ReactNode
               component="code"
               key={i}
               sx={{
-                fontFamily: 'monospace',
                 bgcolor: 'action.hover',
                 borderRadius: 0.5,
                 px: 0.5,
@@ -222,7 +221,6 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({ content }) => {
               key={bi}
               component="pre"
               sx={{
-                fontFamily: 'monospace',
                 fontSize: '0.82rem',
                 bgcolor: 'action.hover',
                 borderRadius: 1,

@@ -416,16 +416,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
             content = (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3} data-tour="dashboard-stat-cards">
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Total Devices" value={stats.totalDevices} icon={<DevicesIcon />} color="#1976d2" />
+                  <StatCard title="Total Devices" value={stats.totalDevices} icon={<DevicesIcon />} color="primary.main" />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Active Devices" value={stats.activeDevices} icon={<ActiveIcon />} color="#2e7d32" />
+                  <StatCard title="Active Devices" value={stats.activeDevices} icon={<ActiveIcon />} color="success.main" />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Inactive Devices" value={stats.inactiveDevices} icon={<InactiveIcon />} color="#d32f2f" />
+                  <StatCard title="Inactive Devices" value={stats.inactiveDevices} icon={<InactiveIcon />} color="error.main" />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <StatCard title="Switches" value={`${stats.activeSwitches}/${stats.totalSwitches}`} subtitle="Active / Total" icon={<RouterIcon />} color="#9c27b0" />
+                  <StatCard title="Switches" value={`${stats.activeSwitches}/${stats.totalSwitches}`} subtitle="Active / Total" icon={<RouterIcon />} color="primary.main" />
                 </Box>
               </Stack>
             );

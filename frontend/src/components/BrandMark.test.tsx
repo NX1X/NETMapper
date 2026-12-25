@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { ThemeProvider, createTheme } from '@mui/material';
 import { BrandMark } from './BrandMark';
 import { OrgLogo } from './OrgLogo';
+import { getTheme } from '../theme';
 
 // Geometry of brand/mark.svg. The website's mark uses the same values.
 const MARK_PATHS = [
@@ -50,6 +51,25 @@ describe('<BrandMark />', () => {
     const fill = screen.getByTestId('mark').querySelector('[data-part="sweep-fill"]');
     expect(fill?.getAttribute('style')).toContain('var(--nm-mark-sweep, #e29a2f)');
   });
+
+  it.each([
+    ['light', 'rgb(31, 58, 95)', '#c77700'],
+    ['dark', 'rgb(169, 193, 224)', '#e29a2f'],
+  ] as const)(
+    'in the app theme (%s) the rings are the brand navy and the sweep stays amber',
+    (mode, ring, sweep) => {
+      // An admin accent must not recolour the logo.
+      render(
+        <ThemeProvider theme={getTheme(mode, '#2f7d6d')}>
+          <BrandMark data-testid="mark" />
+        </ThemeProvider>,
+      );
+      const svg = screen.getByTestId('mark');
+      expect(getComputedStyle(svg).color).toBe(ring);
+      const line = svg.querySelector('[data-part="sweep"]');
+      expect(line?.getAttribute('style')).toContain(`var(--nm-mark-sweep, ${sweep})`);
+    },
+  );
 
   it('takes a sweep colour from the prop', () => {
     render(<BrandMark data-testid="mark" sweepColor="#123456" />);

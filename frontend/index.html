@@ -8,7 +8,10 @@
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#1f3a5f" />
+    <!-- Browser chrome in the top bar colour (--nm-surface-header) of each
+         mode. The manifest keeps the navy brand colour for the install. -->
+    <meta name="theme-color" content="#fbf9f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#181d24" media="(prefers-color-scheme: dark)" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>NETMapper - Network discovery and inventory</title>
     <!-- OpenGraph -->

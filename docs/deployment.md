@@ -241,7 +241,8 @@ also run scans on stored intervals with an in-process APScheduler (no
 Celery or Redis).
 
 - `NETMAPPER_SCHEDULER_ENABLED` controls whether stored schedules are
-  registered at startup. The release compose file sets it to `true`.
+  registered at startup. It is on by default. Set it to `false` in `.env`
+  or in **Settings > Advanced** to turn scheduled scans off.
 - `NETMAPPER_AUTO_SCAN_ENABLED` in **Settings > Advanced** is a separate
   kill switch for scheduled scans.
 - Manage schedules in the UI, or with `GET/POST /scan-schedules`,

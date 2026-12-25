@@ -10,8 +10,8 @@ Design choices:
   ``AsyncIOScheduler`` would block the request loop too. The BackgroundScheduler
   isolates them on its own thread, and the request loop is never starved.
 
-* **Two separate gates.** ``NETMAPPER_SCHEDULER_ENABLED=true`` controls
-  whether *scan schedules* fire. It does NOT control whether the scheduler
+* **Two separate gates.** ``NETMAPPER_SCHEDULER_ENABLED`` (on by default)
+  controls whether *scan schedules* fire. It does NOT control whether the scheduler
   runs, because the same APScheduler also carries maintenance jobs that have
   nothing to do with scanning: the daily telemetry ping, audit-log and
   tool-run pruning, anomaly scoring, the weekly IEEE vendor refresh and the
@@ -97,9 +97,10 @@ def is_testing() -> bool:
 def is_enabled() -> bool:
     """Return True iff scan schedules should be registered.
 
-    Resolved through the settings registry: ``NETMAPPER_SCHEDULER_ENABLED``
-    wins, then the value stored from Settings > Advanced, then the default
-    (off). A change in the UI applies on the next restart, which is why the
+    Resolved through the settings registry: the value stored from Settings >
+    Advanced wins, then ``NETMAPPER_SCHEDULER_ENABLED``, then the default
+    (on). With ``NETMAPPER_SETTINGS_ENV_LOCK`` on, the environment variable
+    wins. A change in the UI applies on the next restart, which is why the
     setting is flagged ``restart_required``.
 
     This answers "should scan schedules fire?", not "should the scheduler
