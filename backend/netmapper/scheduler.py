@@ -180,7 +180,7 @@ def _run_scheduled_scan_for_switch(switch_id: int) -> None:
         )
     except (
         Exception
-    ):  # noqa: BLE001 - never let APScheduler's executor swallow this silently
+    ) as exc:  # noqa: BLE001 - never let APScheduler's executor swallow this silently
         logger.warning(
             "scheduler: scheduled scan for switch_id=%s raised",
             switch_id,
@@ -190,6 +190,7 @@ def _run_scheduled_scan_for_switch(switch_id: int) -> None:
             db.rollback()
         except Exception:  # noqa: BLE001
             pass
+        _scan_crash_alerts(db, exc)
     finally:
         db.close()
 
@@ -238,7 +239,7 @@ def _run_scheduled_scan_for_all(schedule_id: int) -> None:
             request_ip=None,
             switch_ids=None,  # None = all active switches
         )
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.warning(
             "scheduler: scheduled all-switch scan for schedule_id=%s raised",
             schedule_id,
@@ -248,8 +249,25 @@ def _run_scheduled_scan_for_all(schedule_id: int) -> None:
             db.rollback()
         except Exception:  # noqa: BLE001
             pass
+        _scan_crash_alerts(db, exc)
     finally:
         db.close()
+
+
+def _scan_crash_alerts(db, exc: BaseException) -> None:
+    """Fire scan.failed and credential.decrypt_failed rules for a crashed run.
+
+    The crashed run's scan record was rolled back, so there is no scan id.
+    ``evaluate_scan_crash`` never raises; the guard is for the import.
+    """
+    try:
+        from netmapper import alert_rules  # noqa: PLC0415
+
+        alert_rules.evaluate_scan_crash(db, scan_id=None, error=exc)
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "scheduler: alert rules for a crashed scan failed", exc_info=True
+        )
 
 
 def _start_scheduler_as_leader() -> None:
