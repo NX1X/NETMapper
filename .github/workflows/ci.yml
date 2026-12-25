@@ -156,7 +156,7 @@ jobs:
     # existing 'test' job covers SQLite via in-memory engines; this job is the
     # only thing that exercises Postgres in CI, so it is intentionally a hard
     # gate and runs in parallel with 'test' (no needs:).
-    name: Alembic on Postgres 16
+    name: Alembic on Postgres 18
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
