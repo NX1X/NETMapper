@@ -7,9 +7,9 @@
 //   - frontend/index.html contains twitter:title meta tag.
 //   - frontend/index.html contains twitter:description meta tag.
 //   - frontend/index.html contains the SVG favicon link pointing to /logo.svg,
-//     the .ico fallback, the apple-touch-icon and the brand theme colour.
+//     the .ico fallback, the apple-touch-icon and a theme colour per mode.
 //   - public/manifest.webmanifest lists a maskable icon and the brand colours.
-//   - public/sw.js uses the cache name that drops the old logo.
+//   - public/sw.js uses the cache name that drops the old look.
 // Manual smoke equivalent: open index.html in a text editor and confirm all
 // OG and Twitter card meta tags are present with non-empty content values.
 
@@ -80,7 +80,15 @@ describe('frontend/index.html - OpenGraph and meta tags', () => {
   it('links the .ico fallback, the apple-touch-icon and the brand colour', () => {
     expect(html).toContain('<link rel="icon" href="/favicon.ico" sizes="32x32" />');
     expect(html).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png" />');
-    expect(html).toContain('<meta name="theme-color" content="#1f3a5f" />');
+    // One theme colour per mode: the top bar colour of the Field Notebook
+    // light and ink night dark themes.
+    expect(html).toContain(
+      '<meta name="theme-color" content="#fbf9f5" media="(prefers-color-scheme: light)" />',
+    );
+    expect(html).toContain(
+      '<meta name="theme-color" content="#181d24" media="(prefers-color-scheme: dark)" />',
+    );
+    expect(html).not.toContain('<meta name="theme-color" content="#1f3a5f" />');
   });
 
   it('manifest has the brand colours and a maskable icon', () => {
@@ -101,9 +109,12 @@ describe('frontend/index.html - OpenGraph and meta tags', () => {
     expect(manifest.icons.filter((i) => i.purpose.includes('maskable'))).toHaveLength(1);
   });
 
-  it('service worker cache name is netmapper-v2 (drops the old logo)', () => {
+  it('service worker cache name is netmapper-v3 (drops the old look)', () => {
     const sw = readFileSync(resolve(__dirname, '..', '..', 'public', 'sw.js'), 'utf-8');
-    expect(sw).toContain("const CACHE_NAME = 'netmapper-v2';");
+    expect(sw).toContain("const CACHE_NAME = 'netmapper-v3';");
+    // Activate deletes every cache with another name, so v2 goes away.
+    expect(sw).toContain('.filter((key) => key !== CACHE_NAME)');
+    expect(sw).toContain('caches.delete(key)');
   });
 
   it('page title is "NETMapper - Network discovery and inventory"', () => {
