@@ -119,7 +119,7 @@ If your install has no `scripts/` folder, download them by hand:
    upgrading to:
 
    ```bash
-   TAG=v0.2.0
+   TAG=v0.3.0
    BASE="https://github.com/NX1X/NETMapper/releases/download/$TAG"
    ```
 
