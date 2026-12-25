@@ -81,6 +81,16 @@ version number means and how deprecations work.
   "not set". A colour with less than 3:1 contrast on the page ground is
   darkened (light mode) or lightened (dark mode) until it reaches 3:1; the
   settings page says when that happens.
+- **New look for the sign-in screens and the brand mark.** The sign-in,
+  forgot password and reset password screens use an outlined card. Its hero
+  is navy in light mode and the band colour in dark mode, and every text
+  pair in it meets AA contrast. The NETMapper mark takes its colours from
+  the theme: navy rings (pale navy in dark mode) and the brand amber sweep,
+  even when an admin picks another accent. The favicon and app icons were
+  already the website's icons and stay as they are. The browser bar follows
+  the top bar colour of each mode. After the upgrade, the service worker
+  renews its cache once (`netmapper-v3`), so installed apps drop the old
+  look.
 
 ### Added
 
