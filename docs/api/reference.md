@@ -58,6 +58,76 @@ optional field) keep the same `api_version`. A client compares it with the
 `api_version` it was built for. The value is defined once, as
 `API_VERSION` in `backend/netmapper/main.py`.
 
+## Errors
+
+Every error response has a JSON body with two keys:
+
+```json
+{"detail": "Device not found", "code": "not_found"}
+```
+
+- `detail` is the text (or, for some routes, an object) that clients read
+  before codes existed. It does not change.
+- `code` is a stable machine code in snake_case. Switch on `code`, not on
+  the `detail` text.
+- A 422 keeps FastAPI's list of field errors in `detail`, and adds
+  `"code": "validation_error"`.
+- A rate-limit 429 also keeps its older `"error": "rate_limit_exceeded"` key.
+
+Every 429 has a `Retry-After` header with the number of seconds to wait.
+For a rate limit, it is the time until the limit window resets (at most the
+window length). For `tool_busy`, it is 5 seconds. A cross-origin client can
+read `Retry-After` (and `X-Next-Cursor`) because the CORS setup exposes them.
+
+## Error codes
+
+The codes come from the HTTP status unless a route sets a more specific
+one. The list is `ERROR_CODES` in `backend/netmapper/api_errors.py`.
+
+| Code | Meaning |
+|---|---|
+| `bad_request` | The request is not valid (400). |
+| `auth_required` | Not signed in, or the session or token is not valid (401). |
+| `forbidden` | Signed in, but not allowed to do this (403). |
+| `not_found` | The route or the object does not exist (404). |
+| `method_not_allowed` | The route does not accept this HTTP method (405). |
+| `not_acceptable` | The server cannot produce the requested format (406). |
+| `request_timeout` | The request took too long (408). |
+| `conflict` | The request conflicts with the current state (409). |
+| `gone` | The object existed but is gone, for example an expired link (410). |
+| `payload_too_large` | The request body is too large (413). |
+| `unsupported_media_type` | The body has a content type the route does not accept (415). |
+| `validation_error` | A field or parameter failed validation (422). |
+| `locked` | The object is locked (423). |
+| `rate_limited` | Too many requests. Wait for the `Retry-After` seconds (429). |
+| `internal_error` | Unexpected server error (500). |
+| `not_implemented` | The feature is not available here (501). |
+| `bad_gateway` | An upstream service or device failed (502). |
+| `service_unavailable` | A dependency is down or not configured (503). |
+| `gateway_timeout` | An upstream service or device did not answer in time (504). |
+| `csrf_failed` | The `X-CSRF-Token` header is missing or does not match the cookie (403). |
+| `password_change_required` | The user must change the password first (403). |
+| `insufficient_scope` | The API token scope does not allow this call (403). |
+| `session_required` | This route needs a signed-in session cookie, not a token (403). |
+| `invalid_cursor` | The pagination cursor is not valid (400). |
+| `scan_in_progress` | Another scan is pending or running (409). |
+| `tool_busy` | No free network tool slot. Wait for the `Retry-After` seconds (429). |
+| `device_connection_failed` | The connection to a device failed (502). |
+| `device_unreachable` | A device did not answer (502). |
+| `device_auth_failed` | A device refused the stored credentials (502). |
+| `ssh_error` | The SSH session to a device failed (502). |
+| `scanner_error` | A device scan failed (502). |
+| `unsupported_device` | The device type is not supported (400). |
+| `database_error` | A database operation failed (500). |
+| `configuration_error` | The server configuration is not valid (500). |
+| `ssh_host_key_changed` | The device offered a key that differs from the trusted one. |
+| `ssh_host_key_unknown` | The device has no trusted SSH host key yet. |
+| `ssh_host_key_store_unavailable` | The SSH host key store could not be read. |
+| `ssh_host_key_pending_changed` | The pending key changed since it was shown (409). |
+
+The four `ssh_host_key_*` codes are also inside the `detail` object of
+those errors, as before.
+
 ## Routes
 
 The Auth column names the RBAC permission a route needs. "user" means any
@@ -78,7 +148,7 @@ holds every permission.
 | DELETE | `/switches/{id}` | `switches:write` | Delete a switch |
 | POST | `/scan` | `scan:trigger` | Scan all active switches, or the ones in `switch_ids` (async, 202; see [Scans](#scans)) |
 | GET | `/scans/{id}` | user | Poll scan job status |
-| GET | `/devices` | `devices:read` | List discovered devices |
+| GET | `/devices` | `devices:read` | List discovered devices. Optional `q` search, `limit` and `cursor` paging (see [Device list](#device-list)) |
 | GET | `/devices/{id}` | `devices:read` | Device detail |
 | DELETE | `/devices/{id}` | `devices:write` | Delete a device |
 | GET | `/devices.csv` | `devices:read` | Export devices as CSV |
@@ -121,6 +191,44 @@ holds every permission.
 | `*` | `/me/2fa/*` | user | Set up, verify and disable TOTP 2FA |
 | POST | `/me/visit` | user | Record a visit and get counts of what is new since the previous one (see [Last visit](#last-visit)) |
 | POST | `/me/visit/mark-seen` | user | Mark everything as seen |
+
+This table shows the main routes. `GET /admin/permissions` (admin) lists
+every route:
+
+- `route_permissions`: `"METHOD /path"` to the permission the route needs,
+  or `admin`, `user` (any signed-in user) or `public`.
+- `route_token_scopes`: `"METHOD /path"` to what an API token needs. The
+  value is `read`, `write`, `session` (no API token accepted, use a
+  session cookie) or `none` (public route).
+- `permission_to_roles`: each permission to the built-in roles that hold
+  it.
+
+## Device list
+
+`GET /devices` takes these optional query parameters:
+
+- `active_only`: `true` returns only active devices.
+- `switch_id`: only devices on this switch.
+- `q`: text search in MAC address, IP address, hostname and vendor. It is
+  case-insensitive and matches part of the value. At most 100 characters.
+- `limit`: page size, 1 to 1000.
+- `cursor`: the `X-Next-Cursor` value of the previous page.
+
+Without `limit` and `cursor`, the response is the full list, newest
+`last_seen` first. This is the behaviour of older releases.
+
+With `limit` (or `cursor`), the devices come in id order. The body is the
+same JSON list. When more devices follow, the response has an
+`X-Next-Cursor` header. Send its value as `cursor` to get the next page.
+The last page has no `X-Next-Cursor` header. The cursor is opaque: do not
+build or change it. A cursor that is not valid answers 400 with
+`"code": "invalid_cursor"`. A device added while you page has a higher id,
+so it does not move the devices on the pages that follow.
+
+```bash
+curl -s -D - -H "Authorization: Bearer <token>" \
+  "https://your-host/api/devices?limit=500&q=printer"
+```
 
 ## Alert why
 

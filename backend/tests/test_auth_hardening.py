@@ -265,7 +265,7 @@ class TestClientIp:
         )
         r = client.get("/admin/users", headers={"X-Forwarded-For": "10.1.2.3"})
         assert r.status_code == 403
-        assert r.json() == {"detail": "Forbidden"}
+        assert r.json() == {"detail": "Forbidden", "code": "forbidden"}
 
 
 class TestAccountBackoff:
