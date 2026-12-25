@@ -11,7 +11,6 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
-
 - Every API error response now has a stable machine `code` next to
   `detail`, for example `not_found`, `validation_error`, `csrf_failed`,
   `insufficient_scope`, `scan_in_progress` and `tool_busy`. `detail` keeps
@@ -30,7 +29,8 @@ version number means and how deprecations work.
   audit row, and when a route is missing from the permissions map.
 
 ### Changed
-
+- **CI: the migration check is named "Alembic on Postgres 18".** The job
+  already ran on PostgreSQL 18; only its old name said 16.
 - Every 429 response has a `Retry-After` header. The "tool busy" 429 of
   `/tools/*` now sends 5 seconds. A rate-limit 429 sends the seconds until
   its limit window resets, instead of always 60.
