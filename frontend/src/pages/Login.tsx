@@ -42,6 +42,7 @@ import { ApiError, authApi, totpLoginApi } from '../services/api';
 import { useOrganization } from '../hooks/useOrganization';
 import { BrandMark } from '../components/BrandMark';
 import { OrgLogo } from '../components/OrgLogo';
+import { signInCardSx, signInHeroColors, signInHeroSx } from '../components/signInHero';
 import { WEBSITE_URL, supportHref, supportLabel } from '../branding';
 import type { TotpRequiredResponse } from '../types';
 
@@ -516,30 +517,35 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
       }}
     >
       <Paper
-        elevation={4}
-        sx={{
-          display: 'flex',
-          flexDirection: { xs: 'column', md: 'row' },
-          width: '100%',
-          maxWidth: 920,
-          mx: 'auto',
-          minHeight: { xs: 'auto', md: 500 },
-          overflow: 'hidden',
-          borderRadius: 2,
-        }}
-      >
-        {/* Hero panel (left on md+, top on xs/sm) */}
-        <Box
-          sx={{
-            flex: 1,
-            p: { xs: 3, md: 5 },
-            bgcolor: 'primary.main',
-            color: 'primary.contrastText',
+        variant="outlined"
+        sx={[
+          signInCardSx,
+          {
             display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            minHeight: { xs: 220, md: 'auto' },
-          }}
+            flexDirection: { xs: 'column', md: 'row' },
+            width: '100%',
+            maxWidth: 920,
+            mx: 'auto',
+            minHeight: { xs: 'auto', md: 500 },
+          },
+        ]}
+      >
+        {/* Hero panel (left on md+, top on xs/sm): navy in light mode, the
+            band in dark mode (signInHero.ts). Text colours are set
+            explicitly, not with opacity, so each pair keeps AA contrast. */}
+        <Box
+          data-testid="login-hero"
+          sx={[
+            signInHeroSx,
+            {
+              flex: 1,
+              p: { xs: 3, md: 5 },
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              minHeight: { xs: 220, md: 'auto' },
+            },
+          ]}
         >
           <Box>
             <Box
@@ -549,31 +555,33 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
                 gap: 1.5,
                 mb: 2
               }}>
-              {/* The hero panel is primary.main, so the mark takes the
-                  panel's contrast text colour. */}
               <OrgLogo
                 logoUrl={orgProfile?.logo_url}
                 alt={orgProfile?.name || 'NETMapper'}
                 size={56}
                 imgSx={{ borderRadius: 1 }}
-                markSx={{ color: 'inherit' }}
+                markSx={(theme) => ({ color: signInHeroColors(theme).mark })}
                 data-testid="login-hero-logo"
               />
               <Box>
+                {/* h4 is navy by default; the hero sets its own ink. */}
                 <Typography
                   variant="h4"
                   sx={{
-                    fontWeight: 700,
+                    color: 'inherit',
                     lineHeight: 1
                   }}>
                   {orgProfile?.name || 'NETMapper'}
                 </Typography>
-                <Typography variant="caption" sx={{ opacity: 0.85 }}>
+                <Typography
+                  variant="caption"
+                  sx={(theme) => ({ color: signInHeroColors(theme).muted })}
+                >
                   Network discovery and inventory
                 </Typography>
               </Box>
             </Box>
-            <Typography variant="body2" sx={{ opacity: 0.92, mb: 3 }}>
+            <Typography variant="body2" sx={{ mb: 3 }}>
               {PRODUCT_BLURB}
             </Typography>
             <Stack spacing={1.2}>
@@ -585,15 +593,21 @@ export const Login: React.FC<LoginProps> = ({ onAuthenticated, onNavigate }) => 
                     alignItems: "flex-start",
                     gap: 1
                   }}>
-                  <FeatureIcon fontSize="small" sx={{ mt: 0.3, opacity: 0.9 }} />
-                  <Typography variant="body2" sx={{ opacity: 0.92 }}>
+                  <FeatureIcon
+                    fontSize="small"
+                    sx={(theme) => ({ mt: 0.3, color: signInHeroColors(theme).muted })}
+                  />
+                  <Typography variant="body2">
                     {bullet}
                   </Typography>
                 </Box>
               ))}
             </Stack>
           </Box>
-          <Typography variant="caption" sx={{ opacity: 0.7, mt: 3 }}>
+          <Typography
+            variant="caption"
+            sx={(theme) => ({ color: signInHeroColors(theme).muted, mt: 3 })}
+          >
             v{APP_VERSION} - self-hosted - AGPL-3.0 -{' '}
             <a
               href={WEBSITE_URL}
