@@ -256,10 +256,10 @@ violation.
 
 ---
 
-### 14. WelcomeModal keeps showing
+### 14. The first-run guide keeps showing
 
-**Symptom:** The first-run welcome modal appears on every login, even after
-clicking "Don't show again".
+**Symptom:** The first-run guide opens on every login, even after clicking
+"Don't show again".
 
 **Causes and fixes:**
 

@@ -574,7 +574,8 @@ export const Alerts: React.FC = () => {
           place of the grid: an empty role="grid" with only a no-rows overlay
           has no row children and fails the axe aria-required-children rule. */}
       {/* Phones get one card per alert in place of the DataGrid. On paper
-          both give way to the plain table below. */}
+          both give way to the plain table below. The empty state below
+          serves phones and desktops alike. */}
       {isPhone && filteredAlerts.length > 0 ? (
         <Box aria-live="polite" aria-label="Alerts list" data-no-print="true">
           <AlertCardList
@@ -589,14 +590,24 @@ export const Alerts: React.FC = () => {
         </Box>
       ) : filteredAlerts.length === 0 && !loading ? (
         <Paper sx={{ width: '100%' }} aria-live="polite" aria-label="Alerts list" data-no-print="true">
-          <EmptyState
-            title={(alerts?.length ?? 0) === 0 ? 'No alerts' : 'No alerts match your filters'}
-            description={
-              (alerts?.length ?? 0) === 0
-                ? 'Your network is quiet.'
-                : 'Adjust the search or severity filter to see more alerts.'
-            }
-          />
+          {(alerts?.length ?? 0) === 0 ? (
+            <EmptyState
+              drawing="alerts"
+              title="No alerts"
+              description="Your network is quiet. Alert rules decide what NETMapper reports here."
+              action={
+                can('alert_rules:write')
+                  ? { label: 'Review alert rules', href: '#/alerting-settings' }
+                  : undefined
+              }
+            />
+          ) : (
+            <EmptyState
+              drawing="search"
+              title="No alerts match your filters"
+              description="Adjust the search or severity filter to see more alerts."
+            />
+          )}
         </Paper>
       ) : (
       <Paper sx={{ height: 600, width: '100%' }} aria-live="polite" aria-label="Alerts list" data-no-print="true">

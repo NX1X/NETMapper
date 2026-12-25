@@ -1215,28 +1215,30 @@ export const totpLoginApi = {
 
 // Bootstrap status (first-run onboarding heuristic).
 // Derives setup-completion state from existing API calls. No dedicated
-// backend endpoint is required - we call the four existing list APIs
-// and check counts. All calls are fire-and-settle; a single failure
-// returns false for that step (non-fatal).
+// backend endpoint is required - we call the existing list APIs and check
+// counts. All calls are fire-and-settle; a single failure returns false for
+// that step (non-fatal). The first-run guide reads it.
 export const bootstrapApi = {
   /**
-   * Returns BootstrapStatus by calling /switches, /notification-channels,
-   * /scan-schedules, and /me/ai-configs in parallel. Each step reports
-   * true when the corresponding list is non-empty. Network errors per-step
-   * return false for that step (non-fatal so the wizard still renders).
+   * Returns BootstrapStatus by calling /switches, /scan-history (newest
+   * row only), /notification-channels and /scan-schedules in parallel.
+   * Each step reports true when the corresponding list is non-empty. A
+   * scan counts as run when the history has a row or a switch has a
+   * last-scan time. Network errors per-step return false for that step
+   * (non-fatal so the guide still renders).
    */
   getStatus: async (): Promise<BootstrapStatus> => {
-    const [switches, channels, schedules, aiConfigs] = await Promise.all([
+    const [switches, history, channels, schedules] = await Promise.all([
       request<Switch[]>('/switches').catch(() => [] as Switch[]),
+      request<unknown[]>('/scan-history', { params: { limit: 1 } }).catch(() => [] as unknown[]),
       request<NotificationChannel[]>('/notification-channels').catch(() => [] as NotificationChannel[]),
       request<ScanSchedule[]>('/scan-schedules').catch(() => [] as ScanSchedule[]),
-      request<UserAIConfig[]>('/me/ai-configs').catch(() => [] as UserAIConfig[]),
     ]);
     return {
       has_switch: switches.length > 0,
+      has_scan: history.length > 0 || switches.some((s) => Boolean(s.last_scan)),
       has_notification_channel: channels.length > 0,
       has_scan_schedule: schedules.length > 0,
-      has_ai_config: aiConfigs.length > 0,
     };
   },
 };

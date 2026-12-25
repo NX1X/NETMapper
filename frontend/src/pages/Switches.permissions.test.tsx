@@ -5,6 +5,7 @@
 //   - An admin sees every action.
 
 import { render as rtlRender, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 
@@ -95,6 +96,16 @@ describe('Switches: permissions', () => {
     renderAs(VIEWER, <Switches scanning={false} handleScan={noop} />);
     expect(screen.getByText(/ask an administrator to add a switch/i)).toBeInTheDocument();
     expect(screen.queryByText(/add a switch to start scanning/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('empty-drawing-switch')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add your first switch/i })).not.toBeInTheDocument();
+  });
+
+  it('offers an admin "Add your first switch" in the empty state, which opens the dialog', async () => {
+    setRows([]);
+    renderAs(ADMIN, <Switches scanning={false} handleScan={noop} />);
+    expect(screen.getByText(/add a switch to start scanning/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add your first switch' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   it('shows every action to an admin', () => {

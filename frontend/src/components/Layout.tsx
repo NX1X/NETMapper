@@ -56,6 +56,7 @@ import {
   Shield as PrivacyIcon,
   Person as ProfileIcon,
   ContentCopy as CopyIcon,
+  MapOutlined as GuideIcon,
   Check as CheckIcon,
 } from '@mui/icons-material';
 import { useThemeContext } from '../hooks/useThemeContext';
@@ -63,6 +64,7 @@ import { useDensity, useDensityUser } from '../hooks/useDensity';
 import type { Density } from '../theme/density';
 import { useOrganization } from '../hooks/useOrganization';
 import { usePermissions } from '../hooks/usePermissions';
+import { useFirstRunGuide } from '../hooks/useFirstRunGuide';
 import { OrgLogo } from './OrgLogo';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { InstallPwaButton } from './InstallPwaButton';
@@ -145,6 +147,8 @@ export const Layout: React.FC<LayoutProps> = ({
   const { profile: orgProfile } = useOrganization();
   // Hide entries the user cannot use; every route still checks on its own.
   const { can, isAdmin } = usePermissions();
+  // Reopens the first-run guide (null outside the guide provider).
+  const firstRunGuide = useFirstRunGuide();
   const canQueryAi = can('ai:query');
   // Table density, saved per user (services/densityStore.ts).
   useDensityUser(username);
@@ -193,6 +197,10 @@ export const Layout: React.FC<LayoutProps> = ({
   const handleAnomalyResults = () => {
     closeUserMenu();
     onNavigate('anomaly-results');
+  };
+  const handleOpenGuide = () => {
+    closeUserMenu();
+    firstRunGuide?.open();
   };
   const handleLogoutClick = () => {
     closeUserMenu();
@@ -506,6 +514,15 @@ export const Layout: React.FC<LayoutProps> = ({
               </ListItemIcon>
               <ListItemText primary="Privacy & Telemetry" secondary="Opt-in usage stats" />
             </MenuItem>
+            {/* First-run guide - reopens the guide dialog at any time */}
+            {firstRunGuide && (
+              <MenuItem onClick={handleOpenGuide} data-testid="user-menu-first-run-guide">
+                <ListItemIcon>
+                  <GuideIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary="First-run guide" secondary="Setup steps and links" />
+              </MenuItem>
+            )}
             {/* Admin-only entries (their API routes need the admin role).
                 A MUI Menu takes no Fragment children, so each is gated. */}
             {isAdmin && (

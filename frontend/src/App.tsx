@@ -74,16 +74,16 @@ const SwitchDetail = lazy(() =>
 const InventoryReport = lazy(() =>
   import('./pages/InventoryReport').then((m) => ({ default: m.InventoryReport }))
 );
-import { authApi, updateCheckApi, welcomeApi, bootstrapApi, legalApi } from './services/api';
+import { authApi, updateCheckApi, welcomeApi, legalApi } from './services/api';
 import { refreshOrganizationProfile } from './hooks/useOrganization';
 import {
   subscribeAuth,
   subscribePermissionError,
 } from './services/authStore';
 import { useStartScan } from './hooks/useStartScan';
-import { WelcomeModal } from './components/WelcomeModal';
 import { LegalGate } from './components/LegalGate';
-import { FirstRunWizard } from './components/FirstRunWizard';
+import { FirstRunGuideProvider } from './components/FirstRunGuideProvider';
+import { ScanActionContext, type ScanAction } from './contexts/scanActionContextValue';
 import { LegalAcceptanceModal } from './components/LegalAcceptanceModal';
 import type { AuthUser, UpdateCheckResult, LegalDocumentSummary } from './types';
 import { canManageSshHostKeys, canRunTools, hasPermission, isAdminUser } from './types';
@@ -127,13 +127,9 @@ function AppInner() {
   const [dhcpInitialMac, setDhcpInitialMac] = useState<string | undefined>(undefined);
   // Switch id for the per-switch detail page.
   const [switchDetailId, setSwitchDetailId] = useState<number | undefined>(undefined);
-  // Welcome modal - shown once on first login when welcome_seen=false.
-  const [welcomeOpen, setWelcomeOpen] = useState(false);
-  // First-run wizard - shown when the DB-empty heuristic fires
-  // (no switches + no devices) AND the user has not previously dismissed it.
-  // The welcome modal supersedes the wizard; the wizard fires only after the
-  // welcome modal has been closed or was already dismissed.
-  const [firstRunOpen, setFirstRunOpen] = useState(false);
+  // First-run guide dialog - opens by itself once after the first login
+  // (welcome_seen=false) and again from the user menu or the Dashboard card.
+  const [guideOpen, setGuideOpen] = useState(false);
   // Command palette state
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   // Pending legal docs - fetched after auth (not in degraded mode).
@@ -168,19 +164,15 @@ function AppInner() {
         console.error('loadUser: updateCheckApi.get() failed:', err);
       }
 
-      // Check welcome-seen status once per load. If the user
-      // hasn't seen the onboarding modal yet, open it now.
-      let welcomeSeen = false;
+      // Check welcome-seen status once per load. If the user has not
+      // dismissed the first-run guide yet, open it now.
       try {
         const ws = await welcomeApi.status();
         if (!ws.welcome_seen) {
-          setWelcomeOpen(true);
-        } else {
-          welcomeSeen = true;
+          setGuideOpen(true);
         }
       } catch (err) {
         console.error('loadUser: welcomeApi.status() failed:', err);
-        welcomeSeen = true; // treat as seen so wizard can proceed
       }
 
       // Fetch pending legal docs. Non-fatal: an edition gate from a
@@ -194,33 +186,6 @@ function AppInner() {
         }
       } catch (err) {
         console.error('loadUser: legalApi.pending() failed:', err);
-      }
-
-      // First-run wizard heuristic. Fire only when:
-      //   - The welcome modal was already dismissed (welcomeSeen=true), so
-      //     the wizard is the NEXT step rather than a simultaneous overlay.
-      //   - The user has not dismissed the wizard via localStorage key.
-      //   - The DB-empty heuristic: no switches exist.
-      if (welcomeSeen) {
-        const dismissed = (() => {
-          try {
-            return localStorage.getItem('netmapper.first_run_dismissed') === '1';
-          } catch {
-            return false;
-          }
-        })();
-        if (!dismissed) {
-          try {
-            const bs = await bootstrapApi.getStatus();
-            // The wizard's first job is adding a switch, so a user without
-            // switches:write never gets it (the checklist explains instead).
-            if (!bs.has_switch && hasPermission(me, 'switches:write')) {
-              setFirstRunOpen(true);
-            }
-          } catch {
-            // Non-fatal - skip wizard on API error.
-          }
-        }
       }
     } catch {
       // 401 from api.ts already called notifyAuthChanged; just clear the user.
@@ -302,6 +267,12 @@ function AppInner() {
     closeSnackbar: closeScanSnackbar,
   } = useStartScan();
 
+  // The same scan trigger for empty states and the first-run guide.
+  const scanAction = useMemo<ScanAction>(
+    () => ({ startScan: () => void handleScan(), scanning }),
+    [handleScan, scanning]
+  );
+
   const renderPage = () => {
     switch (currentPage) {
       case 'dashboard':
@@ -311,7 +282,7 @@ function AppInner() {
             handleScan={handleScan}
             userRole={user?.role}
             onNavigate={setCurrentPage}
-            tourBlocked={welcomeOpen || firstRunOpen}
+            tourBlocked={guideOpen}
           />
         );
       case 'statistics':
@@ -520,7 +491,7 @@ function AppInner() {
             handleScan={handleScan}
             userRole={user?.role}
             onNavigate={setCurrentPage}
-            tourBlocked={welcomeOpen || firstRunOpen}
+            tourBlocked={guideOpen}
           />
         );
       }
@@ -606,49 +577,48 @@ function AppInner() {
 
     // PermissionsProvider lets pages hide actions the user cannot run
     // (usePermissions). Display only: the API checks every request.
+    // ScanActionContext gives empty states the Start Scan action, and
+    // FirstRunGuideProvider holds the first-run guide (dialog, progress,
+    // Dashboard card, user-menu entry).
     return withGates(
       <PermissionsProvider user={user}>
-        <CommandPalette
-          open={commandPaletteOpen}
-          onClose={() => setCommandPaletteOpen(false)}
-          onNavigate={setCurrentPage}
-          onTriggerScan={handleScan}
-          onToggleTheme={toggleTheme}
-          onLogout={handleLogout}
-          userRole={user.role}
-          username={user.username}
-          onOpenSwitch={(id) => {
-            setSwitchDetailId(id);
-            setCurrentPage('switch-detail');
-          }}
-          extensionContext={extensionContext ?? undefined}
-          canRunTools={canRunTools(user)}
-        />
-        <Layout
-          currentPage={currentPage}
-          onNavigate={setCurrentPage}
-          username={user.username}
-          userRole={user.role}
-          onLogout={handleLogout}
-          scanProgress={scanProgress}
-          updateCheck={updateCheck}
-          extensionContext={extensionContext ?? undefined}
-          canRunTools={canRunTools(user)}
-        >
-          {renderPage()}
-        </Layout>
-        {/* Onboarding welcome modal - shown once per user until dismissed */}
-        <WelcomeModal
-          open={welcomeOpen}
-          onClose={() => setWelcomeOpen(false)}
-          onNavigate={setCurrentPage}
-        />
-        {/* First-run wizard - shown when DB is empty and welcome
-            modal is not active. WelcomeModal supersedes; wizard fires next. */}
-        <FirstRunWizard
-          open={firstRunOpen && !welcomeOpen}
-          onClose={() => setFirstRunOpen(false)}
-        />
+        <ScanActionContext.Provider value={scanAction}>
+          <FirstRunGuideProvider
+            open={guideOpen}
+            onOpenChange={setGuideOpen}
+            currentPage={currentPage}
+          >
+            <CommandPalette
+              open={commandPaletteOpen}
+              onClose={() => setCommandPaletteOpen(false)}
+              onNavigate={setCurrentPage}
+              onTriggerScan={handleScan}
+              onToggleTheme={toggleTheme}
+              onLogout={handleLogout}
+              userRole={user.role}
+              username={user.username}
+              onOpenSwitch={(id) => {
+                setSwitchDetailId(id);
+                setCurrentPage('switch-detail');
+              }}
+              extensionContext={extensionContext ?? undefined}
+              canRunTools={canRunTools(user)}
+            />
+            <Layout
+              currentPage={currentPage}
+              onNavigate={setCurrentPage}
+              username={user.username}
+              userRole={user.role}
+              onLogout={handleLogout}
+              scanProgress={scanProgress}
+              updateCheck={updateCheck}
+              extensionContext={extensionContext ?? undefined}
+              canRunTools={canRunTools(user)}
+            >
+              {renderPage()}
+            </Layout>
+          </FirstRunGuideProvider>
+        </ScanActionContext.Provider>
         {/* Legal-acceptance gate. Blocks the SPA until every active
             LegalDocument has been accepted at its current version.
             Administrators publish their own documents; the gate is inert

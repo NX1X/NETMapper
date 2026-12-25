@@ -1169,23 +1169,23 @@ export interface TotpRequiredResponse {
 }
 
 // ============================================================
-// First-run onboarding + setup-status widget
+// First-run guide
 // ============================================================
 
 /**
  * Bootstrap status derived from local API calls (no dedicated backend
- * endpoint needed). All four fields are booleans indicating whether each
- * setup step has been completed.
+ * endpoint needed). Each field tells whether one step of the first-run
+ * guide is complete.
  */
 export interface BootstrapStatus {
   /** True when at least one switch exists (GET /switches count > 0). */
   has_switch: boolean;
+  /** True when a scan has run (scan history row or a switch last-scan time). */
+  has_scan: boolean;
   /** True when at least one notification channel exists. */
   has_notification_channel: boolean;
   /** True when at least one scan schedule exists. */
   has_scan_schedule: boolean;
-  /** True when at least one AI config exists for the current user. */
-  has_ai_config: boolean;
 }
 
 // ============================================================

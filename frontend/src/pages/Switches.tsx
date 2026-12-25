@@ -420,22 +420,35 @@ export const Switches: React.FC<SwitchesProps> = ({
     );
   }
 
+  // One empty state for the grid and the mobile cards: no switches at all
+  // (Add Switch when allowed), or none matching the status filter.
+  const renderEmptyState = (compact: boolean) =>
+    (switches?.length ?? 0) > 0 && statusFilter !== 'all' ? (
+      <EmptyState
+        compact={compact}
+        drawing="search"
+        title="No switches match the filter"
+        description="Choose another status to see more switches."
+      />
+    ) : (
+      <EmptyState
+        compact={compact}
+        drawing="switch"
+        title="No switches configured"
+        description={
+          canWrite
+            ? 'Add a switch to start scanning your network.'
+            : 'Ask an administrator to add a switch.'
+        }
+        action={
+          canWrite ? { label: 'Add your first switch', onClick: () => handleOpenDialog() } : undefined
+        }
+      />
+    );
+
   const renderMobileCards = () => (
     <Stack spacing={1.5} data-testid="switch-card-list" data-no-print="true">
-      {(!filteredSwitches || filteredSwitches.length === 0) && (
-        <Typography
-          align="center"
-          sx={{
-            color: "text.secondary",
-            py: 4
-          }}>
-          {statusFilter !== 'all'
-            ? 'No switches match the selected status filter.'
-            : canWrite
-              ? 'No switches configured. Add one with the button above.'
-              : 'No switches configured. Ask an administrator to add a switch.'}
-        </Typography>
-      )}
+      {(!filteredSwitches || filteredSwitches.length === 0) && renderEmptyState(true)}
       {filteredSwitches.map((sw) => (
         <Card key={sw.id} variant="outlined">
           <CardContent sx={{ pb: '12px !important' }}>
@@ -685,14 +698,7 @@ export const Switches: React.FC<SwitchesProps> = ({
           has no row children and fails the axe aria-required-children rule. */}
       {isMobile ? renderMobileCards() : filteredSwitches.length === 0 && !loading ? (
         <Paper sx={{ width: '100%' }} data-tour="switches-grid">
-          <EmptyState
-            title="No switches configured"
-            description={
-              canWrite
-                ? 'Add a switch to start scanning your network.'
-                : 'Ask an administrator to add a switch.'
-            }
-          />
+          {renderEmptyState(false)}
         </Paper>
       ) : (
         <Paper sx={{ height: 600, width: '100%' }} data-tour="switches-grid" data-no-print="true">

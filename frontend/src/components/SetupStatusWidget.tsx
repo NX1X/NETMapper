@@ -1,230 +1,85 @@
-// SetupStatusWidget - Dashboard card showing the four first-run setup steps.
+// SetupStatusWidget - the first-run guide's card on the Dashboard.
 //
-// Renders above the existing widget grid on the Dashboard page only when at
-// least one setup step is not yet complete. When all four steps are green the
-// widget hides itself entirely so it does not clutter the dashboard of a
-// fully-configured instance.
+// It shows the guide's progress ("2 of 5 steps done", the next step) with a
+// button that opens the guide dialog and a button that hides the guide. It
+// reads the same state as the dialog (FirstRunGuideProvider), so the two
+// never disagree. It hides itself when:
+//   - there is no guide provider (component rendered on its own),
+//   - the user chose "Don't show again" (Hide),
+//   - every required step the user can do is done.
 //
-// State source (all existing endpoints - no new backend API required):
-//   GET /switches                -> step 1 green when count > 0
-//   GET /notification-channels   -> step 2 green when count > 0
-//   GET /scan-schedules          -> step 3 green when count > 0
-//   GET /me/ai-configs           -> step 4 green when count > 0
-//
-// Steps 2-4 are labelled "Optional" when incomplete so the user understands
-// they are not blockers.
-//
-// Each step shows only to users with the permission it needs. A user who
-// cannot add a switch (a viewer) sees a short notice instead while no
-// switch exists.
-//
-// Note: if the backend ever ships a POST /admin/sample-alert-rules endpoint
-// it can be surfaced here as a one-click action. For now the widget links to
-// Settings > Alerting so the admin can configure rules manually.
+// A user who cannot add a switch (a viewer) sees a short notice instead
+// while no switch exists, so an empty Dashboard is explained without being
+// told to do something they cannot.
 
-import React, { useEffect, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Card,
-  CardContent,
-  Chip,
-  CircularProgress,
-  Divider,
-  Typography,
-} from '@mui/material';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import CancelIcon from '@mui/icons-material/Cancel';
-import InfoIcon from '@mui/icons-material/Info';
-import { bootstrapApi } from '../services/api';
+import React, { useEffect } from 'react';
+import { Alert, Box, Button, Card, CardContent, LinearProgress, Typography } from '@mui/material';
+import { useFirstRunGuide } from '../hooks/useFirstRunGuide';
 import { usePermissions } from '../hooks/usePermissions';
-import type { BootstrapStatus, PermissionKey } from '../types';
-
-interface SetupStep {
-  key: keyof BootstrapStatus;
-  label: string;
-  /** Human-readable description of the incomplete state. */
-  incompleteText: string;
-  /** When true the step is considered optional (neutral chip, not red). */
-  optional: boolean;
-  /** Permission needed to do the step; users without it do not see it. */
-  requires: PermissionKey;
-}
-
-const SETUP_STEPS: SetupStep[] = [
-  {
-    key: 'has_switch',
-    label: 'Add a switch',
-    incompleteText: 'No switches added yet',
-    optional: false,
-    requires: 'switches:write',
-  },
-  {
-    key: 'has_notification_channel',
-    label: 'Configure a notification channel',
-    incompleteText: 'Optional',
-    optional: true,
-    requires: 'notifications:manage',
-  },
-  {
-    key: 'has_scan_schedule',
-    label: 'Set up scheduled scanning',
-    incompleteText: 'Optional',
-    optional: true,
-    requires: 'schedules:manage',
-  },
-  {
-    key: 'has_ai_config',
-    label: 'Connect an AI provider',
-    incompleteText: 'Optional',
-    optional: true,
-    requires: 'ai:query',
-  },
-];
 
 export const SetupStatusWidget: React.FC = () => {
-  // A user only sees the steps they can do (viewers see none). The API
-  // still checks every request; this only decides what is shown.
+  const guide = useFirstRunGuide();
   const { can } = usePermissions();
-  const steps = SETUP_STEPS.filter((step) => can(step.requires));
-  const [status, setStatus] = useState<BootstrapStatus | null>(null);
-  const [loading, setLoading] = useState(true);
+  const refresh = guide?.refresh;
 
+  // The Dashboard is where the user returns after a step: reload the data.
   useEffect(() => {
-    let cancelled = false;
-    // loading starts as true (initial useState value); no synchronous
-    // setState call needed here.
-    bootstrapApi
-      .getStatus()
-      .then((s) => {
-        if (!cancelled) {
-          setStatus(s);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    refresh?.();
+  }, [refresh]);
 
-  // Show a slim spinner while loading; never block the Dashboard render.
-  if (loading) {
+  if (!guide || !guide.status) return null;
+  const { status, progress, dismissed } = guide;
+
+  if (!can('switches:write') && !status.has_switch) {
     return (
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "center",
-          py: 1
-        }}>
-        <CircularProgress size={20} />
-      </Box>
+      <Alert severity="info" sx={{ mb: 3 }} data-testid="setup-no-switch-notice">
+        No switches have been added yet. Ask an administrator to add a switch.
+      </Alert>
     );
   }
 
-  // If we could not load status, hide.
-  if (!status) {
-    return null;
-  }
+  if (dismissed || progress.complete || progress.total === 0) return null;
 
-  // Every step this user can do is complete (or they can do none).
-  if (steps.every((step) => status[step.key])) {
-    // Someone who cannot add a switch still learns why the pages are empty,
-    // without being told to do something they cannot.
-    if (!status.has_switch) {
-      return (
-        <Alert severity="info" sx={{ mb: 3 }} data-testid="setup-no-switch-notice">
-          No switches have been added yet. Ask an administrator to add a switch.
-        </Alert>
-      );
-    }
-    return null;
-  }
+  const percent = Math.round((progress.done / progress.total) * 100);
 
   return (
-    <Card variant="outlined" sx={{ mb: 3 }}>
-      <CardContent>
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: 1,
-            mb: 1
-          }}>
-          <InfoIcon color="primary" fontSize="small" />
-          <Typography variant="subtitle1" sx={{
-            fontWeight: "bold"
-          }}>
-            Setup checklist
+    <Card variant="outlined" sx={{ mb: 3 }} data-testid="first-run-guide-card">
+      <CardContent
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          '&:last-child': { pb: 2 },
+        }}
+      >
+        <Box sx={{ minWidth: 220, flex: '1 1 320px' }}>
+          <Typography
+            component="h2"
+            variant="h6"
+            sx={{ fontFamily: (theme) => theme.typography.h4.fontFamily, mb: 0.5 }}
+          >
+            First-run guide
           </Typography>
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
+            {progress.done} of {progress.total} steps done.
+            {progress.next ? ` Next: ${progress.next.title}.` : ''}
+          </Typography>
+          <LinearProgress
+            variant="determinate"
+            value={percent}
+            aria-label="First-run guide progress"
+            sx={{ height: 6, borderRadius: 3, maxWidth: 360 }}
+          />
         </Box>
-        <Typography variant="body2" gutterBottom sx={{
-          color: "text.secondary"
-        }}>
-          Complete these steps to get the most out of NETMapper. Optional steps
-          unlock extra features but are not required to start scanning.
-        </Typography>
-        <Divider sx={{ my: 1 }} />
-        <Box
-          sx={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 1,
-            mt: 1
-          }}>
-          {steps.map((step, idx) => {
-            const complete = status[step.key];
-            return (
-              <Box
-                key={step.key}
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 1
-                }}>
-                <Box
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 1
-                  }}>
-                  {complete ? (
-                    <CheckCircleIcon
-                      color="success"
-                      fontSize="small"
-                      aria-label={`Step ${idx + 1} complete`}
-                    />
-                  ) : step.optional ? (
-                    <InfoIcon
-                      color="action"
-                      fontSize="small"
-                      aria-label={`Step ${idx + 1} optional`}
-                    />
-                  ) : (
-                    <CancelIcon
-                      color="error"
-                      fontSize="small"
-                      aria-label={`Step ${idx + 1} incomplete`}
-                    />
-                  )}
-                  <Typography variant="body2">{step.label}</Typography>
-                </Box>
-                {!complete && (
-                  <Chip
-                    label={step.incompleteText}
-                    size="small"
-                    color={step.optional ? 'default' : 'error'}
-                    variant="outlined"
-                  />
-                )}
-              </Box>
-            );
-          })}
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          <Button color="inherit" onClick={guide.dismiss} aria-label="Hide the first-run guide">
+            Hide
+          </Button>
+          <Button variant="contained" onClick={guide.open}>
+            {progress.done === 0 ? 'Start the guide' : 'Continue the guide'}
+          </Button>
         </Box>
       </CardContent>
     </Card>

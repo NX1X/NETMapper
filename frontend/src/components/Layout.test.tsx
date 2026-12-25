@@ -9,6 +9,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Layout } from './Layout';
 import { ADMIN, VIEWER, asUser } from '../test/permissions';
+import {
+  FirstRunGuideContext,
+  type FirstRunGuideState,
+} from '../contexts/firstRunGuideContextValue';
 
 vi.mock('../hooks/useThemeContext', () => ({
   useThemeContext: () => ({
@@ -117,6 +121,33 @@ describe('<Layout />', () => {
     await user.click(screen.getByRole('menuitem', { name: /logout/i }));
 
     expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens the first-run guide from the account menu', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn();
+    const guide = { open } as unknown as FirstRunGuideState;
+    render(
+      <FirstRunGuideContext.Provider value={guide}>
+        <Layout currentPage="dashboard" onNavigate={() => {}} username="admin">
+          <div>content</div>
+        </Layout>
+      </FirstRunGuideContext.Provider>
+    );
+    await user.click(screen.getByRole('button', { name: /open account menu/i }));
+    await user.click(screen.getByRole('menuitem', { name: /first-run guide/i }));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no first-run guide entry without the guide provider', async () => {
+    const user = userEvent.setup();
+    render(
+      <Layout currentPage="dashboard" onNavigate={() => {}} username="admin">
+        <div>content</div>
+      </Layout>
+    );
+    await user.click(screen.getByRole('button', { name: /open account menu/i }));
+    expect(screen.queryByRole('menuitem', { name: /first-run guide/i })).not.toBeInTheDocument();
   });
 });
 

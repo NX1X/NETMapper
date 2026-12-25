@@ -31,6 +31,8 @@ import { MONO_CLASS } from '../theme/tokens';
 import { scanDiffApi } from '../services/api';
 import type { ScanDiffDevice, ScanDiffMoved, ScanDiffResponse, ScanProgress } from '../types';
 import { ScanDiffPicker, type ScanPickerValue } from '../components/ScanDiffPicker';
+import { EmptyState } from '../components/EmptyState';
+import { useStartScanAction } from '../hooks/useScanAction';
 
 // ---------------------------------------------------------------------------
 // Minimal local fetch for /scan-history (read-only, no CSRF needed).
@@ -192,6 +194,8 @@ export const ScanDiff: React.FC<ScanDiffProps> = ({
     aId: initialAId,
     bId: initialBId,
   });
+  // "Start Scan" for the empty state (undefined without scan:trigger).
+  const scanAction = useStartScanAction();
 
   // Scan history for the picker selects.
   const [scans, setScans] = useState<ScanProgress[]>([]);
@@ -299,22 +303,27 @@ export const ScanDiff: React.FC<ScanDiffProps> = ({
           scans={scans}
         />
       )}
-      {/* Empty state - no ids selected */}
+      {/* Empty state: fewer than two scans in the history, or no pair picked */}
       {!diffLoading && !diffResult && !diffError && (
-        <Box
-          data-testid="empty-state"
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            minHeight: 200,
-            color: 'text.secondary',
-          }}
-        >
-          <Typography variant="body1">
-            Select Scan A and Scan B above to compare them.
-          </Typography>
-        </Box>
+        !scansLoading && !scansError && scans.length < 2 ? (
+          <EmptyState
+            drawing="scan"
+            title={scans.length === 0 ? 'No scans yet' : 'Only one scan so far'}
+            description={
+              scans.length === 0
+                ? 'A comparison needs two scans. Each scan adds a row to the scan history.'
+                : 'Run one more scan, then compare the two.'
+            }
+            action={scanAction}
+          />
+        ) : (
+          <EmptyState
+            compact
+            drawing="scan"
+            title="Pick two scans"
+            description="Select Scan A and Scan B above to compare them."
+          />
+        )
       )}
       {/* Loading diff */}
       {diffLoading && (
