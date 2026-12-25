@@ -300,7 +300,7 @@ describe('<Switches /> - SSH key auth', () => {
 
   it('has_ssh_key=false + auth_method=password shows "Password" text', () => {
     const hasSshKey = false;
-    const method = 'password';
+    const method: string = 'password';
     const showChip = hasSshKey || method === 'ssh_key';
     expect(showChip).toBe(false);
   });

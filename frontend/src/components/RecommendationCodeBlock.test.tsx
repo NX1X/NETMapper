@@ -7,7 +7,6 @@
 //   4. The component never executes the code it receives (safe-mode guarantee checked
 //      by asserting no eval or fetch calls are made during render).
 
-import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RecommendationCodeBlock } from './RecommendationCodeBlock';

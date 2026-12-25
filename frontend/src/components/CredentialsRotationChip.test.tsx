@@ -8,7 +8,6 @@
 //   5. Custom warnAfterDays threshold is respected
 //   6. rotatedAt = 1 day ago renders singular "1 day ago"
 
-import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
 import { CredentialsRotationChip } from './CredentialsRotationChip';

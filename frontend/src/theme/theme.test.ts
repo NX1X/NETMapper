@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { CssVarsPalette } from '@mui/material/styles';
 import {
   DEFAULT_DARK_SECONDARY,
   DEFAULT_LIGHT_PRIMARY,
@@ -301,7 +302,8 @@ describe('component overrides', () => {
     expect(head['& .MuiTableCell-head'].backgroundColor).toBe(LIGHT.surfaceBand);
     const grid = c.MuiDataGrid?.styleOverrides?.root as Record<string, unknown>;
     expect(grid['--DataGrid-rowBorderColor']).toBe(LIGHT.borderRow);
-    expect(theme.palette.DataGrid?.headerBg).toBe(LIGHT.surfaceBand);
+    // The DataGrid augmentation types palette.DataGrid on CssVarsPalette only.
+    expect((theme.palette as Partial<Pick<CssVarsPalette, 'DataGrid'>>).DataGrid?.headerBg).toBe(LIGHT.surfaceBand);
     const selected = grid['& .MuiDataGrid-row.Mui-selected, & .MuiDataGrid-row.Mui-selected:hover'] as Record<string, unknown>;
     expect(selected.backgroundColor).toBe(LIGHT.newBg);
     expect(selected.boxShadow).toBe(`inset 2px 0 0 ${LIGHT.brand}`);
@@ -313,7 +315,7 @@ describe('component overrides', () => {
       const base = c.MuiCssBaseline?.styleOverrides as Record<string, Record<string, unknown>>;
       expect(base['*:focus-visible']).toEqual({ outline: `2px solid ${t.focus}`, outlineOffset: '2px' });
       expect(base['*:focus-visible'].outline).not.toContain('#2f7d6d');
-      expect(theme.focusVisible?.outlineColor).toBe(t.focus);
+      expect((theme.focusVisible || {}).outlineColor).toBe(t.focus);
     }
   });
 
