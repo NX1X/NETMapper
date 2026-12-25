@@ -11,7 +11,6 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
-
 - **ARP table growth alert rule (`arp.growth`).** The rule fires when the
   ARP table grew by more than `growth_pct` percent (default 10) since the
   previous successful scan of the same switches. The
@@ -22,7 +21,8 @@ version number means and how deprecations work.
   count and is not compared. See [docs/alerts.md](docs/alerts.md).
 
 ### Changed
-
+- **CI: the migration check is named "Alembic on Postgres 18".** The job
+  already ran on PostgreSQL 18; only its old name said 16.
 - **One "and N more" summary per outage.** The once-a-minute
   `minutes_offline` check still creates at most 50 alerts per rule per
   run. Before, with more than 50 devices offline, every minute added
@@ -41,7 +41,6 @@ version number means and how deprecations work.
   visit" opens Compare Scans instead of Switches.
 
 ### Fixed
-
 - `#/advanced-settings` opens **Settings > Advanced**. Before, the address
   went to the Dashboard.
 - **Topology draws a tree when the links load late.** The switch list and
