@@ -102,7 +102,8 @@ holds every permission.
 | POST | `/alert-rules` | `alert_rules:write` | Create a rule |
 | PUT | `/alert-rules/{id}` | `alert_rules:write` | Update a rule |
 | DELETE | `/alert-rules/{id}` | `alert_rules:write` | Delete a rule |
-| GET | `/alerts` | `alerts:read` | List alerts |
+| GET | `/alerts` | `alerts:read` | List alerts (each with a `why` object, see [Alert why](#alert-why)) |
+| GET | `/alerts/{id}` | `alerts:read` | One alert |
 | POST | `/alerts/{id}/acknowledge` | `alerts:acknowledge` | Acknowledge an alert |
 | DELETE | `/alerts/{id}` | `alerts:write` | Delete an alert |
 | GET | `/scan-schedules` | `schedules:read` | List scan schedules |
@@ -117,6 +118,88 @@ holds every permission.
 | POST | `/admin/service-users` | admin | Create a service user: no password, cannot sign in, owns API tokens |
 | POST | `/admin/users/{id}/api-tokens` | admin | Create an API token that acts as a service user |
 | `*` | `/me/2fa/*` | user | Set up, verify and disable TOTP 2FA |
+| POST | `/me/visit` | user | Record a visit and get counts of what is new since the previous one (see [Last visit](#last-visit)) |
+| POST | `/me/visit/mark-seen` | user | Mark everything as seen |
+
+## Alert why
+
+Every alert object has a `why` field: why the alert fired, in plain words.
+It is `null` for alerts with no recorded details, for example alerts
+created before this field existed. The same object is stored in the
+alert's `context.why`. Every field except `summary` may be `null`.
+
+```json
+{
+  "version": 1,
+  "summary": "EWMA drift on switch core-1: expected 7 to 13 devices, saw 22 (score 3.4).",
+  "source": "anomaly_scoring",
+  "rule": null,
+  "condition": "The number of devices on the switch moved away from its exponentially weighted average",
+  "threshold": 2.0,
+  "observed": 3.4,
+  "unit": "standard deviations",
+  "window": "last 30 days",
+  "target": {"type": "switch", "id": 4, "name": "core-1", "port": null},
+  "started_at": "2026-12-21T07:00:00+00:00",
+  "model": {
+    "name": "ewma",
+    "label": "EWMA drift",
+    "reason": "expected 7 to 13 devices, saw 22 (score 3.4).",
+    "score": 3.4,
+    "expected": 10.0,
+    "expected_low": 7.0,
+    "expected_high": 13.0,
+    "actual": 22.0,
+    "unit": "devices"
+  }
+}
+```
+
+- `source`: `anomaly_scoring`, `anomaly_detector`, `alert_rule` or
+  `rule_test`.
+- `rule`: `{id, name}` of the rule or detector. `id` is `null` for a
+  detector.
+- `threshold` and `observed`: a number, or a string for a categorical
+  value (for example a MAC vendor prefix). `unit` applies to both.
+- `target.type`: `device`, `switch`, `port` or `network`.
+- `model`: only for statistical anomalies. `expected_low` and
+  `expected_high` give the expected range, `actual` the value seen.
+
+## Last visit
+
+`POST /me/visit` records that the caller is here and returns:
+
+```json
+{
+  "previous_visit_at": "2026-12-20T08:00:00Z",
+  "last_seen_at": "2026-12-21T08:00:00Z",
+  "new_visit": true,
+  "summary": {
+    "since": "2026-12-20T08:00:00Z",
+    "devices_new": 3,
+    "alerts_new": 1,
+    "alerts_resolved": 2,
+    "switches_changed": 0,
+    "switch_ids_changed": [],
+    "scans_finished": 4
+  }
+}
+```
+
+- The server writes `last_seen_at` at most once per 5 minutes per user.
+- After 30 minutes or more without a call, the next call starts a new
+  visit: `previous_visit_at` becomes the old `last_seen_at` and
+  `new_visit` is `true`.
+- `previous_visit_at` and `summary.since` are `null` on the first visit.
+- A count is `null` when the caller lacks the permission to read it:
+  `devices:read` for `devices_new` and `scans_finished`, `alerts:read` for
+  the alert counts, `switches:read` for the switch counts.
+- `alerts_resolved` counts alerts acknowledged since the previous visit.
+- `switch_ids_changed` lists at most 200 switch ids.
+
+`POST /me/visit/mark-seen` sets `previous_visit_at` to now and returns the
+same shape. Both routes need CSRF in a browser session. Neither is
+written to the audit log.
 
 ## Switch responses
 
