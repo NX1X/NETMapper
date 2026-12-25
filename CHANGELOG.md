@@ -218,6 +218,7 @@ version number means and how deprecations work.
   `scan.trigger`, `scan.complete` and `scheduled_scan.run` audit rows,
   `GET /scans/{id}` and `GET /scan-history` show it (`null` means all
   active switches).
+
 - **The accessibility widget in the app, and a back to top button.** Every
   screen, including sign-in, loads the Sienna accessibility widget (bottom
   left). Users can change text size, spacing, contrast and the font, among
