@@ -9,10 +9,11 @@
 //   6. "Open Topology" button navigates to topology and closes
 //   7. "Don't show again" still closes if markSeen throws
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WelcomeModal } from './WelcomeModal';
+import { WELCOME_GUIDE_LINKS } from '../data/page-help';
 import { ADMIN, VIEWER, asUser } from '../test/permissions';
 
 // ---------------------------------------------------------------------------
@@ -68,17 +69,47 @@ describe('<WelcomeModal />', () => {
       screen.getByText(/netmapper discovers switches, builds a live topology/i)
     ).toBeInTheDocument();
 
-    // Step 1 - Add your first switch (numbered heading uniquely identifies)
-    expect(screen.getByText(/1\. add your first switch/i)).toBeInTheDocument();
-
-    // Step 2 - Run a scan (phrase appears in body intro + step heading; pick the heading)
-    expect(screen.getByText(/2\. run a scan/i)).toBeInTheDocument();
-
-    // Step 3 - See the topology
-    expect(screen.getByText(/3\. see the topology/i)).toBeInTheDocument();
+    // The three steps are an ordered list with one heading each.
+    const items = within(screen.getByRole('list')).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(
+      within(items[0]).getByRole('heading', { name: /add your first switch/i })
+    ).toBeInTheDocument();
+    expect(within(items[1]).getByRole('heading', { name: /run a scan/i })).toBeInTheDocument();
+    expect(
+      within(items[2]).getByRole('heading', { name: /see the topology/i })
+    ).toBeInTheDocument();
 
     // Documentation link
     expect(screen.getByRole('link', { name: /documentation/i })).toBeInTheDocument();
+  });
+
+  it('describes the current UI, not the old one', () => {
+    renderModal({ open: true });
+    const dialog = screen.getByRole('dialog');
+    // The scan button is "Start Scan" on the Dashboard and Switches pages;
+    // there is no scan icon in the top bar.
+    expect(dialog).toHaveTextContent(/start scan at the top of the dashboard or switches page/i);
+    expect(dialog).not.toHaveTextContent(/scan icon/i);
+    expect(dialog).not.toHaveTextContent(/appbar/i);
+    // Schedules is a tab of Settings.
+    expect(dialog).toHaveTextContent(/open settings in the side menu, then the schedules tab/i);
+  });
+
+  it('links each step to its guide, in a new tab', () => {
+    renderModal({ open: true });
+    const items = within(screen.getByRole('list')).getAllByRole('listitem');
+    const expected = [
+      WELCOME_GUIDE_LINKS.addSwitch,
+      WELCOME_GUIDE_LINKS.scanSchedules,
+      WELCOME_GUIDE_LINKS.topology,
+    ];
+    items.forEach((item, i) => {
+      const link = within(item).getByRole('link', { name: expected[i].label });
+      expect(link).toHaveAttribute('href', expected[i].url);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    });
   });
 
   it('"Don\'t show again" calls markSeen and closes the modal', async () => {
@@ -150,23 +181,28 @@ describe('<WelcomeModal />', () => {
     });
   });
 
-  it('Documentation link points to the NETMapper GitHub repo', () => {
+  it('Documentation link points to the first-time setup guide', () => {
     renderModal({ open: true });
     const docLink = screen.getByRole('link', { name: /documentation/i });
-    expect(docLink).toHaveAttribute('href', 'https://github.com/NX1X/NETMapper');
+    expect(docLink).toHaveAttribute(
+      'href',
+      'https://github.com/NX1X/NETMapper/blob/main/docs/admin/first-time-setup.md'
+    );
     expect(docLink).toHaveAttribute('target', '_blank');
   });
 });
 
-describe('WelcomeModal - permissions', () => {
+describe('<WelcomeModal /> - permissions', () => {
   it('does not tell a viewer to add a switch or run a scan', () => {
     render(<WelcomeModal open onClose={vi.fn()} onNavigate={vi.fn()} />, {
       wrapper: asUser(VIEWER),
     });
-    expect(screen.getByText(/1\. browse the switches/i)).toBeInTheDocument();
-    expect(screen.getByText(/2\. follow the scans/i)).toBeInTheDocument();
-    expect(screen.queryByText(/add your first switch/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/2\. run a scan/i)).not.toBeInTheDocument();
+    const items = within(screen.getByRole('list')).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(within(items[0]).getByRole('heading', { name: /browse the switches/i })).toBeInTheDocument();
+    expect(within(items[1]).getByRole('heading', { name: /follow the scans/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /add your first switch/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /run a scan/i })).not.toBeInTheDocument();
     // Navigation stays: Switches is a read-only page.
     expect(screen.getByRole('button', { name: /go to switches/i })).toBeInTheDocument();
   });
@@ -175,7 +211,7 @@ describe('WelcomeModal - permissions', () => {
     render(<WelcomeModal open onClose={vi.fn()} onNavigate={vi.fn()} />, {
       wrapper: asUser(ADMIN),
     });
-    expect(screen.getByText(/add your first switch/i)).toBeInTheDocument();
-    expect(screen.getByText(/2\. run a scan/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /add your first switch/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /run a scan/i })).toBeInTheDocument();
   });
 });
