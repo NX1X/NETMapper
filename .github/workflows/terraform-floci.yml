@@ -1,0 +1,89 @@
+name: Terraform against local emulators
+
+# Dev and CI only, and not a required check. Runs terraform init, plan,
+# apply and destroy for the AWS, Azure, GCP and OCI modules against the
+# Floci cloud emulators, through scripts/terraform-floci.sh. It checks that
+# each module plans and that its PostgreSQL resource asks for version 18.
+# It does NOT prove that a real cloud accepts the module: see
+# docs/development/terraform-floci.md for what each job covers.
+#
+# Security conditions (all from the approval of this check):
+# - Emulator images pinned by tag and digest, in the script.
+# - Mock mode only, no Docker socket, console off.
+# - The emulator sits on an internal Docker network: no route out, no
+#   published port.
+# - Throwaway credentials, generated at run time. No secrets, no real
+#   cloud credentials, local state only.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'terraform/**'
+      - 'ci/terraform-floci/**'
+      - 'scripts/terraform-floci.sh'
+      - '.github/workflows/terraform-floci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'terraform/**'
+      - 'ci/terraform-floci/**'
+      - 'scripts/terraform-floci.sh'
+      - '.github/workflows/terraform-floci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform-floci:
+    # Never runs in the private Enterprise repository (no Actions minutes).
+    if: github.repository == 'NX1X/NETMapper'
+    name: Terraform ${{ matrix.cloud }} (emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        cloud: [aws, azure, gcp, oci]
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+          disable-sudo: false
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # The runner image has no Terraform. Download the official release
+      # from HashiCorp and check it against a pinned SHA-256. The checksum
+      # comes from terraform_1.17.3_SHA256SUMS, whose signature was checked
+      # with the HashiCorp release key (fingerprint
+      # C874 011F 0AB4 0511 0D02 1055 3436 5D94 72D7 468F).
+      # To bump: change both values in one commit and say why.
+      - name: Install Terraform
+        env:
+          TF_VERSION: 1.17.3
+          TF_SHA256: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/terraform.zip"
+          curl -fsSL --retry 3 --max-time 120 -o "$zip" \
+            "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
+          echo "${TF_SHA256}  $zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          unzip -q -o "$zip" terraform -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/terraform" version
+
+      - name: Run the module against the emulator
+        env:
+          CLOUD: ${{ matrix.cloud }}
+        run: scripts/terraform-floci.sh "$CLOUD"

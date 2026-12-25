@@ -17,7 +17,7 @@
 | App Service subnet | `azurerm_subnet` | `10.0.2.0/24`; delegated to App Service for VNet integration. |
 | Network Security Group | `azurerm_network_security_group` | On the PostgreSQL subnet. Inbound TCP 80 + 443 from Internet; egress unrestricted. |
 | Private DNS Zone | `azurerm_private_dns_zone` | Required for PostgreSQL VNet integration. |
-| PostgreSQL Flexible Server 18 | `azurerm_postgresql_flexible_server` | Standard_B2s; 32 GB storage; VNet-integrated (no public access). |
+| PostgreSQL Flexible Server 18 | `azurerm_postgresql_flexible_server` | B_Standard_B2s (Burstable); 32 GB storage; VNet-integrated (no public access). |
 | PostgreSQL database | `azurerm_postgresql_flexible_server_database` | Named `netmapper`. |
 | Key Vault (standard) | `azurerm_key_vault` | Stores the encryption key, JWT secret and Postgres password. Docker Hub credentials only if you set them. |
 | App Service Plan (Linux P1v2) | `azurerm_service_plan` | Runs the backend. |

@@ -40,9 +40,9 @@ variable "postgres_admin_username" {
 }
 
 variable "postgres_sku" {
-  description = "PostgreSQL Flexible Server SKU name."
+  description = "PostgreSQL Flexible Server SKU name, with the tier prefix (B_, GP_ or MO_), for example B_Standard_B2s."
   type        = string
-  default     = "Standard_B2s"
+  default     = "B_Standard_B2s"
 }
 
 variable "postgres_storage_mb" {

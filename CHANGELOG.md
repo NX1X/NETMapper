@@ -224,6 +224,20 @@ version number means and how deprecations work.
   - A user whose role cannot do a step sees where to look instead, as the
     Welcome dialog did for viewers.
 
+- **Dev and CI: Terraform check against local cloud emulators.** The new
+  `scripts/terraform-floci.sh` runs `terraform init`, `plan`, `apply` and
+  `destroy` for the AWS, Azure, GCP and OCI modules against the Floci
+  emulators, with no cloud account. It checks that each module plans and
+  that its PostgreSQL resource asks for version 18. The emulators run in
+  mock mode, pinned by digest, on an internal Docker network with no route
+  out. All credentials are throwaway values. The new workflow
+  `terraform-floci.yml` runs it for each cloud on changes under
+  `terraform/`. It is not a required check. Some resources are plan only
+  because the emulators do not support them, for example the OCI database
+  on PostgreSQL 18. See `docs/development/terraform-floci.md` for what each
+  cloud covers and what the check does not prove. Nothing changes in the
+  product images or the shipped compose files.
+
 - **Scan some switches only: `switch_ids` on `POST /scan`.** The optional
   body `{"switch_ids": [3, 7]}` limits a manual scan to these switches.
   No body or an empty list scans all active switches, as before.
@@ -281,6 +295,11 @@ version number means and how deprecations work.
     Compose and the workflows pass it.
 
 ### Fixed
+
+- **Terraform Azure: the default PostgreSQL SKU was not valid.** The default
+  `postgres_sku = "Standard_B2s"` failed the azurerm plan check ("is not a
+  valid sku name"). The default is now `B_Standard_B2s`, with the tier prefix
+  the provider needs. A custom value needs the prefix too (`B_`, `GP_` or `MO_`).
 
 - **The help panel linked to website pages that do not exist.** "Open the
   docs" in the help panel opened `/docs/<page>` on the website, for example
