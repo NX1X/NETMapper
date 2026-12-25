@@ -273,6 +273,17 @@ export const FEATURE_HINTS = {
     guide: userGuide('Advanced settings', 'advanced-settings'),
     troubleshooting: troubleshooting('10-prometheus-cannot-scrape-metrics'),
   },
+  updates: {
+    title: 'Updates',
+    text:
+      'This page shows whether a newer NETMapper release exists, with its release notes and the values for scripts/upgrade.sh. NETMapper does not install the update itself: you run the upgrade on the server.',
+    guide: userGuide('Updates', 'updates'),
+    troubleshooting: {
+      label: 'Upgrade guide: rollback',
+      path: 'operations/upgrade.md',
+      anchor: 'rollback',
+    },
+  },
   tools: {
     title: 'Network tools',
     text:
@@ -395,5 +406,17 @@ export const PAGE_HELP: Record<string, PageHelp> = {
       'Delete a schedule that is no longer needed',
     ],
     guide: FEATURE_HINTS.schedules.guide,
+  },
+  updates: {
+    title: 'Updates',
+    description:
+      'The Updates page shows the running version, the latest release and its release notes. When an update exists, it shows the upgrade steps with the four release.env values. NETMapper never runs the upgrade itself.',
+    commonTasks: [
+      'Check if a newer release exists with "Check now"',
+      'Read the release notes and any Breaking warning',
+      'Copy the release.env values for scripts/upgrade.sh',
+      'Open the upgrade guide',
+    ],
+    guide: { path: 'operations/upgrade.md', anchor: 'update-from-the-ui' },
   },
 };

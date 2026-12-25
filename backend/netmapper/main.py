@@ -7659,6 +7659,7 @@ ROUTE_PERMISSIONS: Dict[str, str] = {
     "GET /tools/traceroute": "tools:run",
     "POST /tools/{kind}/runs": "tools:run",
     "GET /update-check": "user",
+    "POST /update-check/refresh": "admin",
 }
 
 # GET routes that still need a write scope on an API token: the active
@@ -11462,8 +11463,66 @@ def get_update_check(
         ``{result, checked_at, current_version}`` where ``result`` is
         ``{latest_version, release_url, release_notes, is_newer}`` or null
         when no check has completed yet or the last check failed.
+
+        Admins also get ``enabled``, ``error``, ``details`` (latest GitHub
+        release: date, URL, capped notes, Breaking flag, skipped versions
+        and the validated release.env values), ``details_error``,
+        ``refresh_cooldown_seconds`` and ``next_refresh_at`` for the Updates
+        page. The app never runs the upgrade itself.
     """
-    return _update_check.get_cached_result()
+    from netmapper.auth import _is_admin  # noqa: PLC0415
+
+    return _update_check.get_cached_result(include_details=_is_admin(current_user))
+
+
+@app.post(
+    "/update-check/refresh",
+    tags=["system"],
+    summary="Run the update check now (admin)",
+    dependencies=[Depends(require_csrf)],
+    responses={
+        409: {"description": "The update check is turned off"},
+        429: {"description": "A manual check ran less than a minute ago"},
+    },
+)
+def refresh_update_check(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Re-run the update check now ("Check now" on the Updates page).
+
+    Admin-only and CSRF-gated. One manual run per
+    ``MANUAL_REFRESH_COOLDOWN_SECONDS`` (429 with Retry-After within it).
+    409 when a plugin turned the check off. Writes an audit row. Returns the
+    same admin shape as ``GET /update-check``.
+    """
+    try:
+        body = _update_check.refresh_now()
+    except _update_check.UpdateCheckDisabled:
+        raise HTTPException(status_code=409, detail="The update check is turned off.")
+    except _update_check.RefreshCooldown as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="A check ran a moment ago. Try again shortly.",
+            headers={"Retry-After": str(exc.retry_after)},
+        )
+    details = body.get("details") or {}
+    write_audit(
+        db,
+        actor=current_user,
+        action="update_check.refresh",
+        target_type="system",
+        context={
+            "latest_version": details.get("latest_version"),
+            "is_newer": details.get("is_newer"),
+            "failed": body.get("error") is not None
+            or body.get("details_error") is not None,
+        },
+        request_ip=_client_ip(request),
+    )
+    db.commit()
+    return body
 
 
 # ============================================

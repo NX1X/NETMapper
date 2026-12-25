@@ -155,9 +155,22 @@ function AppInner() {
       // Fire the update-check once after successful auth.
       // ONE check per app load; the backend re-caches daily.
       try {
+        // The answer is an envelope: {result, checked_at, ...}. Admins also
+        // get the GitHub release details, which win when present.
         const uc = await updateCheckApi.get();
-        if (uc && uc.is_newer) {
-          setUpdateCheck(uc);
+        const checkedAt = uc?.checked_at ?? '';
+        if (uc?.details) {
+          if (uc.details.is_newer) {
+            setUpdateCheck({
+              latest_version: uc.details.latest_version,
+              release_url: uc.details.release_url,
+              release_notes: '',
+              is_newer: true,
+              checked_at: checkedAt,
+            });
+          }
+        } else if (uc?.result?.is_newer) {
+          setUpdateCheck({ ...uc.result, checked_at: checkedAt });
         }
       } catch (err) {
         // Non-fatal for the auth flow, but surface it so future silent
@@ -380,6 +393,14 @@ function AppInner() {
         return (
           <Suspense fallback={<RouteFallback />}>
             <Tools />
+          </Suspense>
+        );
+      // Updates (admin-only): the Settings > Updates sub-tab.
+      case 'updates':
+        if (!isAdminUser(user)) return <AdminOnlyNotice />;
+        return (
+          <Suspense fallback={<RouteFallback />}>
+            <Settings initialTab="updates" hashRouted userRole={user?.role} />
           </Suspense>
         );
       // Settings is the home for what used to be five

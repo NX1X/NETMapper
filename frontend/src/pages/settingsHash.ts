@@ -14,6 +14,7 @@ export type SettingsTab =
   | 'ai'
   | 'telemetry'
   | 'advanced'
+  | 'updates'
   | 'admin'
   | 'help'
   | 'about';
@@ -29,6 +30,7 @@ export const SETTINGS_HASH_MAP: Record<string, SettingsTab> = {
   'ai-settings': 'ai',
   'telemetry-settings': 'telemetry',
   'advanced-settings': 'advanced',
+  'updates': 'updates',
   'admin': 'admin',
   'help': 'help',
 };

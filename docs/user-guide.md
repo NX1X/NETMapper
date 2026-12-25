@@ -197,6 +197,23 @@ the `.env` file is the start value. A value saved here wins over it.
 
 All variables: [Configuration](configuration.md).
 
+## Updates
+
+**Settings > Updates** shows admins whether a newer NETMapper release
+exists. The **Update available** chip in the top bar opens it too.
+
+- The page shows the running and the latest version, the release date, the
+  release notes and a link to the release on GitHub.
+- A red warning appears when the release has Breaking upgrade notes.
+- If you skip versions, the page lists them. Read the notes of each one.
+- The upgrade steps show the four `release.env` values to copy for
+  `scripts/upgrade.sh`.
+- **Check now** runs the check again, at most once per minute.
+
+NETMapper does not run the upgrade itself. You run it on the server. A
+one-click update is planned for a later version. Steps:
+[Update from the UI](operations/upgrade.md#update-from-the-ui).
+
 ## Network tools
 
 The network tools run DNS lookup, ping, traceroute, port scan and an MTU

@@ -66,6 +66,8 @@ const VALID_PAGES = new Set<string>([
   'profile',
   'organization',
   'scan-diff',
+  // Settings > Updates (admin-only, release details and upgrade steps)
+  'updates',
   // Self-service password recovery (pre-auth, no license gate)
   'auth/forgot-password',
   'auth/reset-password',

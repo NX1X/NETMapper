@@ -6,6 +6,41 @@ migrations, verify. Rollback reverts to the backup if something goes wrong.
 
 ---
 
+## Update from the UI
+
+Admins see new releases in the app: **Settings > Updates** (`#/updates`).
+When an update exists, the **Update available** chip in the top bar also
+opens this page for admins.
+
+The page shows:
+
+- the running version and the latest release, with its date and a link to
+  the release on GitHub;
+- the status: up to date, update available, check off, or check failed
+  with the reason;
+- the release notes of the latest release;
+- a warning when the release notes have Breaking upgrade notes;
+- the versions that you skip, if any. Read the release notes of each one
+  before you upgrade;
+- the upgrade steps, with the four `release.env` values of the latest
+  release (version and three digests) to copy.
+
+**Check now** runs the check again. One manual check per minute is
+allowed, and each one is written to the audit log.
+
+The app does not run the upgrade. It has no access to Docker or to a shell
+on the host. Run the steps on the server yourself, as described in
+[Run the upgrade](#run-the-upgrade). A one-click update is planned for a
+later version.
+
+The app reads the release details from GitHub (`api.github.com` and the
+release asset of `github.com`), over HTTPS only. It keeps only valid
+values: a version such as `0.4.0` and digests of the form `sha256:` and 64
+hex digits. When the update check is off for an install, the page shows
+**Update check off** and the app makes no request.
+
+---
+
 ## Upgrade from 0.1.x to 0.2.0
 
 0.2.0 moves the database from PostgreSQL 16 to PostgreSQL 18.7. The

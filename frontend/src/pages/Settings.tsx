@@ -43,6 +43,7 @@ import { Schedules } from './Schedules';
 import { AlertingSettings } from './AlertingSettings';
 import { LogSettings } from './LogSettings';
 import { AdvancedSettings } from './AdvancedSettings';
+import { Updates } from './Updates';
 import { Admin } from './Admin';
 import { Help } from './Help';
 import { DhcpSources } from './DhcpSources';
@@ -294,6 +295,14 @@ const TABS: TabDef[] = [
       'retention threshold anomaly reachability probe password policy scheduler ' +
       'session lifetime jwt expiry metrics token prometheus',
     render: () => <AdvancedSettings />,
+  },
+  {
+    value: 'updates',
+    label: 'Updates',
+    adminOnly: true,
+    section: 'Admin',
+    keywords: 'update upgrade new version release notes digest breaking backup',
+    render: () => <Updates />,
   },
   {
     value: 'admin',

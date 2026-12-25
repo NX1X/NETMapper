@@ -1137,13 +1137,54 @@ export interface AIConfigPatchInput {
   is_active?: boolean;
 }
 
-// GET /update-check response (null when no check has completed yet)
+// The `result` of GET /update-check (null when no check has completed yet),
+// plus the envelope's checked_at. Drives the AppBar update chip.
 export interface UpdateCheckResult {
   latest_version: string;
   release_url: string;
   release_notes: string;
   is_newer: boolean;
   checked_at: string;
+}
+
+/** The four release.env keys that scripts/upgrade.sh takes. */
+export type ReleaseEnvKey =
+  | 'NETMAPPER_VERSION'
+  | 'NETMAPPER_BACKEND_DIGEST'
+  | 'NETMAPPER_FRONTEND_DIGEST'
+  | 'NETMAPPER_POSTGRES_DIGEST';
+
+/** Latest GitHub release, as GET /update-check gives it to admins. */
+export interface UpdateReleaseDetails {
+  latest_version: string;
+  is_newer: boolean;
+  release_date: string | null;
+  release_url: string;
+  /** Markdown, capped by the server. */
+  release_notes: string;
+  release_notes_truncated: boolean;
+  breaking: boolean;
+  /** Published versions between the running and the latest one, oldest first. */
+  skipped_versions: string[];
+  /** False when older skipped versions may be missing from the list. */
+  skipped_versions_complete: boolean;
+  /** Validated values only; a missing key failed validation. */
+  release_env: Partial<Record<ReleaseEnvKey, string>>;
+  release_env_error: string | null;
+}
+
+/** GET /update-check and POST /update-check/refresh. The optional fields
+ *  are sent to admins only. */
+export interface UpdateCheckResponse {
+  result: Omit<UpdateCheckResult, 'checked_at'> | null;
+  checked_at: string | null;
+  current_version: string;
+  enabled?: boolean;
+  error?: string | null;
+  details?: UpdateReleaseDetails | null;
+  details_error?: string | null;
+  refresh_cooldown_seconds?: number;
+  next_refresh_at?: string | null;
 }
 
 // ============================================================
