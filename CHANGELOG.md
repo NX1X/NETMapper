@@ -228,8 +228,33 @@ version number means and how deprecations work.
   Statistics and the Dashboard now use the theme's text and paper colours:
   the series colours on a white panel failed the text contrast check, and
   in dark mode the label was light text on white.
+- **Feature hints, with the guides bundled in the app.** A "?" next to the
+  title of the main pages opens a small card. It says in two sentences what
+  the page does, and links to its guide and to troubleshooting. The pages
+  are Dashboard, Switches, the switch page, Devices, Topology, Statistics,
+  Alerts, Schedules, Alerting settings, DHCP sources, SSH host keys, the
+  Admin console, Advanced settings and Network tools.
+  - The guides ship in the image. The build copies every `docs/**/*.md`
+    file into the app, and nginx serves them under `/help/docs/`. A new
+    guide viewer shows them, so the guides match the version you run and
+    work without internet access. "Open online" opens the same file on
+    GitHub at the release tag.
+  - The new `docs/user-guide.md` has one section for each page.
+  - The card is keyboard accessible: Escape closes it, and focus returns to
+    the "?" button. Every role sees it. The help panel button now shows a
+    book icon, so it does not look like the "?".
+  - All texts and links live in `frontend/src/data/page-help.ts`. A test
+    checks that every link names an existing file and heading.
+  - Image builds need `docs/` as a named build context:
+    `docker build --build-context docs=docs -f frontend/Dockerfile frontend`.
+    Compose and the workflows pass it.
 
 ### Fixed
+
+- **The help panel linked to website pages that do not exist.** "Open the
+  docs" in the help panel opened `/docs/<page>` on the website, for example
+  `/docs/dashboard`, which returns "not found". It now opens the guide for
+  the page from the guides bundled in the app.
 
 - **The hourly scan limit counted each manual scan twice.** A manual scan
   wrote a `scan.trigger` audit row when the user asked for it and another
