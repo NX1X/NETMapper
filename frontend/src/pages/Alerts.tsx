@@ -43,6 +43,7 @@ import { RelativeDate } from '../components/RelativeDate';
 import { EmptyState } from '../components/EmptyState';
 import { TruncatedCell } from '../components/TruncatedCell';
 import { PageSettingsLink } from '../components/PageSettingsLink';
+import { FeatureHint } from '../components/FeatureHint';
 import { AlertCardList } from '../components/AlertCardList';
 import { PrintButton } from '../components/print/PrintButton';
 import { PrintTable } from '../components/print/PrintTable';
@@ -485,9 +486,12 @@ export const Alerts: React.FC = () => {
           alignItems: "center",
           mb: 3
         }}>
-        <Typography variant="h4" component="h1">
-          Alerts
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography variant="h4" component="h1">
+            Alerts
+          </Typography>
+          <FeatureHint hint="alerts" />
+        </Box>
         <Box
           data-no-print="true"
           sx={{

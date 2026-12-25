@@ -240,7 +240,7 @@ version number means and how deprecations work.
   line says "NETMapper <version>, printed <date>" and the organisation
   name. The new **Inventory report** (Dashboard button) shows the counts,
   the switch list, the last scan time and the open alerts on one page. See
-  "Print and PDF" in `docs/features.md`. No new dependency.
+  "Print and PDF" in `docs/user-guide.md`. No new dependency.
 - **Dashboard and Alerts on a phone.** At phone width (360 to 430 px) the
   Dashboard shows the KPI tiles in two columns, and each chart becomes a
   short list with counts. Alerts show as cards with the severity word and
@@ -248,8 +248,33 @@ version number means and how deprecations work.
   are buttons with 44 px targets, with no swiping. The top bar fits
   without the theme word, and nothing scrolls sideways. Desktop is
   unchanged.
+- **Feature hints, with the guides bundled in the app.** A "?" next to the
+  title of the main pages opens a small card. It says in two sentences what
+  the page does, and links to its guide and to troubleshooting. The pages
+  are Dashboard, Switches, the switch page, Devices, Topology, Statistics,
+  Alerts, Schedules, Alerting settings, DHCP sources, SSH host keys, the
+  Admin console, Advanced settings and Network tools.
+  - The guides ship in the image. The build copies every `docs/**/*.md`
+    file into the app, and nginx serves them under `/help/docs/`. A new
+    guide viewer shows them, so the guides match the version you run and
+    work without internet access. "Open online" opens the same file on
+    GitHub at the release tag.
+  - The new `docs/user-guide.md` has one section for each page.
+  - The card is keyboard accessible: Escape closes it, and focus returns to
+    the "?" button. Every role sees it. The help panel button now shows a
+    book icon, so it does not look like the "?".
+  - All texts and links live in `frontend/src/data/page-help.ts`. A test
+    checks that every link names an existing file and heading.
+  - Image builds need `docs/` as a named build context:
+    `docker build --build-context docs=docs -f frontend/Dockerfile frontend`.
+    Compose and the workflows pass it.
 
 ### Fixed
+
+- **The help panel linked to website pages that do not exist.** "Open the
+  docs" in the help panel opened `/docs/<page>` on the website, for example
+  `/docs/dashboard`, which returns "not found". It now opens the guide for
+  the page from the guides bundled in the app.
 
 - **The hourly scan limit counted each manual scan twice.** A manual scan
   wrote a `scan.trigger` audit row when the user asked for it and another

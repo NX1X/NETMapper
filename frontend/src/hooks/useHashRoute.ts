@@ -56,6 +56,8 @@ const VALID_PAGES = new Set<string>([
   'telemetry-settings',
   // Legal documents
   'legal',
+  // In-app guides (bundled docs/, pages/Docs.tsx)
+  'docs',
   // Per-switch detail (switch id carried in App.tsx switchDetailId state)
   'switch-detail',
   // Self-service password recovery (pre-auth, no license gate)

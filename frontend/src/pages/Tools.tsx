@@ -32,6 +32,7 @@ import {
 // for scripts / curl probes; this page does not use them.
 import { useToolRun } from '../hooks/useToolRun';
 import { ToolRunsPanel } from '../components/ToolRunsPanel';
+import { FeatureHint } from '../components/FeatureHint';
 import type {
   ToolsDnsResult,
   ToolsPingResult,
@@ -657,9 +658,12 @@ export const Tools: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" sx={{ mb: 1 }}>
-        Network Tools
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+        <Typography variant="h4" component="h1">
+          Network Tools
+        </Typography>
+        <FeatureHint hint="tools" />
+      </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
         Diagnostic utilities run from the NETMapper server. Results reflect the
         network path from the server, not the browser. Runs go to a

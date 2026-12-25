@@ -44,6 +44,7 @@ import { PortTrafficPanel } from '../components/PortTrafficPanel';
 import { SwitchHealthPanel } from '../components/SwitchHealthPanel';
 import { HostKeyErrorAlert } from '../components/HostKeyErrorAlert';
 import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
+import { FeatureHint } from '../components/FeatureHint';
 import { SSH_HOST_KEY_PANEL_ID } from '../utils/sshHostKey';
 import type { Switch, PortEntry, Neighbor } from '../types';
 import type { StartScanOptions } from '../hooks/useStartScan';
@@ -387,9 +388,12 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
             <ArrowBackIcon />
           </IconButton>
         </Tooltip>
-        <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
-          {sw.name}
-        </Typography>
+        <Box sx={{ flexGrow: 1, display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+          <Typography variant="h4" component="h1">
+            {sw.name}
+          </Typography>
+          <FeatureHint hint="switch-detail" />
+        </Box>
         <Box
           sx={{
             display: "flex",
