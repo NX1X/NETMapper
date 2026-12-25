@@ -10,7 +10,7 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-27
+## [0.3.0] - 2026-12-25
 
 0.3.0 gives the whole web app a new look: new colours, fonts, buttons,
 tables, charts and Topology. A first-run guide leads new users through
