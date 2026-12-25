@@ -35,6 +35,7 @@ import {
 } from '@mui/icons-material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { legalApi, ApiError } from '../services/api';
+import { MONO_CLASS } from '../theme/tokens';
 import { usePolling } from '../hooks/usePolling';
 import { useToast } from '../hooks/useToast';
 import { RelativeDate } from '../components/RelativeDate';
@@ -331,7 +332,7 @@ const acceptanceColumns: GridColDef[] = [
     width: 180,
     renderCell: (params) => <RelativeDate value={params.value as string} />,
   },
-  { field: 'accepted_ip', headerName: 'IP', width: 160, valueGetter: (v) => v ?? '-' },
+  { field: 'accepted_ip', headerName: 'IP', width: 160, cellClassName: MONO_CLASS, valueGetter: (v) => v ?? '-' },
 ];
 
 // ---- Main page ----

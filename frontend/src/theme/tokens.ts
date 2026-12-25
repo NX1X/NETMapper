@@ -143,6 +143,14 @@ export const FONT = {
   mono: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
 } as const;
 
+/**
+ * Class name for data in the mono face (MAC, IP, port, serial, fingerprint).
+ * The baseline styles it; use it where `variant="mono"` or
+ * `sx={{ typography: 'mono' }}` does not fit, such as a DataGrid
+ * `cellClassName`.
+ */
+export const MONO_CLASS = 'nm-mono';
+
 /** The only spacing steps, in px. */
 export const SPACE = [4, 8, 12, 16, 24, 32] as const;
 

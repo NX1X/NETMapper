@@ -511,7 +511,7 @@ const TelemetrySettingsPage: React.FC<TelemetrySettingsPageProps> = ({
           }}>
           <NeverSentIcon color="error" fontSize="small" />
           <Typography variant="subtitle2" sx={{
-            color: "error.dark"
+            color: "error.main"
           }}>
             What we NEVER send
           </Typography>

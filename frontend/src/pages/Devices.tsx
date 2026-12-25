@@ -554,7 +554,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
                   alignItems: "flex-start"
                 }}>
                 <Box>
-                  <Typography variant="subtitle2" sx={{ fontFamily: 'monospace' }}>
+                  <Typography variant="mono" component="div" sx={{ fontWeight: 600 }}>
                     {device.mac_address}
                   </Typography>
                   <Typography variant="body2" sx={{

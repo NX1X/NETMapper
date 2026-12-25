@@ -33,6 +33,7 @@ import {
 } from '@mui/icons-material';
 import { formatDistanceToNow } from 'date-fns';
 import { toolsApi } from '../services/api';
+import { FONT } from '../theme/tokens';
 import { usePolling } from '../hooks/usePolling';
 import type { ToolRun, ToolKind, ToolRunStatus } from '../types';
 
@@ -89,7 +90,7 @@ const ToolRunRow: React.FC<{ run: ToolRun }> = ({ run }) => {
           <Chip
             size="small"
             label={run.tool_kind}
-            sx={{ fontFamily: 'monospace', minWidth: 80 }}
+            sx={{ fontFamily: FONT.mono, minWidth: 80 }}
           />
           <Chip
             size="small"
@@ -143,7 +144,6 @@ const ToolRunRow: React.FC<{ run: ToolRun }> = ({ run }) => {
               overflow: 'auto',
               maxHeight: 280,
               fontSize: '0.75rem',
-              fontFamily: 'monospace',
               whiteSpace: 'pre-wrap',
             }}
           >

@@ -16,7 +16,6 @@ import {
   AlertTitle,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -40,10 +39,10 @@ import {
 import { sshHostKeyApi } from '../services/api';
 import type { SshHostKey } from '../types';
 import { RelativeDate } from './RelativeDate';
+import { FONT } from '../theme/tokens';
+import { SshHostKeyStateChip } from './SshHostKeyStatusChip';
 import {
   SSH_HOST_KEY_PANEL_ID,
-  STATUS_COLOR,
-  STATUS_LABEL,
   TRUST_SOURCE_LABEL,
   hostKeyActionError,
   pendingFingerprintFrom,
@@ -71,7 +70,12 @@ interface SshHostKeyPanelProps {
 
 type DialogKind = 'trust' | 'forget' | 'fetch' | null;
 
-const monoSx = { fontFamily: 'monospace', wordBreak: 'break-all' } as const;
+// Endpoints and fingerprints in the theme mono face (IBM Plex Mono).
+const monoSx = {
+  fontFamily: FONT.mono,
+  fontVariantLigatures: 'none',
+  wordBreak: 'break-all',
+} as const;
 
 const Fingerprint: React.FC<{ value: string; testId?: string }> = ({ value, testId }) => {
   const [copied, setCopied] = useState(false);
@@ -288,12 +292,7 @@ export const SshHostKeyPanel: React.FC<SshHostKeyPanelProps> = ({
         <Typography variant="h6" component="h2" sx={{ flexGrow: 1 }}>
           SSH host key
         </Typography>
-        <Chip
-          size="small"
-          label={STATUS_LABEL[key.status] ?? key.status}
-          color={STATUS_COLOR[key.status] ?? 'default'}
-          data-testid="ssh-host-key-status"
-        />
+        <SshHostKeyStateChip status={key.status} data-testid="ssh-host-key-status" />
       </Box>
 
       {notice && (

@@ -534,8 +534,9 @@ class TestMovedReadersStillHonourEnv:
         assert scheduler.is_enabled() is True
         monkeypatch.setenv("NETMAPPER_SCHEDULER_ENABLED", "false")
         assert scheduler.is_enabled() is False
+        # Unset: the registry default, on.
         monkeypatch.delenv("NETMAPPER_SCHEDULER_ENABLED", raising=False)
-        assert scheduler.is_enabled() is False
+        assert scheduler.is_enabled() is True
 
 
 # ---------------------------------------------------------------------------

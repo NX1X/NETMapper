@@ -24,6 +24,7 @@ import {
   Typography,
 } from '@mui/material';
 import { EmptyState } from '../components/EmptyState';
+import { StatCard } from '../components/StatCard';
 import {
   BarChart,
   Bar,
@@ -100,28 +101,15 @@ const InventorySection: React.FC = () => {
           mb: 3,
           flexWrap: "wrap"
         }}>
-        <Paper sx={{ p: 2, flex: 1, minWidth: 160 }}>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>Total devices</Typography>
-          <Typography variant="h4">{data.summary.total}</Typography>
-        </Paper>
-        <Paper sx={{ p: 2, flex: 1, minWidth: 160 }}>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>Active</Typography>
-          <Typography variant="h4" sx={{
-            color: "success.main"
-          }}>{data.summary.active}</Typography>
-        </Paper>
-        <Paper sx={{ p: 2, flex: 1, minWidth: 160 }}>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>Inactive</Typography>
-          <Typography variant="h4" sx={{
-            color: "error.main"
-          }}>{data.summary.inactive}</Typography>
-        </Paper>
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <StatCard title="Total devices" value={data.summary.total} />
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <StatCard title="Active" value={data.summary.active} />
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <StatCard title="Inactive" value={data.summary.inactive} />
+        </Box>
       </Stack>
       {/* Churn timeline */}
       <Paper sx={{ p: 2, mb: 3, height: 'clamp(380px, 50vh, 600px)' }}>
@@ -345,18 +333,12 @@ const AlertsSection: React.FC = () => {
           mb: 3,
           flexWrap: "wrap"
         }}>
-        <Paper sx={{ p: 2, flex: 1, minWidth: 160 }}>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>Alerts last 14 days</Typography>
-          <Typography variant="h4">{totalAlerts}</Typography>
-        </Paper>
-        <Paper sx={{ p: 2, flex: 1, minWidth: 160 }}>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>MTTR (mean time to ack)</Typography>
-          <Typography variant="h4">{formatMttr(data.mttr_seconds)}</Typography>
-        </Paper>
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <StatCard title="Alerts last 14 days" value={totalAlerts} />
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <StatCard title="MTTR (mean time to ack)" value={formatMttr(data.mttr_seconds)} />
+        </Box>
       </Stack>
       <Paper sx={{ p: 2, mb: 3, height: 400 }}>
         <Typography variant="h6" sx={{

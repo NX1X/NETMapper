@@ -8,7 +8,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -31,11 +30,19 @@ import { DeleteOutlined as ForgetIcon, Refresh as RefreshIcon } from '@mui/icons
 import { sshHostKeyApi } from '../services/api';
 import type { SshHostKey } from '../types';
 import { RelativeDate } from './RelativeDate';
-import { STATUS_COLOR, STATUS_LABEL, hostKeyActionError } from '../utils/sshHostKey';
+import { hostKeyActionError } from '../utils/sshHostKey';
+import { FONT } from '../theme/tokens';
+import { SshHostKeyStateChip } from './SshHostKeyStatusChip';
 
 type StatusFilter = '' | 'trusted' | 'changed' | 'unknown';
 
-const monoSx = { fontFamily: 'monospace', fontSize: '0.8rem', wordBreak: 'break-all' } as const;
+// Endpoints and fingerprints in the theme mono face (IBM Plex Mono).
+const monoSx = {
+  fontFamily: FONT.mono,
+  fontSize: '0.8125rem',
+  fontVariantLigatures: 'none',
+  wordBreak: 'break-all',
+} as const;
 
 export const SshHostKeysAdmin: React.FC = () => {
   const [rows, setRows] = useState<SshHostKey[] | null>(null);
@@ -174,11 +181,7 @@ export const SshHostKeysAdmin: React.FC = () => {
                   {k.host}:{k.port}
                 </TableCell>
                 <TableCell>
-                  <Chip
-                    size="small"
-                    label={STATUS_LABEL[k.status] ?? k.status}
-                    color={STATUS_COLOR[k.status] ?? 'default'}
-                  />
+                  <SshHostKeyStateChip status={k.status} />
                 </TableCell>
                 <TableCell>
                   {k.fingerprint_sha256 ? (

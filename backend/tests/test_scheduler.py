@@ -2,8 +2,9 @@
 
 Covers:
 
-* The BackgroundScheduler does NOT start when ``NETMAPPER_SCHEDULER_ENABLED``
-  is unset or false (the binding rule for the pytest suite).
+* ``NETMAPPER_SCHEDULER_ENABLED`` decides whether scan schedules fire. It is
+  on by default; conftest sets it to false for the suite. The scheduler
+  itself does NOT start while ``NETMAPPER_TESTING`` is set.
 * ``scheduler.register_switch`` / ``unregister_switch`` mutate the scheduler
   job list as expected (we do NOT actually ``start()`` the scheduler so no
   background thread runs).
@@ -33,8 +34,14 @@ from netmapper.database import AuditLog, ScanHistory, ScanSchedule, Switch
 
 @pytest.mark.unit
 class TestSchedulerStartGate:
-    def test_is_enabled_default_false(self, monkeypatch):
+    def test_is_enabled_default_true(self, monkeypatch):
+        """Scheduled scans are on by default. conftest sets the variable to
+        false for the suite, so delete it to see the registry default."""
         monkeypatch.delenv(scan_scheduler.ENV_SCHEDULER_ENABLED, raising=False)
+        assert scan_scheduler.is_enabled() is True
+
+    def test_suite_runs_with_scheduled_scans_off(self):
+        """conftest keeps scheduled scans off for the whole run."""
         assert scan_scheduler.is_enabled() is False
 
     def test_is_enabled_false_when_env_is_false(self, monkeypatch):
@@ -64,7 +71,7 @@ class TestSchedulerStartGate:
         through ``_start_scheduler_as_leader``, patched here so no real
         background thread is created.
         """
-        monkeypatch.delenv(scan_scheduler.ENV_SCHEDULER_ENABLED, raising=False)
+        monkeypatch.setenv(scan_scheduler.ENV_SCHEDULER_ENABLED, "false")
         monkeypatch.delenv(scan_scheduler.ENV_TESTING, raising=False)
         started = []
         monkeypatch.setattr(

@@ -25,7 +25,10 @@ import {
 } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
+  ArrowDownward as PortDownIcon,
+  ArrowUpward as PortUpIcon,
   Edit as EditIcon,
+  RemoveCircleOutlineOutlined as PortOtherIcon,
   PlayArrow as ScanIcon,
   Terminal as TerminalIcon,
 } from '@mui/icons-material';
@@ -54,12 +57,18 @@ function formatSpeed(mbps: number | null): string {
   return `${mbps} Mbps`;
 }
 
+// The word is the label; an arrow icon is the second cue, because up and
+// down have about the same luminance in the status colours.
 function operStatusChip(status: string) {
   const lower = status.toLowerCase();
-  if (lower === 'up') return <Chip label={status} color="success" size="small" />;
-  if (lower === 'down') return <Chip label={status} color="error" size="small" />;
+  if (lower === 'up') {
+    return <Chip icon={<PortUpIcon />} label={status} color="success" size="small" data-testid="oper-status-up" />;
+  }
+  if (lower === 'down') {
+    return <Chip icon={<PortDownIcon />} label={status} color="error" size="small" data-testid="oper-status-down" />;
+  }
   // lower_layer_down, testing, dormant, not_present etc.
-  return <Chip label={status} color="warning" size="small" />;
+  return <Chip icon={<PortOtherIcon />} label={status} color="warning" size="small" data-testid="oper-status-other" />;
 }
 
 // ---------------------------------------------------------------------------
@@ -105,7 +114,7 @@ const MetadataCard: React.FC<MetadataCardProps> = ({ sw }) => (
           <Typography variant="caption" sx={{
             color: "text.secondary"
           }}>IP Address</Typography>
-          <Typography variant="body1" sx={{ fontFamily: 'monospace' }}>{sw.ip_address}</Typography>
+          <Typography variant="mono" component="div" sx={{ fontSize: '0.9375rem' }}>{sw.ip_address}</Typography>
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <Typography variant="caption" sx={{
@@ -159,7 +168,7 @@ const PORT_COLUMNS: GridColDef<PortEntry>[] = [
     headerName: 'Name',
     flex: 1,
     minWidth: 120,
-    renderCell: (params) => <TruncatedCell value={params.value as string} />,
+    renderCell: (params) => <TruncatedCell value={params.value as string} mono />,
   },
   {
     field: 'oper_status',
@@ -231,7 +240,7 @@ const PortCards: React.FC<PortCardsProps> = ({ ports }) => {
                 justifyContent: "space-between",
                 alignItems: "flex-start"
               }}>
-              <Typography variant="subtitle2">{p.name}</Typography>
+              <Typography variant="mono" component="div" sx={{ fontWeight: 600 }}>{p.name}</Typography>
               {operStatusChip(p.oper_status)}
             </Box>
             <Divider sx={{ my: 0.5 }} />

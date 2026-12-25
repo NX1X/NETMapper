@@ -37,8 +37,8 @@ the API every few seconds.
 One uvicorn worker process serves both the API and the in-process
 APScheduler. Core runs as a single replica: the throttle and quiet-hours
 state is in memory and per process, and the scheduler is not shared.
-`NETMAPPER_SCHEDULER_ENABLED` controls whether persisted scan schedules
-are registered at startup. Core does not support active-active replicas.
+`NETMAPPER_SCHEDULER_ENABLED` (on by default) controls whether persisted
+scan schedules are registered at startup. Core does not support active-active replicas.
 
 Background work:
 
