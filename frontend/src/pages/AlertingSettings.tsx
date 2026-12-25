@@ -67,6 +67,7 @@ import type {
 import { ALERT_SEVERITIES, NOTIFICATION_CHANNEL_TYPES } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 import { AlertRuleDryRunDialog } from '../components/AlertRuleDryRunDialog';
+import { FeatureHint } from '../components/FeatureHint';
 import {
   buildEmailChannelConfig,
   emailFieldsFromConfig,
@@ -1323,11 +1324,12 @@ export const AlertingSettings: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" sx={{
-        mb: 3
-      }}>
-        Alerting Settings
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 3 }}>
+        <Typography variant="h4" component="h1">
+          Alerting Settings
+        </Typography>
+        <FeatureHint hint="alerting-settings" />
+      </Box>
       {/* Notification Channels */}
       <Box
         sx={{

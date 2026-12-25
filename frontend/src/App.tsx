@@ -26,6 +26,8 @@ const TwoFactorSetup = lazy(() =>
 // Admin/operator pages - lazy-loaded (infrequently visited).
 const RetiredAssets = lazy(() => import('./pages/RetiredAssets'));
 const AnomalyResults = lazy(() => import('./pages/AnomalyResults'));
+// In-app guides, opened from the "?" hints and the help panel.
+const Docs = lazy(() => import('./pages/Docs'));
 // Additional pages are lazy-loaded to reduce initial bundle.
 const Statistics = lazy(() =>
   import('./pages/Statistics').then((m) => ({ default: m.Statistics }))
@@ -452,6 +454,13 @@ function AppInner() {
         return (
           <Suspense fallback={<RouteFallback />}>
             <ScanDiff />
+          </Suspense>
+        );
+      // In-app guides (all signed-in users; the guides are public).
+      case 'docs':
+        return (
+          <Suspense fallback={<RouteFallback />}>
+            <Docs />
           </Suspense>
         );
       default: {
