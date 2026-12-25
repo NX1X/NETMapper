@@ -60,10 +60,11 @@ export async function listSwitches(api: Api): Promise<SwitchRow[]> {
  * Create a switch with the "mock" driver. Mock drivers never open SSH and
  * produce a handful of fake devices per scan, so the address is never
  * contacted. The name is unique per call so re-runs never collide.
+ * `deviceType` picks another mock driver (cisco_mock, aruba_mock, ...).
  */
 export async function createMockSwitch(
   api: Api,
-  opts: { name?: string; ip?: string } = {},
+  opts: { name?: string; ip?: string; deviceType?: string } = {},
 ): Promise<SwitchRow> {
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const body = {
@@ -72,7 +73,7 @@ export async function createMockSwitch(
     port: 22,
     username: 'e2e',
     password: 'e2e-not-used',
-    device_type: 'mock',
+    device_type: opts.deviceType ?? 'mock',
   };
   const res = await api.ctx.post('/switches', { headers: api.csrf, data: body });
   if (!res.ok()) throw new Error(`POST /switches -> ${res.status()} ${await res.text()}`);

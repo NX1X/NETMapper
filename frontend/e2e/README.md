@@ -150,7 +150,7 @@ locally.
 | `70-send-test-notification.spec.ts` | Channel types in the dialog; webhook channel + Send test round trip |
 | `80-admin-console.spec.ts` | All 7 tabs render; create, disable, delete a user |
 | `90-tools.spec.ts` | DNS / Ping / Traceroute / Port Scan / MTU kick off a run and settle |
-| `95-visual-snapshots.spec.ts` | Full-page screenshots of 10 screens in light and dark; no pixel assertions |
+| `95-visual-snapshots.spec.ts` | Full-page screenshots of 10 screens in light and dark, plus docs screenshots of a mock lab; no pixel assertions |
 | `axe-a11y.spec.ts` | axe-core on the login screen and 11 routes, in light and dark; fails on critical/serious violations |
 
 ## Light and dark mode
@@ -167,6 +167,15 @@ spec and the visual snapshot spec run each screen once per mode.
 are login, dashboard, devices, switches, switch-detail, topology,
 statistics, alerts, settings and admin. Clocks, dates and relative times
 ("5 minutes ago") are masked.
+
+The "docs screenshots" group writes `test-results/visual/docs-<name>.png`
+for `docs/screenshots/`. It builds a mock lab of six switches, scans it and
+fires one test alert, then captures the viewport with no masks. The screens
+are dashboard (light and dark), devices, switches, topology, alerts,
+Settings > Advanced, the first-run guide, the alert Why panel, the Ctrl+K
+palette, a feature hint card, the inventory report and the Dashboard on a
+390x844 phone. It removes the lab, the alert rule and the channel
+afterwards.
 
 The spec does not compare pixels. It fails only when a screen does not
 render. CI uploads the folder as the `visual-snapshots` artifact (kept 14
