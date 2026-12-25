@@ -19,6 +19,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SwitchDetail } from './SwitchDetail';
 import { ToastProvider } from '../components/ToastProvider';
+import { ADMIN, VIEWER, asUser } from '../test/permissions';
+import type { PermissionsUser } from '../contexts/permissionsContextValue';
 
 // SwitchDetail mounts PortHistoryTable + PortTrafficPanel,
 // and those (or downstream) use useToast. Wrap every render in
@@ -506,5 +508,45 @@ describe('<SwitchDetail />', () => {
 
     expect(onNavigate).toHaveBeenCalledWith('neighbors');
     expect(window.location.hash).toContain('switch_id=42');
+  });
+});
+
+describe('SwitchDetail - permissions', () => {
+  const renderAs = (user: PermissionsUser) => {
+    const Perm = asUser(user);
+    return rtlRender(
+      <ToastProvider>
+        <Perm>
+          <SwitchDetail
+            switchId={42}
+            onBack={noopSync}
+            onNavigate={noopSync}
+            onEdit={noopSync}
+            handleScan={noop}
+            scanning={false}
+          />
+        </Perm>
+      </ToastProvider>,
+    );
+  };
+
+  it('hides Edit credentials and Run port scan from a viewer', async () => {
+    setupPollingMock({ switchOverrides: { ssh_host_key_status: 'not_applicable' } });
+    renderAs(VIEWER);
+    await waitFor(() => {
+      expect(screen.getAllByText('core-sw-01').length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByRole('button', { name: /edit credentials/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /run port scan/i })).not.toBeInTheDocument();
+  });
+
+  it('shows Edit credentials and Run port scan to an admin', async () => {
+    setupPollingMock({ switchOverrides: { ssh_host_key_status: 'not_applicable' } });
+    renderAs(ADMIN);
+    await waitFor(() => {
+      expect(screen.getAllByText('core-sw-01').length).toBeGreaterThan(0);
+    });
+    expect(screen.getByRole('button', { name: /edit credentials/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /run port scan/i })).toBeInTheDocument();
   });
 });
