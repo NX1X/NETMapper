@@ -15,7 +15,8 @@ version number means and how deprecations work.
 0.3.0 gives the whole web app a new look: new colours, fonts, buttons,
 tables, charts and Topology. A first-run guide leads new users through
 the first steps. Ctrl+K searches switches, devices, ports, VLANs and
-alerts. Pages print cleanly, and each new alert says why it fired. To
+alerts. Pages print cleanly, and each new alert says why it fired.
+Alert rules now fire after each scan and send to their own channels. To
 upgrade, run `scripts/upgrade.sh` with the four values of this release.
 No credential rotation is needed.
 
@@ -34,6 +35,9 @@ No credential rotation is needed.
   context: `docker build --build-context docs=docs -f frontend/Dockerfile frontend`.
 - Terraform modules now create PostgreSQL 18, so back up first: OCI
   replaces an existing PostgreSQL 16 DB system, and its data is lost.
+- Alert rules that you created before now fire after each scan, so check
+  their channels and throttle first. A script that creates a rule with a
+  type outside `GET /alert-rule-types` now gets HTTP 422.
 - Migration `0060_scan_history_switch_ids` adds the column
   `scan_history.switch_ids`, and `scripts/upgrade.sh` runs it for you.
 

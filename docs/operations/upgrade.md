@@ -240,6 +240,9 @@ Other points to know for 0.3.0:
   `--build-context docs=docs`.
 - Terraform modules now create PostgreSQL 18. Back up first: OCI replaces
   an existing PostgreSQL 16 DB system, and its data is lost.
+- Alert rules that you created before now fire after each scan. Check
+  their channels and throttle first. A script that creates a rule with a
+  type outside `GET /alert-rule-types` now gets HTTP 422.
 - Migration `0060_scan_history_switch_ids` adds the column
   `scan_history.switch_ids`. `scripts/upgrade.sh` runs it for you.
 
