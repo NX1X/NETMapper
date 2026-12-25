@@ -9,6 +9,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dashboard } from './Dashboard';
+import { ADMIN, VIEWER, asUser } from '../test/permissions';
 
 // Mock preferencesApi so usePreference (dashboard_layout) does not make real
 // fetch calls. Returns null (no server row) so the hook falls back to the
@@ -140,5 +141,30 @@ describe('<Dashboard />', () => {
     render(<Dashboard scanning={true} handleScan={noop} />);
     const scanButton = screen.getByRole('button', { name: /scanning/i });
     expect(scanButton).toBeDisabled();
+  });
+});
+
+describe('<Dashboard /> - permissions', () => {
+  beforeEach(() => {
+    // Mark the tour seen so its overlay does not get in the way.
+    localStorage.setItem('netmapper.tour_seen.dashboard', '1');
+  });
+
+  it('hides Start Scan from a viewer (no scan:trigger)', () => {
+    render(<Dashboard scanning={false} handleScan={noop} />, { wrapper: asUser(VIEWER) });
+    expect(screen.queryByRole('button', { name: /start scan/i })).not.toBeInTheDocument();
+    // Read-only controls stay.
+    expect(screen.getByRole('button', { name: /customize/i })).toBeInTheDocument();
+  });
+
+  it('shows Start Scan to an admin', () => {
+    render(<Dashboard scanning={false} handleScan={noop} />, { wrapper: asUser(ADMIN) });
+    expect(screen.getByRole('button', { name: /start scan/i })).toBeInTheDocument();
+  });
+
+  it('leaves the Start a scan step out of the viewer tour', () => {
+    localStorage.clear();
+    render(<Dashboard scanning={false} handleScan={noop} />, { wrapper: asUser(VIEWER) });
+    expect(screen.getByRole('dialog', { name: /tour step 1 of 4/i })).toBeInTheDocument();
   });
 });

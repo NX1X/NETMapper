@@ -14,12 +14,17 @@
 // Steps 2-4 are labelled "Optional" when incomplete so the user understands
 // they are not blockers.
 //
+// Each step shows only to users with the permission it needs. A user who
+// cannot add a switch (a viewer) sees a short notice instead while no
+// switch exists.
+//
 // Note: if the backend ever ships a POST /admin/sample-alert-rules endpoint
 // it can be surfaced here as a one-click action. For now the widget links to
 // Settings > Alerting so the admin can configure rules manually.
 
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   Box,
   Card,
   CardContent,
@@ -32,7 +37,8 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CancelIcon from '@mui/icons-material/Cancel';
 import InfoIcon from '@mui/icons-material/Info';
 import { bootstrapApi } from '../services/api';
-import type { BootstrapStatus } from '../types';
+import { usePermissions } from '../hooks/usePermissions';
+import type { BootstrapStatus, PermissionKey } from '../types';
 
 interface SetupStep {
   key: keyof BootstrapStatus;
@@ -41,6 +47,8 @@ interface SetupStep {
   incompleteText: string;
   /** When true the step is considered optional (neutral chip, not red). */
   optional: boolean;
+  /** Permission needed to do the step; users without it do not see it. */
+  requires: PermissionKey;
 }
 
 const SETUP_STEPS: SetupStep[] = [
@@ -49,28 +57,36 @@ const SETUP_STEPS: SetupStep[] = [
     label: 'Add a switch',
     incompleteText: 'No switches added yet',
     optional: false,
+    requires: 'switches:write',
   },
   {
     key: 'has_notification_channel',
     label: 'Configure a notification channel',
     incompleteText: 'Optional',
     optional: true,
+    requires: 'notifications:manage',
   },
   {
     key: 'has_scan_schedule',
     label: 'Set up scheduled scanning',
     incompleteText: 'Optional',
     optional: true,
+    requires: 'schedules:manage',
   },
   {
     key: 'has_ai_config',
     label: 'Connect an AI provider',
     incompleteText: 'Optional',
     optional: true,
+    requires: 'ai:query',
   },
 ];
 
 export const SetupStatusWidget: React.FC = () => {
+  // A user only sees the steps they can do (viewers see none). The API
+  // still checks every request; this only decides what is shown.
+  const { can } = usePermissions();
+  const steps = SETUP_STEPS.filter((step) => can(step.requires));
   const [status, setStatus] = useState<BootstrapStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -110,14 +126,22 @@ export const SetupStatusWidget: React.FC = () => {
     );
   }
 
-  // If we could not load status or all four steps are complete, hide.
-  if (
-    !status ||
-    (status.has_switch &&
-      status.has_notification_channel &&
-      status.has_scan_schedule &&
-      status.has_ai_config)
-  ) {
+  // If we could not load status, hide.
+  if (!status) {
+    return null;
+  }
+
+  // Every step this user can do is complete (or they can do none).
+  if (steps.every((step) => status[step.key])) {
+    // Someone who cannot add a switch still learns why the pages are empty,
+    // without being told to do something they cannot.
+    if (!status.has_switch) {
+      return (
+        <Alert severity="info" sx={{ mb: 3 }} data-testid="setup-no-switch-notice">
+          No switches have been added yet. Ask an administrator to add a switch.
+        </Alert>
+      );
+    }
     return null;
   }
 
@@ -152,7 +176,7 @@ export const SetupStatusWidget: React.FC = () => {
             gap: 1,
             mt: 1
           }}>
-          {SETUP_STEPS.map((step, idx) => {
+          {steps.map((step, idx) => {
             const complete = status[step.key];
             return (
               <Box

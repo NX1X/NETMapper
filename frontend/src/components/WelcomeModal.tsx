@@ -27,6 +27,7 @@ import TrackChangesIcon from '@mui/icons-material/TrackChanges';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { welcomeApi } from '../services/api';
+import { usePermissions } from '../hooks/usePermissions';
 
 export interface WelcomeModalProps {
   open: boolean;
@@ -40,6 +41,11 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   onNavigate,
 }) => {
   const [marking, setMarking] = useState(false);
+  // Users who cannot add switches or start scans (viewers) get steps that
+  // tell them where to look, not what to set up.
+  const { can } = usePermissions();
+  const canAddSwitch = can('switches:write');
+  const canScan = can('scan:trigger');
 
   const handleDontShowAgain = async () => {
     setMarking(true);
@@ -119,15 +125,24 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
             <Typography variant="subtitle1" sx={{
               fontWeight: "bold"
             }}>
-              1. Add your first switch
+              {canAddSwitch ? '1. Add your first switch' : '1. Browse the switches'}
             </Typography>
           </Box>
           <Typography variant="body2" gutterBottom sx={{
             color: "text.secondary"
           }}>
-            Go to <strong>Switches</strong> and click <strong>Add Switch</strong>.
-            Supply the management IP, SSH credentials, and optionally pick the
-            vendor (leave blank to let NETMapper auto-detect it).
+            {canAddSwitch ? (
+              <>
+                Go to <strong>Switches</strong> and click <strong>Add Switch</strong>.
+                Supply the management IP, SSH credentials, and optionally pick the
+                vendor (leave blank to let NETMapper auto-detect it).
+              </>
+            ) : (
+              <>
+                Go to <strong>Switches</strong> to see the switches an
+                administrator has added, with their status and last scan.
+              </>
+            )}
           </Typography>
           <Button
             variant="outlined"
@@ -156,17 +171,27 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
             <Typography variant="subtitle1" sx={{
               fontWeight: "bold"
             }}>
-              2. Run a scan
+              {canScan ? '2. Run a scan' : '2. Follow the scans'}
             </Typography>
           </Box>
           <Typography variant="body2" sx={{
             color: "text.secondary"
           }}>
-            Once a switch is added, click the <strong>Scan</strong> icon in the
-            AppBar (top-right) to discover all connected devices. The scan runs
-            in the background - a progress chip shows live status. Set up
-            automatic scan schedules under{' '}
-            <strong>Settings &rarr; Schedules</strong>.
+            {canScan ? (
+              <>
+                Once a switch is added, click the <strong>Scan</strong> icon in the
+                AppBar (top-right) to discover all connected devices. The scan runs
+                in the background - a progress chip shows live status. Set up
+                automatic scan schedules under{' '}
+                <strong>Settings &rarr; Schedules</strong>.
+              </>
+            ) : (
+              <>
+                Scans run in the background, on a schedule or when an
+                administrator or operator starts one. The{' '}
+                <strong>Dashboard</strong> shows when the last scan finished.
+              </>
+            )}
           </Typography>
         </Box>
 

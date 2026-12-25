@@ -11,6 +11,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SetupStatusWidget } from './SetupStatusWidget';
+import { ADMIN, OPERATOR, VIEWER, asUser } from '../test/permissions';
 
 // ---- Mock API module --------------------------------------------------------
 
@@ -142,5 +143,50 @@ describe('SetupStatusWidget', () => {
     await waitFor(() =>
       expect(screen.getByText(/No switches added yet/i)).toBeInTheDocument()
     );
+  });
+});
+
+describe('SetupStatusWidget - permissions', () => {
+  it('shows a viewer no steps, only an ask-an-administrator notice', async () => {
+    vi.mocked(bootstrapApi.getStatus).mockResolvedValue(ALL_INCOMPLETE);
+    render(<SetupStatusWidget />, { wrapper: asUser(VIEWER) });
+
+    await waitFor(() =>
+      expect(screen.getByTestId('setup-no-switch-notice')).toHaveTextContent(
+        /ask an administrator to add a switch/i,
+      ),
+    );
+    expect(screen.queryByText(/^Add a switch$/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Setup checklist/i)).not.toBeInTheDocument();
+  });
+
+  it('hides entirely for a viewer once a switch exists', async () => {
+    vi.mocked(bootstrapApi.getStatus).mockResolvedValue({
+      ...ALL_INCOMPLETE,
+      has_switch: true,
+    });
+    const { container } = render(<SetupStatusWidget />, { wrapper: asUser(VIEWER) });
+    await waitFor(() => expect(bootstrapApi.getStatus).toHaveBeenCalled());
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+
+  it('shows an operator only the steps they can do', async () => {
+    vi.mocked(bootstrapApi.getStatus).mockResolvedValue(ALL_INCOMPLETE);
+    render(<SetupStatusWidget />, { wrapper: asUser(OPERATOR) });
+
+    await waitFor(() => expect(screen.getByText(/^Add a switch$/i)).toBeInTheDocument());
+    expect(screen.getByText(/Connect an AI provider/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Configure a notification channel/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Set up scheduled scanning/i)).not.toBeInTheDocument();
+  });
+
+  it('shows an admin all four steps', async () => {
+    vi.mocked(bootstrapApi.getStatus).mockResolvedValue(ALL_INCOMPLETE);
+    render(<SetupStatusWidget />, { wrapper: asUser(ADMIN) });
+
+    await waitFor(() => expect(screen.getByText(/^Add a switch$/i)).toBeInTheDocument());
+    expect(screen.getByText(/Configure a notification channel/i)).toBeInTheDocument();
+    expect(screen.getByText(/Set up scheduled scanning/i)).toBeInTheDocument();
+    expect(screen.getByText(/Connect an AI provider/i)).toBeInTheDocument();
   });
 });

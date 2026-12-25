@@ -42,6 +42,7 @@ import { ContextHelpDrawer } from '../components/ContextHelpDrawer';
 import { DeviceMixCard } from '../components/DeviceMixCard';
 import { PageTour } from '../components/PageTour';
 import { getTourForPage, isTourSeen } from '../hooks/usePageTours';
+import { usePermissions } from '../hooks/usePermissions';
 import { usePreference } from '../hooks/usePreference';
 import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend, ResponsiveContainer } from 'recharts';
@@ -193,6 +194,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
     { interval: 10000, enabled: true }
   );
   const tooltipStyle = useChartTooltipStyle();
+  // Start Scan shows only with scan:trigger; the API checks on its own.
+  const { can } = usePermissions();
+  const canScan = can('scan:trigger');
 
   // Activity feed - poll recent audit log entries (admin-only).
   // interval=0 means fetch once; no aggressive auto-refresh for an audit feed.
@@ -266,7 +270,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
     await reset();
   }, [reset, setWidgetOrderPref]);
   const [tourActive, setTourActive] = useState(false);
-  const dashboardTourSteps = getTourForPage('dashboard') ?? [];
+  const dashboardTourSteps = getTourForPage('dashboard', can) ?? [];
 
   // Auto-fire the tour on first visit (tour not yet seen).
   // Waits while an onboarding dialog (Welcome modal) is open.
@@ -384,19 +388,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
               Customize
             </Button>
           </Tooltip>
-          <Tooltip title="Manually trigger a scan of all active switches">
-            <span data-tour="dashboard-start-scan">
-              <Button
-                variant="contained"
-                color="primary"
-                startIcon={scanning ? <CircularProgress size={20} color="inherit" /> : <ScanIcon />}
-                onClick={handleScan}
-                disabled={scanning}
-              >
-                {scanning ? 'Scanning...' : 'Start Scan'}
-              </Button>
-            </span>
-          </Tooltip>
+          {canScan && (
+            <Tooltip title="Manually trigger a scan of all active switches">
+              <span data-tour="dashboard-start-scan">
+                <Button
+                  variant="contained"
+                  color="primary"
+                  startIcon={scanning ? <CircularProgress size={20} color="inherit" /> : <ScanIcon />}
+                  onClick={handleScan}
+                  disabled={scanning}
+                >
+                  {scanning ? 'Scanning...' : 'Start Scan'}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
         </Box>
       </Box>
       {/* Widgets rendered in drag/drop order */}
@@ -529,7 +535,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                       height: "90%"
                     }}>
                     <Typography color="textSecondary" align="center">
-                      No OS data yet.<br />Run a scan to populate device classification.
+                      No OS data yet.<br />
+                      {canScan
+                        ? 'Run a scan to populate device classification.'
+                        : 'It appears after the next scan.'}
                     </Typography>
                   </Box>
                 )}

@@ -17,6 +17,7 @@ import {
   Typography,
 } from '@mui/material';
 import { statsApi } from '../services/api';
+import { usePermissions } from '../hooks/usePermissions';
 import type { StatsInventory } from '../types';
 
 interface DeviceMixCardProps {
@@ -42,6 +43,7 @@ export const DeviceMixCard: React.FC<DeviceMixCardProps> = ({ onNavigate }) => {
   const [stats, setStats] = useState<StatsInventory | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { can } = usePermissions();
 
   const load = useCallback(async () => {
     try {
@@ -109,8 +111,9 @@ export const DeviceMixCard: React.FC<DeviceMixCardProps> = ({ onNavigate }) => {
           <Typography variant="body2" sx={{
             color: "text.secondary"
           }}>
-            No device has been classified yet. Run a scan and the classifier
-            will populate this card on the next refresh.
+            {can('scan:trigger')
+              ? 'No device has been classified yet. Run a scan and the classifier will populate this card on the next refresh.'
+              : 'No device has been classified yet. This card fills in after the next scan.'}
           </Typography>
         )}
 

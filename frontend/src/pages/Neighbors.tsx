@@ -16,6 +16,7 @@ import { Refresh as RefreshIcon, FilterList as FilterListIcon } from '@mui/icons
 import { DataGrid, type GridColDef, GridToolbar } from '@mui/x-data-grid';
 import { neighborApi, switchApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
 import type { Neighbor, Switch } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 import { EmptyState } from '../components/EmptyState';
@@ -36,6 +37,7 @@ function parseSwitchIdFromHash(): number | null {
 }
 
 export const Neighbors: React.FC = () => {
+  const { can } = usePermissions();
   // Read switch_id from hash query string on mount and on hashchange.
   const [switchIdFromHash, setSwitchIdFromHash] = useState<number | null>(() =>
     parseSwitchIdFromHash()
@@ -329,7 +331,11 @@ export const Neighbors: React.FC = () => {
         <Paper sx={{ width: '100%' }}>
           <EmptyState
             title="No neighbors discovered"
-            description="Run a scan to discover LLDP/CDP neighbors on your network."
+            description={
+              can('scan:trigger')
+                ? 'Run a scan to discover LLDP/CDP neighbors on your network.'
+                : 'LLDP/CDP neighbors appear here after the next scan.'
+            }
           />
         </Paper>
       ) : (

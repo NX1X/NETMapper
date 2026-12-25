@@ -13,6 +13,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WelcomeModal } from './WelcomeModal';
+import { ADMIN, VIEWER, asUser } from '../test/permissions';
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -154,5 +155,27 @@ describe('<WelcomeModal />', () => {
     const docLink = screen.getByRole('link', { name: /documentation/i });
     expect(docLink).toHaveAttribute('href', 'https://github.com/NX1X/NETMapper');
     expect(docLink).toHaveAttribute('target', '_blank');
+  });
+});
+
+describe('WelcomeModal - permissions', () => {
+  it('does not tell a viewer to add a switch or run a scan', () => {
+    render(<WelcomeModal open onClose={vi.fn()} onNavigate={vi.fn()} />, {
+      wrapper: asUser(VIEWER),
+    });
+    expect(screen.getByText(/1\. browse the switches/i)).toBeInTheDocument();
+    expect(screen.getByText(/2\. follow the scans/i)).toBeInTheDocument();
+    expect(screen.queryByText(/add your first switch/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/2\. run a scan/i)).not.toBeInTheDocument();
+    // Navigation stays: Switches is a read-only page.
+    expect(screen.getByRole('button', { name: /go to switches/i })).toBeInTheDocument();
+  });
+
+  it('gives an admin the set-up steps', () => {
+    render(<WelcomeModal open onClose={vi.fn()} onNavigate={vi.fn()} />, {
+      wrapper: asUser(ADMIN),
+    });
+    expect(screen.getByText(/add your first switch/i)).toBeInTheDocument();
+    expect(screen.getByText(/2\. run a scan/i)).toBeInTheDocument();
   });
 });
