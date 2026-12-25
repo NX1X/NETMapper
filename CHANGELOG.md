@@ -10,6 +10,10 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+- **CI: the migration check is named "Alembic on Postgres 18".** The job
+  already ran on PostgreSQL 18; only its old name said 16.
+
 ## [0.3.0] - 2026-12-25
 
 0.3.0 gives the whole web app a new look: new colours, fonts, buttons,
