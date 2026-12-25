@@ -51,6 +51,7 @@ export default defineConfig({
       '/health': { target: 'http://localhost:8000', changeOrigin: true },
       '/ready': { target: 'http://localhost:8000', changeOrigin: true },
       '/capabilities': { target: 'http://localhost:8000', changeOrigin: true },
+      '/search': { target: 'http://localhost:8000', changeOrigin: true },
     },
   },
 })

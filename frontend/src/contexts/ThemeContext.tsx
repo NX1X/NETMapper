@@ -19,11 +19,14 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   ThemeProvider as MuiThemeProvider,
   CssBaseline,
+  useMediaQuery,
   type PaletteMode,
 } from '@mui/material';
 import { getTheme } from '../theme';
+import { COARSE_POINTER_QUERY } from '../theme/density';
 import { ThemeContext } from './themeContextValue';
 import { useOrganization } from '../hooks/useOrganization';
+import { useDensity } from '../hooks/useDensity';
 
 interface ThemeProviderProps {
   children: React.ReactNode;
@@ -62,7 +65,15 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const { profile: orgProfile } = useOrganization();
   const accentColor = orgProfile?.accent_color ?? null;
 
-  const theme = useMemo(() => getTheme(mode, accentColor ?? undefined), [mode, accentColor]);
+  // Table density of the signed-in user (Comfortable / Compact). On a touch
+  // screen Compact keeps 44px targets (theme/density.ts).
+  const [density] = useDensity();
+  const coarsePointer = useMediaQuery(COARSE_POINTER_QUERY);
+
+  const theme = useMemo(
+    () => getTheme(mode, accentColor ?? undefined, { density, coarsePointer }),
+    [mode, accentColor, density, coarsePointer],
+  );
 
   const value = useMemo(() => ({ mode, toggleTheme }), [mode]);
 

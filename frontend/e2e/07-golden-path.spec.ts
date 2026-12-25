@@ -56,9 +56,10 @@ test.describe('Golden path - day 1 flow', () => {
     await expect(dashboardHeading(page)).toBeVisible({ timeout: 15_000 });
 
     // --- Step 3: Ctrl+K palette -> Switches ---------------------------
-    // App.tsx matches e.key === 'k' (lowercase); 'Control+K' would send 'K'.
+    // Ctrl+K toggles the palette (utils/paletteShortcut.ts lower-cases the
+    // key). The input is an ARIA combobox that owns the results listbox.
     await page.keyboard.press('Control+k');
-    const paletteInput = page.getByRole('textbox', { name: /command palette search/i });
+    const paletteInput = page.getByRole('combobox', { name: /command palette search/i });
     await expect(paletteInput).toBeVisible({ timeout: 5_000 });
     await paletteInput.fill('switches');
     await expect(page.getByRole('dialog').getByText(/^switches$/i).first()).toBeVisible();

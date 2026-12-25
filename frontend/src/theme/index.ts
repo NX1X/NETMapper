@@ -27,6 +27,7 @@ import { createTheme, type PaletteMode, type Shadows } from '@mui/material';
 import { resolveAccent } from './accent';
 import { contrast, mix } from './contrast';
 import { componentOverrides } from './components';
+import { DEFAULT_DENSITY, withDensity, type Density } from './density';
 import { FONT, RADIUS, SOFT_SHADOW, tokensFor } from './tokens';
 
 // Navy. The admin accent no longer replaces it.
@@ -58,7 +59,13 @@ function inkOn(fill: string): string {
 // sets palette.accent only; navy stays the primary colour. A legacy blue or
 // an empty value gives the brand amber; a colour below 3:1 on the ground is
 // adjusted (see accent.ts).
-export const getTheme = (mode: PaletteMode, accentColor?: string) => {
+// options.density is the user's table density (theme/density.ts);
+// options.coarsePointer is true on touch screens.
+export const getTheme = (
+  mode: PaletteMode,
+  accentColor?: string,
+  options: { density?: Density; coarsePointer?: boolean } = {},
+) => {
   const t = tokensFor(mode);
   const accent = resolveAccent(mode, accentColor).color;
   const nm = {
@@ -171,6 +178,10 @@ export const getTheme = (mode: PaletteMode, accentColor?: string) => {
       outlineWidth: 2,
       outlineOffset: 2,
     },
-    components: componentOverrides(nm, mode),
+    components: withDensity(
+      componentOverrides(nm, mode),
+      options.density ?? DEFAULT_DENSITY,
+      options.coarsePointer ?? false,
+    ),
   });
 };

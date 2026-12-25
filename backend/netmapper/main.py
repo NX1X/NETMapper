@@ -145,6 +145,7 @@ from netmapper.scanners import ScannerFactory  # plugin-based scanner factory
 from netmapper import ssh_host_keys as _ssh_host_keys  # SSH host key store
 from netmapper.ssh_host_keys import HostKeyError
 from netmapper import ssh_host_keys_api as _ssh_host_keys_api  # host key routes
+from netmapper import search_api as _search_api  # GET /search (command palette)
 from netmapper.scanners.snmp_scanner import SNMPScanner
 from netmapper.scanners.mock_snmp_scanner import (
     MockSNMPScanner,
@@ -726,6 +727,8 @@ app.include_router(auth_router)
 app.include_router(_ssh_host_keys_api.router)
 # "New since your last visit": POST /me/visit and /me/visit/mark-seen.
 app.include_router(_last_visit.router)
+# Global search for the command palette (search_api.py).
+app.include_router(_search_api.router)
 
 
 # ============================================

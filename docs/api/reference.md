@@ -83,6 +83,7 @@ holds every permission.
 | DELETE | `/devices/{id}` | `devices:write` | Delete a device |
 | GET | `/devices.csv` | `devices:read` | Export devices as CSV |
 | GET | `/history` | `devices:read` | Device change-event history |
+| GET | `/search?q=` | user | Search switches, devices, ports, VLANs and alerts. A group needs its own read permission and is left out without it. `q` is 2 to 100 characters, `limit` is 1 to 10 per group (default 5). 120 per minute per client IP |
 | GET | `/neighbors` | `switches:read` | LLDP/CDP neighbors |
 | GET | `/switches/{id}/neighbors` | `switches:read` | Neighbors for one switch |
 | GET | `/switches/{id}/ssh-host-key` | `switches:read` | SSH host key state of a switch (see [SSH host keys](#ssh-host-keys)) |
