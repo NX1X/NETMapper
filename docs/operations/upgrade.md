@@ -229,6 +229,22 @@ those fields read-only, as in 0.2.x.
 The JWT secret, the encryption key and the database URL stay in `.env`
 only. No credential rotation is needed.
 
+Other points to know for 0.3.0:
+
+- Scheduled scans are on by default. Installs from the release compose
+  file or the Helm chart see no change.
+- The end of a manual scan now writes the audit action `scan.complete`.
+  A filter or script that reads scan results from `scan.trigger` must read
+  `scan.complete`.
+- A frontend image that you build yourself needs
+  `--build-context docs=docs`.
+- Terraform modules now create PostgreSQL 18. Back up first: OCI replaces
+  an existing PostgreSQL 16 DB system, and its data is lost.
+- Migration `0060_scan_history_switch_ids` adds the column
+  `scan_history.switch_ids`. `scripts/upgrade.sh` runs it for you.
+
+The 0.3.0 section of [CHANGELOG.md](../../CHANGELOG.md) lists every change.
+
 ### 0.2.0: PostgreSQL 18
 
 **Breaking in 0.2.0:** the database is PostgreSQL 18. 0.1.x ran

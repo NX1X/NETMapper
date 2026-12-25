@@ -10,6 +10,33 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+0.3.0 gives the whole web app a new look: new colours, fonts, buttons,
+tables, charts and Topology. A first-run guide leads new users through
+the first steps. Ctrl+K searches switches, devices, ports, VLANs and
+alerts. Pages print cleanly, and each new alert says why it fired. To
+upgrade, run `scripts/upgrade.sh` with the four values of this release.
+No credential rotation is needed.
+
+**Upgrade notes (Breaking):**
+
+- A value saved in Settings now wins over `.env`. To keep the old order,
+  set `NETMAPPER_SETTINGS_ENV_LOCK=true` and restart the backend. After
+  the upgrade, look for "Overrides .env value" in **Settings > Advanced**
+  and **Settings > Telemetry**.
+- Scheduled scans are on by default; installs from the release compose
+  file or the Helm chart see no change.
+- The end of a manual scan now writes the audit action `scan.complete`,
+  so a filter or script that reads scan results from `scan.trigger` must
+  read `scan.complete`.
+- A frontend image that you build yourself now needs `docs/` as a build
+  context: `docker build --build-context docs=docs -f frontend/Dockerfile frontend`.
+- Terraform modules now create PostgreSQL 18, so back up first: OCI
+  replaces an existing PostgreSQL 16 DB system, and its data is lost.
+- Migration `0060_scan_history_switch_ids` adds the column
+  `scan_history.switch_ids`, and `scripts/upgrade.sh` runs it for you.
+
 ### Changed
 
 - **Docs screenshots show the 0.3.0 look.** The five README screenshots
