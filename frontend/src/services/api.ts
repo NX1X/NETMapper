@@ -80,7 +80,7 @@ import type {
   AIConfigCreateInput,
   AIConfigPatchInput,
   AIConfigTestResponse,
-  UpdateCheckResult,
+  UpdateCheckResponse,
   // AI Chat
   AIConversationResponse,
   AIConversationDetailResponse,
@@ -1033,11 +1033,14 @@ export const aiConfigApi = {
 };
 
 // Update-check API (/update-check)
-// Auth required. Returns cached result (null until first check completes).
+// Auth required. `result` is null until the first check completes; admins
+// also get the release details for the Updates page.
 export const updateCheckApi = {
   // GET /update-check
-  get: (): Promise<UpdateCheckResult | null> =>
-    request<UpdateCheckResult | null>('/update-check'),
+  get: (): Promise<UpdateCheckResponse> => request<UpdateCheckResponse>('/update-check'),
+  // POST /update-check/refresh - admin "Check now" (CSRF, short cooldown, audited)
+  refresh: (): Promise<UpdateCheckResponse> =>
+    request<UpdateCheckResponse>('/update-check/refresh', { method: 'POST' }),
 };
 
 // AI Chat conversation API (/me/ai-conversations)

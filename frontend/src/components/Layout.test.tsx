@@ -332,7 +332,23 @@ describe('<Layout /> - Update-available chip', () => {
     expect(screen.queryByRole('button', { name: /update available/i })).not.toBeInTheDocument();
   });
 
-  it('opens a modal with release notes when chip is clicked', async () => {
+  it('sends an admin to the Updates page when the chip is clicked', async () => {
+    const user = userEvent.setup();
+    const onNavigate = vi.fn();
+    render(
+      <Layout currentPage="dashboard" onNavigate={onNavigate} updateCheck={updateCheckResult}>
+        <div>content</div>
+      </Layout>,
+      { wrapper: asUser(ADMIN) }
+    );
+
+    await user.click(screen.getByRole('button', { name: /update available/i }));
+
+    expect(onNavigate).toHaveBeenCalledWith('updates');
+    expect(screen.queryByText('Bug fixes and performance improvements.')).not.toBeInTheDocument();
+  });
+
+  it('opens a modal with release notes when a non-admin clicks the chip', async () => {
     const user = userEvent.setup();
     render(
       <Layout
@@ -341,7 +357,8 @@ describe('<Layout /> - Update-available chip', () => {
         updateCheck={updateCheckResult}
       >
         <div>content</div>
-      </Layout>
+      </Layout>,
+      { wrapper: asUser(VIEWER) }
     );
 
     await user.click(screen.getByRole('button', { name: /update available/i }));

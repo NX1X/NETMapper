@@ -396,7 +396,8 @@ export const Layout: React.FC<LayoutProps> = ({
             ))}
           {/* PWA install button - renders only when beforeinstallprompt fires */}
           <InstallPwaButton />
-          {/* Update-available chip (only when is_newer=true) */}
+          {/* Update-available chip (only when is_newer=true). Admins go to
+              the Updates page (#/updates); others get the short dialog. */}
           {updateCheck != null && updateCheck.is_newer && (
             <Tooltip title="A new NETMapper release is available - click for details">
               <Chip
@@ -404,7 +405,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 label={`Update available: ${updateCheck.latest_version}`}
                 color="warning"
                 size="small"
-                onClick={() => setUpdateModalOpen(true)}
+                onClick={() => (isAdmin ? onNavigate('updates') : setUpdateModalOpen(true))}
                 sx={{ mr: { xs: 1, sm: 2 }, fontWeight: 600, cursor: 'pointer', maxWidth: { xs: 132, sm: 'none' } }}
                 aria-label={`Update available: ${updateCheck.latest_version}`}
               />

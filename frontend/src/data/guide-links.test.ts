@@ -162,6 +162,7 @@ describe('FEATURE_HINTS', () => {
         'switches',
         'tools',
         'topology',
+        'updates',
       ].sort()
     );
   });
