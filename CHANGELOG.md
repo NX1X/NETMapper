@@ -12,6 +12,30 @@ version number means and how deprecations work.
 
 ### Changed
 
+- **Viewers see only the actions they can run.** The web UI now hides
+  buttons, menu entries and pages that the signed-in user's permissions
+  do not allow. Before, a viewer saw them and got a 403 on click. The
+  server still checks every request; this changes only what is shown.
+  - **Start Scan** (Dashboard, Switches, switch detail, command palette)
+    needs `scan:trigger`.
+  - **Add Switch, Import switches, Edit and Delete** need
+    `switches:write`. **Delete device, bulk actions, tagging and
+    re-classify** need `devices:write`.
+  - **New schedule** and the schedule row actions need
+    `schedules:manage`. **Add Channel, Send test, Edit and Delete** on
+    notification channels need `notifications:manage`. **Add Rule, Use
+    template and Delete rule** need `alert_rules:write`.
+  - **Acknowledge** and **Delete** on alerts need `alerts:acknowledge` and
+    `alerts:write`. The **Deliveries** column shows only to admins.
+  - **AI Chat**, **AI settings** and the AI tab in Settings need
+    `ai:query`. **Retired Assets** and **Anomaly Results** show only to
+    admins.
+  - The setup checklist and the first-run wizard show only the steps the
+    user can do. A viewer who has no switches yet sees "Ask an
+    administrator to add a switch" instead. The welcome dialog and empty
+    pages no longer tell a viewer to add a switch or run a scan.
+  - A bookmark to AI Chat, Retired Assets or Anomaly Results opens a short
+    notice for a user who may not use the page.
 - **Terraform: PostgreSQL 18 in every module.** All Terraform modules now
   use PostgreSQL 18, the same major version as Compose and Helm. Before,
   they used PostgreSQL 16.

@@ -35,6 +35,7 @@ import {
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { switchesApi, switchApi, ApiError } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
 import { RelativeDate } from '../components/RelativeDate';
 import { EmptyState } from '../components/EmptyState';
 import { TruncatedCell } from '../components/TruncatedCell';
@@ -278,6 +279,10 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
   const [activeTab, setActiveTab] = useState(0);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
+  // Edit and scan show only with the permission; the API checks on its own.
+  const { can } = usePermissions();
+  const canWrite = can('switches:write');
+  const canScan = can('scan:trigger');
 
   const {
     data: switches,
@@ -398,35 +403,39 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
               </Button>
             </span>
           </Tooltip>
-          <Tooltip title="Edit switch credentials and settings">
-            <Button
-              variant="outlined"
-              startIcon={<EditIcon />}
-              onClick={() => onEdit(sw)}
-              aria-label="edit credentials"
-            >
-              Edit credentials
-            </Button>
-          </Tooltip>
-          <Tooltip title="Run a port scan against this switch">
-            <span>
+          {canWrite && (
+            <Tooltip title="Edit switch credentials and settings">
               <Button
-                variant="contained"
-                startIcon={
-                  scanBusy || scanning ? (
-                    <CircularProgress size={16} color="inherit" />
-                  ) : (
-                    <ScanIcon />
-                  )
-                }
-                onClick={handlePortScan}
-                disabled={scanBusy || scanning}
-                aria-label="run port scan"
+                variant="outlined"
+                startIcon={<EditIcon />}
+                onClick={() => onEdit(sw)}
+                aria-label="edit credentials"
               >
-                Run port scan
+                Edit credentials
               </Button>
-            </span>
-          </Tooltip>
+            </Tooltip>
+          )}
+          {canScan && (
+            <Tooltip title="Run a port scan against this switch">
+              <span>
+                <Button
+                  variant="contained"
+                  startIcon={
+                    scanBusy || scanning ? (
+                      <CircularProgress size={16} color="inherit" />
+                    ) : (
+                      <ScanIcon />
+                    )
+                  }
+                  onClick={handlePortScan}
+                  disabled={scanBusy || scanning}
+                  aria-label="run port scan"
+                >
+                  Run port scan
+                </Button>
+              </span>
+            </Tooltip>
+          )}
         </Box>
       </Box>
       {scanError && (
@@ -465,7 +474,7 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
           target={{ kind: 'switch', id: sw.id }}
           canManage={canManageSshHostKeys}
           onChanged={() => void switchRefetch()}
-          onScanNow={handleHostKeyScan}
+          onScanNow={canScan ? handleHostKeyScan : undefined}
           scanning={scanBusy || scanning}
         />
       )}
@@ -504,7 +513,11 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
               noRowsOverlay: () => (
                 <EmptyState
                   title="No port data"
-                  description="Run a scan to populate port information for this switch."
+                  description={
+                    canScan
+                      ? 'Run a scan to populate port information for this switch.'
+                      : 'Port information appears here after the next scan.'
+                  }
                 />
               ),
             }}

@@ -486,6 +486,77 @@ export const canManageSshHostKeys = (
   return false;
 };
 
+/**
+ * Permission keys the UI checks (backend `netmapper/permissions.py`).
+ * Admin-only routes use `require_admin` instead; see `isAdminUser`.
+ */
+export type PermissionKey =
+  | 'devices:read'
+  | 'devices:write'
+  | 'switches:read'
+  | 'switches:write'
+  | 'ssh_host_keys:manage'
+  | 'scan:trigger'
+  | 'tools:run'
+  | 'alerts:read'
+  | 'alerts:write'
+  | 'alerts:acknowledge'
+  | 'alert_rules:read'
+  | 'alert_rules:write'
+  | 'notifications:read'
+  | 'notifications:manage'
+  | 'users:read'
+  | 'users:manage'
+  | 'roles:read'
+  | 'roles:manage'
+  | 'schedules:read'
+  | 'schedules:manage'
+  | 'audit:read'
+  | 'audit:prune'
+  | 'system:settings'
+  | 'ai:query'
+  | 'license:manage'
+  | 'legal:manage';
+
+// Seed permissions of the built-in roles (backend permissions.py). Used only
+// when an older backend sends no permission list on /auth/me.
+const LEGACY_ROLE_PERMISSIONS: Record<string, readonly PermissionKey[]> = {
+  operator: [
+    'devices:read', 'devices:write', 'switches:read', 'switches:write',
+    'scan:trigger', 'tools:run', 'alerts:read', 'alerts:acknowledge',
+    'alert_rules:read', 'notifications:read', 'schedules:read', 'users:read',
+    'roles:read', 'audit:read', 'ai:query',
+  ],
+  viewer: [
+    'devices:read', 'switches:read', 'alerts:read', 'alert_rules:read',
+    'notifications:read', 'schedules:read', 'users:read', 'roles:read',
+    'audit:read',
+  ],
+};
+
+type PermissionSubject = Pick<AuthUser, 'role' | 'permissions'> & {
+  is_superuser?: boolean;
+};
+
+/**
+ * True for an admin (role `admin` or superuser), the same test as the
+ * backend `require_admin` dependency.
+ */
+export const isAdminUser = (user: PermissionSubject | null): boolean =>
+  !!user && (user.role === 'admin' || user.is_superuser === true);
+
+/**
+ * True when the user holds `key`. Admins hold every key, like on the
+ * backend. An older backend that sends no permission list falls back to the
+ * seed permissions of the role. Only hides UI; the API checks every route.
+ */
+export const hasPermission = (user: PermissionSubject | null, key: PermissionKey): boolean => {
+  if (!user) return false;
+  if (isAdminUser(user)) return true;
+  if (Array.isArray(user.permissions)) return user.permissions.includes(key);
+  return (LEGACY_ROLE_PERMISSIONS[user.role] ?? []).includes(key);
+};
+
 export interface ChangePasswordInput {
   old_password: string;
   new_password: string;

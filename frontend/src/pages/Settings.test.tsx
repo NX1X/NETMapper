@@ -62,6 +62,7 @@ vi.mock('../services/preferencesApi', () => ({
 import { Settings } from './Settings';
 import { useOrganization } from '../hooks/useOrganization';
 import { preferencesApi } from '../services/preferencesApi';
+import { ADMIN, VIEWER, asUser } from '../test/permissions';
 
 const mockGet = preferencesApi.get as ReturnType<typeof vi.fn>;
 const mockPut = preferencesApi.put as ReturnType<typeof vi.fn>;
@@ -358,5 +359,23 @@ describe('<Settings /> - section headers', () => {
     expect(sectionNames).not.toContain('admin');
     expect(sectionNames).toContain('operational');
     expect(sectionNames).toContain('resources');
+  });
+});
+
+describe('<Settings /> - permissions', () => {
+  beforeEach(() => {
+    mockOrg();
+  });
+
+  it('hides the AI tab from a viewer (no ai:query)', () => {
+    render(<Settings userRole="viewer" />, { wrapper: asUser(VIEWER) });
+    expect(screen.queryByRole('tab', { name: /^ai$/i })).not.toBeInTheDocument();
+    // Read-only tabs stay.
+    expect(screen.getByRole('tab', { name: /schedules/i })).toBeInTheDocument();
+  });
+
+  it('shows the AI tab to an admin', () => {
+    render(<Settings userRole="admin" />, { wrapper: asUser(ADMIN) });
+    expect(screen.getByRole('tab', { name: /^ai$/i })).toBeInTheDocument();
   });
 });

@@ -55,6 +55,7 @@ import {
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { notificationChannelApi, alertRuleApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
 import type {
   NotificationChannel,
   NotificationChannelInput,
@@ -639,6 +640,11 @@ const TemplateDialog: React.FC<TemplateDialogProps> = ({
 // ---------------------------------------------------------------------------
 
 export const AlertingSettings: React.FC = () => {
+  // Channel changes need notifications:manage, rule changes alert_rules:write.
+  // Dry run and test fire stay: the API allows them for every reader.
+  const { can } = usePermissions();
+  const canManageChannels = can('notifications:manage');
+  const canWriteRules = can('alert_rules:write');
   const {
     data: channels,
     loading: channelsLoading,
@@ -1021,7 +1027,7 @@ export const AlertingSettings: React.FC = () => {
   const rulesUsingChannel = (channelId: number): AlertRule[] =>
     (rules || []).filter((r) => r.notification_channel_ids.includes(channelId));
 
-  const channelColumns: GridColDef<NotificationChannel>[] = [
+  const allChannelColumns: GridColDef<NotificationChannel>[] = [
     {
       field: 'is_active',
       headerName: 'Status',
@@ -1145,6 +1151,10 @@ export const AlertingSettings: React.FC = () => {
       ),
     },
   ];
+  // Send test, edit and delete all need notifications:manage.
+  const channelColumns = canManageChannels
+    ? allChannelColumns
+    : allChannelColumns.filter((col) => col.field !== 'actions');
 
   const ruleColumns: GridColDef<AlertRule>[] = [
     {
@@ -1281,15 +1291,17 @@ export const AlertingSettings: React.FC = () => {
               </IconButton>
             </span>
           </Tooltip>
-          <Tooltip title="Delete rule">
-            <IconButton
-              color="error"
-              size="small"
-              onClick={() => handleDeleteRule(params.row.id)}
-            >
-              <DeleteIcon />
-            </IconButton>
-          </Tooltip>
+          {canWriteRules && (
+            <Tooltip title="Delete rule">
+              <IconButton
+                color="error"
+                size="small"
+                onClick={() => handleDeleteRule(params.row.id)}
+              >
+                <DeleteIcon />
+              </IconButton>
+            </Tooltip>
+          )}
         </Box>
       ),
     },
@@ -1331,15 +1343,17 @@ export const AlertingSettings: React.FC = () => {
             display: "flex",
             gap: 2
           }}>
-          <Tooltip title="Add a new notification channel">
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={openChannelDialog}
-            >
-              Add Channel
-            </Button>
-          </Tooltip>
+          {canManageChannels && (
+            <Tooltip title="Add a new notification channel">
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={openChannelDialog}
+              >
+                Add Channel
+              </Button>
+            </Tooltip>
+          )}
           <Button
             variant="outlined"
             startIcon={<RefreshIcon />}
@@ -1386,24 +1400,28 @@ export const AlertingSettings: React.FC = () => {
             gap: 2
           }}>
           {/* Use template button */}
-          <Tooltip title="Pre-fill the rule form from a template">
-            <Button
-              variant="outlined"
-              startIcon={<TemplateIcon />}
-              onClick={openTemplateDialog}
-            >
-              Use template...
-            </Button>
-          </Tooltip>
-          <Tooltip title="Add a new alert rule">
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={openRuleDialog}
-            >
-              Add Rule
-            </Button>
-          </Tooltip>
+          {canWriteRules && (
+            <Tooltip title="Pre-fill the rule form from a template">
+              <Button
+                variant="outlined"
+                startIcon={<TemplateIcon />}
+                onClick={openTemplateDialog}
+              >
+                Use template...
+              </Button>
+            </Tooltip>
+          )}
+          {canWriteRules && (
+            <Tooltip title="Add a new alert rule">
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={openRuleDialog}
+              >
+                Add Rule
+              </Button>
+            </Tooltip>
+          )}
           <Button
             variant="outlined"
             startIcon={<RefreshIcon />}
