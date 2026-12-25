@@ -20,6 +20,7 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  ListSubheader,
   Menu,
   MenuItem,
   Toolbar,
@@ -56,8 +57,11 @@ import {
   Person as ProfileIcon,
   ContentCopy as CopyIcon,
   MapOutlined as GuideIcon,
+  Check as CheckIcon,
 } from '@mui/icons-material';
 import { useThemeContext } from '../hooks/useThemeContext';
+import { useDensity, useDensityUser } from '../hooks/useDensity';
+import type { Density } from '../theme/density';
 import { useOrganization } from '../hooks/useOrganization';
 import { usePermissions } from '../hooks/usePermissions';
 import { useFirstRunGuide } from '../hooks/useFirstRunGuide';
@@ -70,6 +74,12 @@ import type { UpdateCheckResult } from '../types';
 import { extensions, type ExtensionContext } from '../extensions';
 
 const drawerWidth = 240;
+
+// Table density choices in the account menu.
+const DENSITY_CHOICES: ReadonlyArray<{ value: Density; label: string; hint: string }> = [
+  { value: 'comfortable', label: 'Comfortable', hint: 'More space in tables and lists' },
+  { value: 'compact', label: 'Compact', hint: 'More rows on the screen' },
+];
 
 // Guided update command shown in the update-available modal. NETMapper ships
 // as Docker images (nx1x namespace); the operator runs this on the host to
@@ -140,6 +150,9 @@ export const Layout: React.FC<LayoutProps> = ({
   // Reopens the first-run guide (null outside the guide provider).
   const firstRunGuide = useFirstRunGuide();
   const canQueryAi = can('ai:query');
+  // Table density, saved per user (services/densityStore.ts).
+  useDensityUser(username);
+  const [density, setDensity] = useDensity();
 
   // Update document.title to org name when set.
   useEffect(() => {
@@ -528,6 +541,26 @@ export const Layout: React.FC<LayoutProps> = ({
                 <ListItemText primary="Anomaly Results" secondary="Admin" />
               </MenuItem>
             )}
+            <Divider />
+            <ListSubheader id="density-menu-label" sx={{ lineHeight: '32px' }}>
+              Table density
+            </ListSubheader>
+            {DENSITY_CHOICES.map((choice) => (
+              <MenuItem
+                key={choice.value}
+                role="menuitemradio"
+                aria-checked={density === choice.value}
+                aria-describedby="density-menu-label"
+                onClick={() => setDensity(choice.value)}
+                data-testid={`density-${choice.value}`}
+              >
+                <ListItemIcon>
+                  {density === choice.value && <CheckIcon fontSize="small" />}
+                </ListItemIcon>
+                <ListItemText primary={choice.label} secondary={choice.hint} />
+              </MenuItem>
+            ))}
+            {onLogout && <Divider />}
             {onLogout && (
               <MenuItem onClick={handleLogoutClick}>
                 <ListItemIcon>

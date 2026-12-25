@@ -1,11 +1,36 @@
-// Command palette - opened via Ctrl+K / Cmd+K.
-// Supports page navigation, action commands, ? / ai: AI passthrough,
-// and search: live conversation search.
+// Command palette and global search.
 //
-// MUI Dialog unmounts children by default (keepMounted=false) so
-// CommandPaletteInner's state resets naturally each time the palette opens.
+// Opens with Ctrl+K / Cmd+K anywhere, or "/" when the focus is not in a
+// text field (App.tsx). One box finds:
+// - actions ("Run scan now", "Add switch", theme, density, ...),
+// - pages and settings,
+// - data from GET /search: switches, devices, ports, VLANs and alerts,
+// - recent items (shown before the user types).
+// The "?" / "ai:" prefix hands a question to AI Chat, and "search:" searches
+// AI conversations; both need ai:query.
+//
+// Every entry the user cannot use is hidden (usePermissions). Display only:
+// the API checks every request.
+//
+// Accessibility: the input is a combobox that owns a listbox. Arrow keys,
+// Home and End move the active option (aria-activedescendant); Enter runs
+// it; Escape closes the palette and MUI Dialog returns the focus to where
+// it was. Results are grouped (role="group" with a label), and a polite
+// live region reads the result count.
+//
+// MUI Dialog unmounts its children on close, so CommandPaletteInner starts
+// fresh each time the palette opens.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Box,
   Chip,
@@ -16,39 +41,87 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  ListSubheader,
   TextField,
   Typography,
 } from '@mui/material';
 import {
+  AccountTree as TopologyIcon,
+  Add as AddIcon,
   AdminPanelSettings as AdminIcon,
+  Archive as RetiredIcon,
   BarChart as StatisticsIcon,
   Brightness4 as ThemeIcon,
+  BugReport as AnomalyIcon,
+  Build as ToolsIcon,
   Chat as AIChatIcon,
   Dashboard as DashboardIcon,
-  Devices as DevicesIcon,
   Description as LegalIcon,
+  Devices as DevicesIcon,
+  DensityMedium as ComfortableIcon,
+  DensitySmall as CompactIcon,
+  Event as SchedulesIcon,
   Help as HelpIcon,
+  History as RecentIcon,
   Hub as NeighborsIcon,
   Lan as DhcpIcon,
+  Lock as SecurityIcon,
   Logout as LogoutIcon,
   NotificationsActive as AlertsIcon,
+  Notes as LogsIcon,
   PlayArrow as ScanIcon,
+  Psychology as AISettingsIcon,
   Router as SwitchesIcon,
-  SmartToy as AskAIIcon,
-  AccountTree as TopologyIcon,
   Search as SearchIcon,
   Settings as SettingsIcon,
-  Build as ToolsIcon,
+  SettingsEthernet as PortIcon,
+  Shield as PrivacyIcon,
+  SmartToy as AskAIIcon,
+  Storage as DhcpSourcesIcon,
+  ViewWeek as VlanIcon,
+  WarningAmber as AlertHitIcon,
 } from '@mui/icons-material';
 import { setPendingAiQuery } from '../services/aiHandoff';
-import { aiChatApi } from '../services/api';
-import type { AISearchHit, PermissionKey } from '../types';
+import { aiChatApi, deviceApi } from '../services/api';
+import { requestAddSwitch } from '../services/paletteHandoff';
+import {
+  SEARCH_MAX_LENGTH,
+  SEARCH_MIN_LENGTH,
+  searchApi,
+  type SearchHit,
+  type SearchHitType,
+} from '../services/searchApi';
+import type { AISearchHit, Device, PermissionKey } from '../types';
 import { usePermissions } from '../hooks/usePermissions';
+import { useDensity } from '../hooks/useDensity';
 import { extensions, type ExtensionContext } from '../extensions';
+import { MONO_CLASS } from '../theme/tokens';
+import { loadRecent, pushRecent, type RecentItem } from '../utils/paletteRecent';
+
+// Loaded on first use: the palette is part of the first bundle.
+const DeviceTimelineDrawer = lazy(() =>
+  import('./DeviceTimelineDrawer').then((m) => ({ default: m.DeviceTimelineDrawer })),
+);
+
+// Read by screen readers, not shown.
+const visuallyHidden = {
+  border: 0,
+  clip: 'rect(0 0 0 0)',
+  height: '1px',
+  margin: '-1px',
+  overflow: 'hidden',
+  padding: 0,
+  position: 'absolute',
+  whiteSpace: 'nowrap',
+  width: '1px',
+} as const;
+
+type CommandGroup = 'Actions' | 'Pages' | 'Settings';
 
 interface Command {
   id: string;
   label: string;
+  group: CommandGroup;
   icon?: React.ReactNode;
   keywords?: string[];
   adminOnly?: boolean;
@@ -65,6 +138,10 @@ export interface CommandPaletteProps {
   onToggleTheme: (() => void) | null;
   onLogout: () => void;
   userRole?: string;
+  /** Signed-in user; keys the recent items. No recent items without it. */
+  username?: string;
+  /** Opens the detail page of a switch. Without it, a switch opens the Switches page. */
+  onOpenSwitch?: (switchId: number) => void;
   /** Context for commands contributed by an edition module. */
   extensionContext?: ExtensionContext;
   /** False hides the Tools command (no `tools:run`). Defaults to true. */
@@ -72,7 +149,6 @@ export interface CommandPaletteProps {
 }
 
 // Detect whether the query is an AI passthrough (starts with ? or ai:).
-// Returns { isAi: true, question: string } when matched.
 function parseAiQuery(raw: string): { isAi: true; question: string } | { isAi: false } {
   const trimmed = raw.trimStart();
   const qMatch = /^\?\s*/i.exec(trimmed);
@@ -86,8 +162,7 @@ function parseAiQuery(raw: string): { isAi: true; question: string } | { isAi: f
   return { isAi: false };
 }
 
-// Detect the search: prefix.
-// Returns { isSearch: true, q: string } when matched.
+// Detect the search: prefix (AI conversation search).
 function parseSearchQuery(raw: string): { isSearch: true; q: string } | { isSearch: false } {
   const trimmed = raw.trimStart();
   const m = /^search:\s*/i.exec(trimmed);
@@ -97,99 +172,203 @@ function parseSearchQuery(raw: string): { isSearch: true; q: string } | { isSear
   return { isSearch: false };
 }
 
-const SEARCH_DEBOUNCE_MS = 300;
+/** Wait this long after the last key before asking the server. */
+export const SEARCH_DEBOUNCE_MS = 250;
 
-// Inner stateful content - mounted fresh each open because MUI Dialog
-// uses keepMounted=false by default, which unmounts children on close.
+const HIT_GROUP: Record<SearchHitType, string> = {
+  switch: 'Switches',
+  device: 'Devices',
+  port: 'Ports',
+  vlan: 'VLANs',
+  alert: 'Alerts',
+};
+
+/** Permission needed to open a hit of each type (same as GET /search). */
+const HIT_PERMISSION: Record<SearchHitType, PermissionKey> = {
+  switch: 'switches:read',
+  port: 'switches:read',
+  device: 'devices:read',
+  vlan: 'devices:read',
+  alert: 'alerts:read',
+};
+
+const HIT_ICON: Record<SearchHitType, React.ReactNode> = {
+  switch: <SwitchesIcon fontSize="small" />,
+  device: <DevicesIcon fontSize="small" />,
+  port: <PortIcon fontSize="small" />,
+  vlan: <VlanIcon fontSize="small" />,
+  alert: <AlertHitIcon fontSize="small" />,
+};
+
+const Mono: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <Box component="span" className={MONO_CLASS}>
+    {children}
+  </Box>
+);
+
+// Secondary line of a hit: addresses in the mono face, text in the body face.
+function hitSecondary(hit: SearchHit): React.ReactNode {
+  const parts: React.ReactNode[] = [];
+  if (hit.type === 'device') {
+    if (hit.mac_address) parts.push(<Mono key="mac">{hit.mac_address}</Mono>);
+    if (hit.ip_address && hit.ip_address !== hit.label) {
+      parts.push(<Mono key="ip">{hit.ip_address}</Mono>);
+    }
+    if (hit.detail) parts.push(<span key="d">{hit.detail}</span>);
+  } else if (hit.type === 'switch') {
+    if (hit.ip_address) parts.push(<Mono key="ip">{hit.ip_address}</Mono>);
+    if (hit.detail) parts.push(<span key="d">{hit.detail}</span>);
+  } else if (hit.detail) {
+    parts.push(<span key="d">{hit.detail}</span>);
+  }
+  if (parts.length === 0) return undefined;
+  return parts.flatMap((p, i) => (i === 0 ? [p] : [<span key={`s${i}`}> - </span>, p]));
+}
+
+// Primary label of a hit: ports, and devices known only by address, are mono.
+function hitPrimary(hit: SearchHit): React.ReactNode {
+  const monoLabel =
+    hit.type === 'port' ||
+    (hit.type === 'device' && (hit.label === hit.ip_address || hit.label === hit.mac_address));
+  return monoLabel ? <Mono>{hit.label}</Mono> : hit.label;
+}
+
+/** One selectable row of the listbox. */
+interface PaletteItem {
+  key: string;
+  group: string;
+  primary: React.ReactNode;
+  secondary?: React.ReactNode;
+  /** Plain text for the accessible name. */
+  text: string;
+  icon?: React.ReactNode;
+  chip?: string;
+  run: () => void;
+}
+
 interface InnerProps {
   commands: Command[];
   onClose: () => void;
   onNavigate: (page: string) => void;
+  onOpenHit: (hit: SearchHit) => void;
+  username?: string;
 }
 
-const CommandPaletteInner: React.FC<InnerProps> = ({ commands, onClose, onNavigate }) => {
+const CommandPaletteInner: React.FC<InnerProps> = ({
+  commands,
+  onClose,
+  onNavigate,
+  onOpenHit,
+  username,
+}) => {
+  const baseId = useId();
+  const listboxId = `${baseId}-listbox`;
   const [query, setQuery] = useState('');
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
-  // search: prefix state.
-  // searchResultsFor tracks which query the current hits correspond to.
-  // Loading is derived: if isSearchMode and the visible query differs from
-  // the resolved query, a fetch is in-flight.  This avoids synchronous
-  // setState calls inside effect bodies (react-hooks/set-state-in-effect).
-  const [searchHits, setSearchHits] = useState<AISearchHit[]>([]);
-  const [searchResultsFor, setSearchResultsFor] = useState('');
-  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // The "?" / "ai:" and "search:" prefixes lead to AI Chat, which needs
-  // ai:query. Without it the text is a plain command filter.
   const { can } = usePermissions();
   const aiAllowed = can('ai:query');
+  const canSearchData = can('switches:read') || can('devices:read') || can('alerts:read');
+
   const aiParsed = useMemo(
     () => (aiAllowed ? parseAiQuery(query) : ({ isAi: false } as const)),
     [query, aiAllowed],
   );
-  const searchParsed = useMemo(
+  const chatSearchParsed = useMemo(
     () => (aiAllowed ? parseSearchQuery(query) : ({ isSearch: false } as const)),
     [query, aiAllowed],
   );
+  const isChatSearch = chatSearchParsed.isSearch && !aiParsed.isAi;
+  const chatSearchQ = isChatSearch && chatSearchParsed.isSearch ? chatSearchParsed.q.trim() : '';
 
-  const isSearchMode = searchParsed.isSearch && !aiParsed.isAi;
-  const activeSearchQ = isSearchMode && searchParsed.isSearch ? searchParsed.q.trim() : '';
+  // Plain text (no prefix) of 2+ characters searches the inventory.
+  const dataQ =
+    !aiParsed.isAi && !isChatSearch && canSearchData ? query.trim().slice(0, SEARCH_MAX_LENGTH) : '';
+  const wantsData = dataQ.length >= SEARCH_MIN_LENGTH;
 
-  // Debounced search: prefix API call.
-  // All setState calls are inside async callbacks, never synchronously in the
-  // effect body - satisfying react-hooks/set-state-in-effect.
+  // Results are stored with the query they answer. Loading is derived (the
+  // answered query differs from the typed one), so no setState runs in an
+  // effect body (react-hooks/set-state-in-effect).
+  const [dataResult, setDataResult] = useState<{ q: string; hits: SearchHit[]; failed: boolean }>({
+    q: '',
+    hits: [],
+    failed: false,
+  });
+  const [chatResult, setChatResult] = useState<{ q: string; hits: AISearchHit[] }>({
+    q: '',
+    hits: [],
+  });
+
+  // Inventory search: debounced, and a newer query aborts the older request.
   useEffect(() => {
-    if (!isSearchMode || !activeSearchQ) return;
-    let cancelled = false;
-    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-    searchTimerRef.current = setTimeout(() => {
-      aiChatApi
-        .search(activeSearchQ, 10)
-        .then((hits) => {
-          if (!cancelled) {
-            setSearchHits(hits);
-            setSearchResultsFor(activeSearchQ);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setSearchHits([]);
-            setSearchResultsFor(activeSearchQ);
-          }
+    if (!wantsData) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      searchApi
+        .search(dataQ, controller.signal)
+        .then((res) => setDataResult({ q: dataQ, hits: res.results, failed: false }))
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          void err;
+          setDataResult({ q: dataQ, hits: [], failed: true });
         });
     }, SEARCH_DEBOUNCE_MS);
-    return () => { cancelled = true; };
-  }, [isSearchMode, activeSearchQ]);
-
-  // Derive display-safe values.
-  // Loading = search mode is active, a real query exists, and the results
-  // haven't caught up yet (the resolved query differs from what's typed).
-  const displaySearchHits = isSearchMode ? searchHits : [];
-  const displaySearchLoading = isSearchMode && Boolean(activeSearchQ) && searchResultsFor !== activeSearchQ;
-
-  // Cleanup debounce timer on unmount.
-  useEffect(() => {
     return () => {
-      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, []);
+  }, [dataQ, wantsData]);
 
-  const filtered = useMemo(() => {
-    if (aiParsed.isAi || isSearchMode) return [];
-    if (!query) return commands;
-    const q = query.toLowerCase();
-    return commands.filter(
-      (cmd) =>
-        cmd.label.toLowerCase().includes(q) ||
-        (cmd.keywords ?? []).some((k) => k.toLowerCase().includes(q))
-    );
-  }, [commands, query, aiParsed, isSearchMode]);
+  // AI conversation search (search: prefix).
+  useEffect(() => {
+    if (!isChatSearch || !chatSearchQ) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      aiChatApi
+        .search(chatSearchQ, 10)
+        .then((hits) => {
+          if (!cancelled) setChatResult({ q: chatSearchQ, hits });
+        })
+        .catch(() => {
+          if (!cancelled) setChatResult({ q: chatSearchQ, hits: [] });
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isChatSearch, chatSearchQ]);
 
-  const handleQueryChange = (newQuery: string) => {
-    setQuery(newQuery);
-    setSelectedIndex(0);
-  };
+  const dataLoading = wantsData && dataResult.q !== dataQ;
+  const dataHits = useMemo(
+    () => (wantsData && !dataLoading ? dataResult.hits : []),
+    [wantsData, dataLoading, dataResult],
+  );
+  const dataFailed = wantsData && !dataLoading && dataResult.failed;
+  const chatLoading = isChatSearch && Boolean(chatSearchQ) && chatResult.q !== chatSearchQ;
+  const chatHits = useMemo(
+    () => (isChatSearch && !chatLoading ? chatResult.hits : []),
+    [isChatSearch, chatLoading, chatResult],
+  );
+
+  // Recent items, read once per open (the palette remounts each time).
+  const [recent] = useState<RecentItem[]>(() => loadRecent(username));
+
+  const runCommand = useCallback(
+    (cmd: Command) => {
+      pushRecent(username, { kind: 'command', id: cmd.id });
+      cmd.action();
+    },
+    [username],
+  );
+  const runHit = useCallback(
+    (hit: SearchHit) => {
+      pushRecent(username, { kind: 'hit', hit });
+      onOpenHit(hit);
+    },
+    [username, onOpenHit],
+  );
 
   const handleAiAction = useCallback(() => {
     if (!aiParsed.isAi) return;
@@ -201,43 +380,150 @@ const CommandPaletteInner: React.FC<InnerProps> = ({ commands, onClose, onNaviga
     onClose();
   }, [aiParsed, onNavigate, onClose]);
 
-  const handleSearchHitSelect = useCallback(
-    (hit: AISearchHit) => {
-      // Navigate to AI Chat - the page will select the conversation by id.
-      // Store conversation id in a URL hash param isn't available; navigate
-      // and let the user click in the conversation list. If the search
-      // result is just the title match, navigate and the user selects it.
-      // For full deep-link, we could extend aiHandoff - but that is out of
-      // scope here. We navigate to ai-chat and close the palette.
-      void hit; // reference to suppress lint
-      onNavigate('ai-chat');
-      onClose();
-    },
-    [onNavigate, onClose],
-  );
+  const items = useMemo((): PaletteItem[] => {
+    const fromCommand = (cmd: Command, group: string = cmd.group): PaletteItem => ({
+      key: `${group}:${cmd.id}`,
+      group,
+      primary: cmd.label,
+      text: cmd.label,
+      icon: cmd.icon,
+      run: () => runCommand(cmd),
+    });
+    const fromHit = (hit: SearchHit, group: string = HIT_GROUP[hit.type]): PaletteItem => ({
+      key: `${group}:${hit.type}:${hit.id ?? hit.vlan ?? hit.label}`,
+      group,
+      primary: hitPrimary(hit),
+      secondary: hitSecondary(hit),
+      text: [hit.label, hit.mac_address, hit.ip_address, hit.detail].filter(Boolean).join(', '),
+      icon: HIT_ICON[hit.type],
+      chip: hit.type === 'alert' && hit.severity ? hit.severity : undefined,
+      run: () => runHit(hit),
+    });
+
+    if (aiParsed.isAi) {
+      return [
+        {
+          key: 'ai:ask',
+          group: 'AI',
+          primary: `Ask AI: ${aiParsed.question || '...'}`,
+          secondary: 'Press Enter to open AI Chat',
+          text: `Ask AI: ${aiParsed.question}`,
+          icon: <AskAIIcon fontSize="small" color="primary" />,
+          run: handleAiAction,
+        },
+      ];
+    }
+
+    if (isChatSearch) {
+      return chatHits.map((hit) => ({
+        key: `chat:${hit.conversation_id}-${hit.message_id ?? 'title'}`,
+        group: 'AI conversations',
+        primary: hit.conversation_title ?? 'Untitled',
+        secondary: hit.snippet,
+        text: hit.conversation_title ?? 'Untitled',
+        icon: <SearchIcon fontSize="small" />,
+        chip: hit.matched_in,
+        run: () => {
+          // AI Chat has no deep link to one conversation yet: open the page.
+          onNavigate('ai-chat');
+          onClose();
+        },
+      }));
+    }
+
+    const q = query.trim().toLowerCase();
+    if (!q) {
+      const byId = new Map(commands.map((c) => [c.id, c]));
+      const recentItems: PaletteItem[] = [];
+      for (const r of recent) {
+        if (r.kind === 'command') {
+          const cmd = byId.get(r.id);
+          if (cmd) recentItems.push(fromCommand(cmd, 'Recent'));
+        } else if (can(HIT_PERMISSION[r.hit.type])) {
+          recentItems.push(fromHit(r.hit, 'Recent'));
+        }
+      }
+      return [...recentItems, ...commands.map((c) => fromCommand(c))];
+    }
+
+    const matching = commands.filter(
+      (cmd) =>
+        cmd.label.toLowerCase().includes(q) ||
+        (cmd.keywords ?? []).some((k) => k.toLowerCase().includes(q)),
+    );
+    return [...matching.map((c) => fromCommand(c)), ...dataHits.map((h) => fromHit(h))];
+  }, [
+    aiParsed,
+    isChatSearch,
+    chatHits,
+    query,
+    commands,
+    recent,
+    dataHits,
+    can,
+    runCommand,
+    runHit,
+    handleAiAction,
+    onNavigate,
+    onClose,
+  ]);
+
+  // Keep the active option inside the list when results change.
+  const active = items.length === 0 ? -1 : Math.min(activeIndex, items.length - 1);
+  const optionId = (index: number) => `${baseId}-option-${index}`;
+
+  useEffect(() => {
+    if (active < 0) return;
+    const el = listRef.current?.querySelector<HTMLElement>(`[id="${optionId(active)}"]`);
+    el?.scrollIntoView?.({ block: 'nearest' });
+    // optionId depends on baseId only, which is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+
+  const handleQueryChange = (next: string) => {
+    setQuery(next);
+    setActiveIndex(0);
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (aiParsed.isAi || isSearchMode) return;
-      setSelectedIndex((i) => Math.min(i + 1, filtered.length - 1));
+      if (items.length > 0) setActiveIndex((active + 1) % items.length);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (aiParsed.isAi || isSearchMode) return;
-      setSelectedIndex((i) => Math.max(i - 1, 0));
+      if (items.length > 0) setActiveIndex((active - 1 + items.length) % items.length);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (aiParsed.isAi) {
-        handleAiAction();
-      } else if (isSearchMode && displaySearchHits.length > 0) {
-        handleSearchHitSelect(displaySearchHits[0]);
-      } else {
-        filtered[selectedIndex]?.action();
-      }
+      if (active >= 0) items[active].run();
     } else if (e.key === 'Escape') {
+      e.preventDefault();
       onClose();
     }
   };
+
+  // Group consecutive items under one heading, keeping the flat index.
+  const groups: { name: string; entries: { item: PaletteItem; index: number }[] }[] = [];
+  items.forEach((item, index) => {
+    const last = groups[groups.length - 1];
+    if (last && last.name === item.group) last.entries.push({ item, index });
+    else groups.push({ name: item.group, entries: [{ item, index }] });
+  });
+
+  // Status line under the input (also read by screen readers).
+  let status = '';
+  if (aiParsed.isAi) status = 'Press Enter to ask AI';
+  else if (isChatSearch && !chatSearchQ) status = 'Type after "search:" to search AI conversations';
+  else if (isChatSearch && chatLoading) status = 'Searching conversations...';
+  else if (isChatSearch && chatHits.length === 0) status = `No conversations matched "${chatSearchQ}"`;
+  else if (dataLoading) status = 'Searching...';
+  else if (dataFailed) status = 'Search is not available right now. Pages and actions still work.';
+  else if (items.length === 0 && query.trim()) status = `No results for "${query.trim()}"`;
+  const countText =
+    items.length > 0 ? `${items.length} result${items.length === 1 ? '' : 's'}` : '';
+
+  const placeholder = aiAllowed
+    ? 'Search switches, devices, pages, actions... (? to ask AI)'
+    : 'Search switches, devices, pages, actions...';
 
   return (
     <DialogContent sx={{ p: 0 }}>
@@ -245,114 +531,125 @@ const CommandPaletteInner: React.FC<InnerProps> = ({ commands, onClose, onNaviga
         <TextField
           fullWidth
           autoFocus
-          placeholder={
-            aiAllowed
-              ? 'Type to search pages, actions... (? or ai: to ask AI, search: to search chats)'
-              : 'Type to search pages, actions...'
-          }
+          placeholder={placeholder}
           value={query}
           onChange={(e) => handleQueryChange(e.target.value)}
           onKeyDown={handleKeyDown}
           size="small"
+          autoComplete="off"
           slotProps={{
-            htmlInput: { 'aria-label': 'Command palette search' }
+            htmlInput: {
+              'aria-label': 'Command palette search',
+              role: 'combobox',
+              'aria-expanded': items.length > 0,
+              'aria-controls': listboxId,
+              'aria-autocomplete': 'list',
+              'aria-activedescendant': active >= 0 ? optionId(active) : undefined,
+              maxLength: SEARCH_MAX_LENGTH + 20,
+              spellCheck: false,
+            },
           }}
         />
       </Box>
-      <List sx={{ overflowY: 'auto', maxHeight: '50vh', pb: 1 }}>
-        {/* search: prefix mode */}
-        {isSearchMode ? (
-          <>
-            {displaySearchLoading && (
-              <Box sx={{ px: 2, py: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
-                <CircularProgress size={16} />
-                <Typography variant="body2" sx={{
-                  color: "text.secondary"
-                }}>
-                  Searching conversations...
-                </Typography>
-              </Box>
-            )}
-            {!displaySearchLoading && displaySearchHits.length === 0 && searchParsed.isSearch && searchParsed.q.trim() && (
-              <Box sx={{ px: 2, py: 2 }}>
-                <Typography variant="body2" sx={{
-                  color: "text.secondary"
-                }}>
-                  No conversations matched &quot;{searchParsed.isSearch ? searchParsed.q : ''}&quot;
-                </Typography>
-              </Box>
-            )}
-            {!displaySearchLoading && searchParsed.isSearch && !searchParsed.q.trim() && (
-              <Box sx={{ px: 2, py: 1.5 }}>
-                <Typography variant="body2" sx={{
-                  color: "text.secondary"
-                }}>
-                  Type after &quot;search:&quot; to search AI conversations...
-                </Typography>
-              </Box>
-            )}
-            {displaySearchHits.map((hit) => (
-              <ListItemButton
-                key={`${hit.conversation_id}-${hit.message_id ?? 'title'}`}
-                onClick={() => handleSearchHitSelect(hit)}
+      <Box component="span" aria-live="polite" sx={visuallyHidden}>
+        {status || countText}
+      </Box>
+      {status && (
+        <Box sx={{ px: 2, pt: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
+          {(dataLoading || chatLoading) && <CircularProgress size={16} />}
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {status}
+          </Typography>
+        </Box>
+      )}
+      <List
+        ref={listRef}
+        component="div"
+        id={listboxId}
+        role="listbox"
+        aria-label="Results"
+        sx={{ overflowY: 'auto', maxHeight: '55vh', pb: 1 }}
+      >
+        {groups.map((group, gi) => {
+          const headingId = `${baseId}-group-${gi}`;
+          return (
+            <Box key={`${group.name}-${gi}`} role="group" aria-labelledby={headingId}>
+              <ListSubheader
+                id={headingId}
+                component="div"
+                role="presentation"
+                sx={{
+                  lineHeight: '32px',
+                  typography: 'overline',
+                  color: 'text.secondary',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.75,
+                }}
               >
-                <ListItemIcon sx={{ minWidth: 36 }}>
-                  <SearchIcon fontSize="small" color="action" />
-                </ListItemIcon>
-                <ListItemText
-                  primary={hit.conversation_title ?? 'Untitled'}
-                  secondary={hit.snippet}
-                  slotProps={{
-                    secondary: { noWrap: true }
+                {group.name === 'Recent' && <RecentIcon sx={{ fontSize: 16 }} aria-hidden />}
+                {group.name}
+              </ListSubheader>
+              {group.entries.map(({ item, index }) => (
+                <ListItemButton
+                  key={item.key}
+                  id={optionId(index)}
+                  component="div"
+                  role="option"
+                  aria-selected={index === active}
+                  aria-label={item.text}
+                  tabIndex={-1}
+                  selected={index === active}
+                  onClick={item.run}
+                  onMouseMove={() => {
+                    if (index !== active) setActiveIndex(index);
                   }}
-                />
-                <Chip
-                  label={hit.matched_in}
-                  size="small"
-                  variant="outlined"
-                  sx={{ height: 18, fontSize: 10, ml: 0.5 }}
-                />
-              </ListItemButton>
-            ))}
-          </>
-        ) : aiParsed.isAi ? (
-          <ListItemButton
-            selected
-            onClick={handleAiAction}
-          >
-            <ListItemIcon sx={{ minWidth: 36 }}>
-              <AskAIIcon fontSize="small" color="primary" />
-            </ListItemIcon>
-            <ListItemText
-              primary={`Ask AI: ${aiParsed.question || '...'}`}
-              secondary="Press Enter to open AI Chat"
-            />
-          </ListItemButton>
-        ) : (
-          <>
-            {filtered.length === 0 && (
-              <Box sx={{ px: 2, py: 2 }}>
-                <Typography variant="body2" sx={{
-                  color: "text.secondary"
-                }}>
-                  No results for &quot;{query}&quot;
-                </Typography>
-              </Box>
-            )}
-            {filtered.map((cmd, idx) => (
-              <ListItemButton
-                key={cmd.id}
-                selected={idx === selectedIndex}
-                onClick={cmd.action}
-                onMouseEnter={() => setSelectedIndex(idx)}
-              >
-                {cmd.icon && <ListItemIcon sx={{ minWidth: 36 }}>{cmd.icon}</ListItemIcon>}
-                <ListItemText primary={cmd.label} />
-              </ListItemButton>
-            ))}
-          </>
-        )}
+                  // Keep the focus in the input when an option is clicked.
+                  onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+                >
+                  {item.icon && <ListItemIcon sx={{ minWidth: 36 }}>{item.icon}</ListItemIcon>}
+                  <ListItemText
+                    primary={item.primary}
+                    secondary={item.secondary}
+                    slotProps={{ secondary: { noWrap: true, component: 'div' } }}
+                  />
+                  {item.chip && (
+                    <Chip
+                      label={item.chip}
+                      size="small"
+                      variant="outlined"
+                      sx={{ height: 20, fontSize: 11, ml: 0.5 }}
+                    />
+                  )}
+                </ListItemButton>
+              ))}
+            </Box>
+          );
+        })}
       </List>
+      <Box
+        sx={{
+          px: 2,
+          py: 1,
+          borderTop: 1,
+          borderColor: 'divider',
+          display: { xs: 'none', sm: 'flex' },
+          gap: 2,
+          color: 'text.secondary',
+          typography: 'caption',
+        }}
+        aria-hidden
+      >
+        <span>
+          <kbd>Up</kbd> <kbd>Down</kbd> to move
+        </span>
+        <span>
+          <kbd>Enter</kbd> to open
+        </span>
+        <span>
+          <kbd>Esc</kbd> to close
+        </span>
+      </Box>
     </DialogContent>
   );
 };
@@ -365,32 +662,87 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onToggleTheme,
   onLogout,
   userRole,
+  username,
+  onOpenSwitch,
   extensionContext,
   canRunTools = true,
 }) => {
   const { can } = usePermissions();
+  const [density, setDensity] = useDensity();
+  // Device opened from a search hit: its timeline drawer shows where it
+  // was seen (switch, port, VLAN) over time.
+  const [drawerDevice, setDrawerDevice] = useState<Device | null>(null);
+
   const navigate = useCallback(
     (page: string) => {
       onNavigate(page);
       onClose();
     },
-    [onNavigate, onClose]
+    [onNavigate, onClose],
+  );
+
+  const openHit = useCallback(
+    (hit: SearchHit) => {
+      onClose();
+      switch (hit.type) {
+        case 'switch':
+        case 'port': {
+          const id = hit.type === 'switch' ? hit.id : hit.switch_id;
+          if (id != null && onOpenSwitch) onOpenSwitch(id);
+          else onNavigate('switches');
+          break;
+        }
+        case 'vlan':
+          // The topology map filters by VLAN from its hash (useTopologyFilters).
+          window.location.hash = `#/topology?vlan=${encodeURIComponent(hit.vlan ?? '')}`;
+          break;
+        case 'alert':
+          onNavigate('alerts');
+          break;
+        case 'device':
+          if (hit.id == null) {
+            onNavigate('devices');
+            break;
+          }
+          deviceApi
+            .getById(hit.id)
+            .then((device) => setDrawerDevice(device))
+            .catch(() => onNavigate('devices'));
+          break;
+      }
+    },
+    [onClose, onNavigate, onOpenSwitch],
   );
 
   const commands = useMemo((): Command[] => {
-    const legal: Command[] = [
-      {
-        id: 'legal',
-        label: 'Legal Documents',
-        icon: <LegalIcon fontSize="small" />,
-        keywords: ['terms', 'privacy', 'policy', 'tos'],
-        action: () => navigate('legal'),
-      },
-    ];
+    const page = (
+      id: string,
+      label: string,
+      icon: React.ReactNode,
+      keywords: string[],
+      extra: Partial<Command> = {},
+    ): Command => ({
+      id,
+      label,
+      group: 'Pages',
+      icon,
+      keywords,
+      action: () => navigate(id),
+      ...extra,
+    });
+    const setting = (
+      id: string,
+      label: string,
+      icon: React.ReactNode,
+      keywords: string[],
+      extra: Partial<Command> = {},
+    ): Command => page(id, label, icon, keywords, { group: 'Settings', ...extra });
+
     const fromExtensions: Command[] = extensionContext
       ? extensions.commands.map((cmd) => ({
           id: cmd.id,
           label: cmd.label,
+          group: 'Actions' as const,
           icon: cmd.icon,
           keywords: cmd.keywords,
           adminOnly: cmd.adminOnly,
@@ -401,103 +753,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         }))
       : [];
 
-    const base: Command[] = [
-      {
-        id: 'dashboard',
-        label: 'Dashboard',
-        icon: <DashboardIcon fontSize="small" />,
-        keywords: ['home', 'overview', 'stats'],
-        action: () => navigate('dashboard'),
-      },
-      {
-        id: 'statistics',
-        label: 'Statistics',
-        icon: <StatisticsIcon fontSize="small" />,
-        keywords: ['charts', 'graphs', 'analytics'],
-        action: () => navigate('statistics'),
-      },
-      {
-        id: 'devices',
-        label: 'Devices',
-        icon: <DevicesIcon fontSize="small" />,
-        keywords: ['hosts', 'computers', 'endpoints'],
-        action: () => navigate('devices'),
-      },
-      {
-        id: 'switches',
-        label: 'Switches',
-        icon: <SwitchesIcon fontSize="small" />,
-        keywords: ['router', 'network', 'equipment'],
-        action: () => navigate('switches'),
-      },
-      {
-        id: 'neighbors',
-        label: 'Neighbors',
-        icon: <NeighborsIcon fontSize="small" />,
-        keywords: ['lldp', 'cdp', 'adjacency'],
-        action: () => navigate('neighbors'),
-      },
-      {
-        id: 'topology',
-        label: 'Topology',
-        icon: <TopologyIcon fontSize="small" />,
-        keywords: ['map', 'graph', 'network view'],
-        action: () => navigate('topology'),
-      },
-      {
-        id: 'alerts',
-        label: 'Alerts',
-        icon: <AlertsIcon fontSize="small" />,
-        keywords: ['notifications', 'warnings', 'events'],
-        action: () => navigate('alerts'),
-      },
-      {
-        id: 'tools',
-        label: 'Tools',
-        icon: <ToolsIcon fontSize="small" />,
-        keywords: ['ping', 'traceroute', 'diagnostic'],
-        action: () => navigate('tools'),
-      },
-      {
-        id: 'dhcp',
-        label: 'DHCP',
-        icon: <DhcpIcon fontSize="small" />,
-        keywords: ['ip leases', 'dhcp leases'],
-        action: () => navigate('dhcp'),
-      },
-      {
-        id: 'ai-chat',
-        label: 'AI Chat',
-        icon: <AIChatIcon fontSize="small" />,
-        keywords: ['ai', 'chat', 'assistant', 'llm'],
-        requires: 'ai:query',
-        action: () => navigate('ai-chat'),
-      },
-      {
-        id: 'settings',
-        label: 'Settings',
-        icon: <SettingsIcon fontSize="small" />,
-        keywords: ['config', 'preferences', 'schedules'],
-        action: () => navigate('settings'),
-      },
-      {
-        id: 'help',
-        label: 'Help',
-        icon: <HelpIcon fontSize="small" />,
-        keywords: ['docs', 'documentation', 'support'],
-        action: () => navigate('help'),
-      },
-      {
-        id: 'admin',
-        label: 'Admin',
-        icon: <AdminIcon fontSize="small" />,
-        keywords: ['users', 'roles', 'administration'],
-        adminOnly: true,
-        action: () => navigate('admin'),
-      },
+    const actions: Command[] = [
       {
         id: 'run-scan',
         label: 'Run scan now',
+        group: 'Actions',
         icon: <ScanIcon fontSize="small" />,
         keywords: ['scan', 'discover', 'probe'],
         requires: 'scan:trigger',
@@ -506,13 +766,26 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           onClose();
         },
       },
+      {
+        id: 'add-switch',
+        label: 'Add switch',
+        group: 'Actions',
+        icon: <AddIcon fontSize="small" />,
+        keywords: ['new switch', 'create', 'inventory', 'register'],
+        requires: 'switches:write',
+        action: () => {
+          requestAddSwitch();
+          navigate('switches');
+        },
+      },
       ...(onToggleTheme
         ? [
             {
               id: 'toggle-theme',
               label: 'Toggle theme',
+              group: 'Actions',
               icon: <ThemeIcon fontSize="small" />,
-              keywords: ['dark mode', 'light mode', 'theme'],
+              keywords: ['dark mode', 'light mode', 'theme', 'appearance'],
               action: () => {
                 onToggleTheme();
                 onClose();
@@ -520,9 +793,33 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             } satisfies Command,
           ]
         : []),
+      density === 'compact'
+        ? {
+            id: 'density-comfortable',
+            label: 'Use comfortable density',
+            group: 'Actions',
+            icon: <ComfortableIcon fontSize="small" />,
+            keywords: ['density', 'spacing', 'rows', 'appearance', 'table'],
+            action: () => {
+              setDensity('comfortable');
+              onClose();
+            },
+          }
+        : {
+            id: 'density-compact',
+            label: 'Use compact density',
+            group: 'Actions',
+            icon: <CompactIcon fontSize="small" />,
+            keywords: ['density', 'spacing', 'rows', 'appearance', 'table'],
+            action: () => {
+              setDensity('compact');
+              onClose();
+            },
+          },
       {
         id: 'logout',
         label: 'Logout',
+        group: 'Actions',
         icon: <LogoutIcon fontSize="small" />,
         keywords: ['sign out', 'exit', 'log off'],
         action: () => {
@@ -532,33 +829,117 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
     ];
 
-    return [...base, ...legal, ...fromExtensions]
+    const pages: Command[] = [
+      page('dashboard', 'Dashboard', <DashboardIcon fontSize="small" />, ['home', 'overview', 'stats']),
+      page('statistics', 'Statistics', <StatisticsIcon fontSize="small" />, ['charts', 'graphs', 'analytics']),
+      page('devices', 'Devices', <DevicesIcon fontSize="small" />, ['hosts', 'computers', 'endpoints', 'mac']),
+      page('switches', 'Switches', <SwitchesIcon fontSize="small" />, ['router', 'network', 'equipment']),
+      page('neighbors', 'Neighbors', <NeighborsIcon fontSize="small" />, ['lldp', 'cdp', 'adjacency']),
+      page('topology', 'Topology', <TopologyIcon fontSize="small" />, ['map', 'graph', 'network view', 'vlan']),
+      page('alerts', 'Alerts', <AlertsIcon fontSize="small" />, ['notifications', 'warnings', 'events']),
+      page('tools', 'Tools', <ToolsIcon fontSize="small" />, ['ping', 'traceroute', 'diagnostic']),
+      page('dhcp', 'DHCP', <DhcpIcon fontSize="small" />, ['ip leases', 'dhcp leases']),
+      page('ai-chat', 'AI Chat', <AIChatIcon fontSize="small" />, ['ai', 'chat', 'assistant', 'llm'], {
+        requires: 'ai:query',
+      }),
+      page('help', 'Help', <HelpIcon fontSize="small" />, ['docs', 'documentation', 'support']),
+      page('legal', 'Legal Documents', <LegalIcon fontSize="small" />, ['terms', 'privacy', 'policy', 'tos']),
+      page('admin', 'Admin', <AdminIcon fontSize="small" />, ['users', 'roles', 'administration'], {
+        adminOnly: true,
+      }),
+      page('retired-assets', 'Retired Assets', <RetiredIcon fontSize="small" />, ['retired', 'archive'], {
+        adminOnly: true,
+      }),
+      page('anomaly-results', 'Anomaly Results', <AnomalyIcon fontSize="small" />, ['anomaly', 'outlier'], {
+        adminOnly: true,
+      }),
+    ];
+
+    const settings: Command[] = [
+      setting('settings', 'Settings', <SettingsIcon fontSize="small" />, ['config', 'preferences', 'general']),
+      setting('schedules', 'Scan schedules', <SchedulesIcon fontSize="small" />, ['schedule', 'cron', 'scan']),
+      setting('alerting-settings', 'Alerting settings', <AlertsIcon fontSize="small" />, [
+        'alert rules',
+        'notifications',
+        'channels',
+        'email',
+        'webhook',
+      ]),
+      setting('telemetry-settings', 'Privacy and telemetry', <PrivacyIcon fontSize="small" />, [
+        'privacy',
+        'telemetry',
+        'usage',
+      ]),
+      setting('two-factor', 'Two-factor authentication', <SecurityIcon fontSize="small" />, [
+        'security',
+        '2fa',
+        'totp',
+        'mfa',
+      ]),
+      setting('ai-settings', 'AI settings', <AISettingsIcon fontSize="small" />, ['ai', 'provider', 'model'], {
+        requires: 'ai:query',
+      }),
+      setting('dhcp-sources', 'DHCP sources', <DhcpSourcesIcon fontSize="small" />, ['dhcp', 'kea', 'leases'], {
+        adminOnly: true,
+      }),
+      setting('log-settings', 'Log settings', <LogsIcon fontSize="small" />, ['logs', 'logging', 'syslog'], {
+        adminOnly: true,
+      }),
+    ];
+
+    return [...actions, ...fromExtensions, ...pages, ...settings]
       .filter((cmd) => !cmd.adminOnly || userRole === 'admin')
       .filter((cmd) => canRunTools || cmd.id !== 'tools')
       .filter((cmd) => !cmd.requires || can(cmd.requires));
-  }, [navigate, onTriggerScan, onToggleTheme, onLogout, onClose, userRole, extensionContext, canRunTools, can]);
+  }, [
+    navigate,
+    onTriggerScan,
+    onToggleTheme,
+    onLogout,
+    onClose,
+    userRole,
+    extensionContext,
+    canRunTools,
+    can,
+    density,
+    setDensity,
+  ]);
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      maxWidth="sm"
-      fullWidth
-      slotProps={{
-        paper: {
-          sx: {
-            position: 'fixed',
-            top: '10vh',
-            // xs: full-width with small margin so the palette is usable at 360px.
-            // sm+: centred at maxWidth="sm" with no forced margin.
-            m: { xs: 1, sm: 0 },
-            maxHeight: '70vh',
-            width: { xs: 'calc(100% - 16px)', sm: undefined },
+    <>
+      <Dialog
+        open={open}
+        onClose={onClose}
+        maxWidth="sm"
+        fullWidth
+        aria-label="Command palette"
+        slotProps={{
+          paper: {
+            sx: {
+              position: 'fixed',
+              top: '10vh',
+              // xs: full width with a small margin so the palette is usable
+              // at 360px. sm+: centred at maxWidth="sm".
+              m: { xs: 1, sm: 0 },
+              maxHeight: '75vh',
+              width: { xs: 'calc(100% - 16px)', sm: undefined },
+            },
           },
-        }
-      }}
-    >
-      <CommandPaletteInner commands={commands} onClose={onClose} onNavigate={onNavigate} />
-    </Dialog>
+        }}
+      >
+        <CommandPaletteInner
+          commands={commands}
+          onClose={onClose}
+          onNavigate={onNavigate}
+          onOpenHit={openHit}
+          username={username}
+        />
+      </Dialog>
+      {drawerDevice != null && (
+        <Suspense fallback={null}>
+          <DeviceTimelineDrawer device={drawerDevice} open onClose={() => setDrawerDevice(null)} />
+        </Suspense>
+      )}
+    </>
   );
 };
