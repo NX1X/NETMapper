@@ -52,6 +52,17 @@ version number means and how deprecations work.
   ring (pale navy in dark mode), never the accent colour. Button ripples are
   off. KPI numbers on the Dashboard and Admin tiles are now in the body text
   colour; the tile colour stays on the icon.
+- **New look across the pages: status marks, KPI tiles, mono data and
+  headings.** Every status mark (online, offline, warning, port up and
+  down, SSH host key state, scan diff panels) uses the theme status colours
+  and also has a word and an icon of its own shape. Online and offline have
+  about the same luminance, so colour is never the only cue. KPI tiles on
+  the Dashboard, Statistics and Admin pages show the number in the serif KPI
+  font in the body text colour. MAC and IP addresses, port names, tokens
+  and SSH host key fingerprints use IBM Plex Mono from the theme. Page
+  titles use one heading style. Leftover fixed colours that broke dark
+  mode are gone: the import preview rows, the maintenance window error box
+  and the page tour highlight.
 - **New palette and fonts, the same as the website.** The web app uses the
   Field Notebook colours: navy (`#1f3a5f`, pale navy `#a9c1e0` in dark
   mode) on a warm paper ground (`#f7f4ee`, ink `#14181e` in dark mode), and
