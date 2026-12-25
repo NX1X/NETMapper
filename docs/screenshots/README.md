@@ -22,7 +22,9 @@ The captures in this folder:
   `switches.webp`, `topology.webp`, `settings-advanced.webp`,
   `first-run-guide.webp`, `alert-why.webp`, `command-palette.webp`,
   `feature-hint.webp` and `inventory-report.webp`.
-- Dark mode, 1600x1000: `dashboard-dark.webp`.
+- Dark mode, 1600x1000: `dashboard-dark.webp`, `devices-dark.webp`,
+  `switches-dark.webp`, `topology-dark.webp` and
+  `settings-advanced-dark.webp`.
 - Phone, 390x844: `phone-dashboard.webp`.
 
 The project website carries both colour schemes and picks one with

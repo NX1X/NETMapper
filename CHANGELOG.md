@@ -78,6 +78,9 @@ version number means and how deprecations work.
   with system fonts as fallbacks where the font files do not load.
 - The "finished scans" link on the Dashboard card "New since your last
   visit" opens Compare Scans instead of Switches.
+- Docs screenshots: dark captures of Devices, Switches, Topology and
+  Settings (Advanced) join the dark Dashboard, and the light captures are
+  refreshed with the new Dashboard legend and Topology layout.
 
 ### Fixed
 - **The "Update available" chip appears again.** The web app read the

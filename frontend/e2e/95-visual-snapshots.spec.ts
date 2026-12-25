@@ -271,19 +271,34 @@ test.describe('docs screenshots', () => {
     });
   }
 
-  test('docs dashboard (dark)', async ({ page }, testInfo) => {
-    await forceThemeMode(page, 'dark');
-    await openDocsPage(page, '/');
-    await docsSnap(page, testInfo.project.outputDir, 'dashboard-dark');
-  });
+  // Dark captures of the main screens: same pages and state, dark theme.
+  const DARK_PAGES = PAGES.filter((p) => p.name !== 'alerts');
 
-  test('docs settings advanced', async ({ page }, testInfo) => {
+  for (const p of DARK_PAGES) {
+    test(`docs ${p.name} (dark)`, async ({ page }, testInfo) => {
+      await forceThemeMode(page, 'dark');
+      await openDocsPage(page, p.hash);
+      await docsSnap(page, testInfo.project.outputDir, `${p.name}-dark`);
+    });
+  }
+
+  async function openSettingsAdvanced(page: Page) {
     // Advanced has no hash route of its own: open Settings, then its tab.
     await openDocsPage(page, '/settings');
     await page.getByRole('tab', { name: /^advanced$/i }).filter({ visible: true }).first().click();
     await expect(page.getByText(/manual scan cooldown/i).first()).toBeVisible({ timeout: 10_000 });
     await settle(page);
+  }
+
+  test('docs settings advanced', async ({ page }, testInfo) => {
+    await openSettingsAdvanced(page);
     await docsSnap(page, testInfo.project.outputDir, 'settings-advanced');
+  });
+
+  test('docs settings advanced (dark)', async ({ page }, testInfo) => {
+    await forceThemeMode(page, 'dark');
+    await openSettingsAdvanced(page);
+    await docsSnap(page, testInfo.project.outputDir, 'settings-advanced-dark');
   });
 
   test('docs first-run guide', async ({ page }, testInfo) => {
