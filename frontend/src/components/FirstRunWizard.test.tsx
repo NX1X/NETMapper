@@ -16,6 +16,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FirstRunWizard } from './FirstRunWizard';
+import { ADMIN, OPERATOR, asUser } from '../test/permissions';
 
 // ---- Mock API modules -------------------------------------------------------
 
@@ -329,5 +330,29 @@ describe('FirstRunWizard keyboard dismiss', () => {
     const dialogEl = screen.getByRole('dialog');
     fireEvent.keyDown(dialogEl, { key: 'Escape', code: 'Escape', keyCode: 27 });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+});
+
+describe('FirstRunWizard permissions', () => {
+  it('leaves out the email step and starter rules for an operator', async () => {
+    const user = userEvent.setup();
+    render(<FirstRunWizard open={true} onClose={vi.fn()} />, { wrapper: asUser(OPERATOR) });
+
+    // Operator: Welcome, Add a switch, Connect AI, Done.
+    expect(screen.getByText('Add a switch')).toBeInTheDocument();
+    expect(screen.getByText('Connect AI')).toBeInTheDocument();
+    expect(screen.queryByText('Configure email')).not.toBeInTheDocument();
+
+    await clickContinue(user); // -> Add a switch
+    await clickSkip(user); // -> Connect AI
+    await clickSkip(user); // -> Done
+    expect(screen.getByRole('button', { name: /finish/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add starter alert rules/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps every step for an admin', () => {
+    render(<FirstRunWizard open={true} onClose={vi.fn()} />, { wrapper: asUser(ADMIN) });
+    expect(screen.getByText('Configure email')).toBeInTheDocument();
+    expect(screen.getByText('Connect AI')).toBeInTheDocument();
   });
 });

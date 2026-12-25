@@ -33,6 +33,7 @@ import {
 import { DataGrid, type GridColDef, GridToolbar } from '@mui/x-data-grid';
 import { alertApi, notificationChannelApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
 import type { AppAlert, AlertDelivery, NotificationChannel } from '../types';
 import { ALERT_SEVERITIES } from '../types';
 import { format } from 'date-fns';
@@ -228,6 +229,10 @@ export const Alerts: React.FC = () => {
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
   // Delivery drawer state
   const [drawerAlertId, setDrawerAlertId] = useState<number | null>(null);
+  // Hide actions the user cannot run; the API still checks every request.
+  const { can, isAdmin } = usePermissions();
+  const canAck = can('alerts:acknowledge');
+  const canDelete = can('alerts:write');
 
   const { data: alerts, loading, error, refetch } = usePolling<AppAlert[]>(
     alertApi.getAll,
@@ -265,7 +270,7 @@ export const Alerts: React.FC = () => {
     }
   };
 
-  const columns: GridColDef<AppAlert>[] = [
+  const allColumns: GridColDef<AppAlert>[] = [
     {
       field: 'severity',
       headerName: 'Severity',
@@ -366,7 +371,7 @@ export const Alerts: React.FC = () => {
       filterable: false,
       renderCell: (params) => (
         <Box>
-          {!params.row.is_acknowledged && (
+          {canAck && !params.row.is_acknowledged && (
             <Tooltip title="Acknowledge alert">
               <IconButton
                 color="success"
@@ -377,19 +382,27 @@ export const Alerts: React.FC = () => {
               </IconButton>
             </Tooltip>
           )}
-          <Tooltip title="Delete alert">
-            <IconButton
-              color="error"
-              size="small"
-              onClick={() => handleDelete(params.row.id)}
-            >
-              <DeleteIcon />
-            </IconButton>
-          </Tooltip>
+          {canDelete && (
+            <Tooltip title="Delete alert">
+              <IconButton
+                color="error"
+                size="small"
+                onClick={() => handleDelete(params.row.id)}
+              >
+                <DeleteIcon />
+              </IconButton>
+            </Tooltip>
+          )}
         </Box>
       ),
     },
   ];
+  const columns = allColumns.filter(
+    (col) =>
+      (col.field !== 'actions' || canAck || canDelete) &&
+      // GET /alerts/{id}/deliveries is admin-only.
+      (col.field !== 'deliveries' || isAdmin),
+  );
 
   const filteredAlerts = useMemo(() => {
     if (!alerts) return [];

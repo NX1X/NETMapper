@@ -49,6 +49,7 @@ import { EmptyState } from '../components/EmptyState';
 import { FeatureHint } from '../components/FeatureHint';
 import { scanScheduleApi, switchApi, ApiError } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
 import type { ScanSchedule, ScanScheduleCreateInput, Switch } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 
@@ -388,6 +389,9 @@ const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
 // ---------------------------------------------------------------------------
 
 export const Schedules: React.FC = () => {
+  // Create / edit / toggle / delete need schedules:manage.
+  const { can } = usePermissions();
+  const canManage = can('schedules:manage');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<ScanSchedule | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ScanSchedule | null>(null);
@@ -491,7 +495,7 @@ export const Schedules: React.FC = () => {
   // ------------------------------------------------------------------
   // Columns
   // ------------------------------------------------------------------
-  const columns: GridColDef<ScanSchedule>[] = [
+  const allColumns: GridColDef<ScanSchedule>[] = [
     {
       field: 'switch_id',
       headerName: 'Switch',
@@ -603,6 +607,9 @@ export const Schedules: React.FC = () => {
       },
     },
   ];
+  const columns = canManage
+    ? allColumns
+    : allColumns.filter((col) => col.field !== 'actions');
 
   // ------------------------------------------------------------------
   // Render
@@ -641,21 +648,23 @@ export const Schedules: React.FC = () => {
             display: "flex",
             gap: 2
           }}>
-          <Tooltip title="Create a new automatic scan schedule for a switch">
-            <span>
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={() => {
-                  setEditTarget(null);
-                  setDialogOpen(true);
-                }}
-                disabled={!switches || switches.length === 0}
-              >
-                New schedule
-              </Button>
-            </span>
-          </Tooltip>
+          {canManage && (
+            <Tooltip title="Create a new automatic scan schedule for a switch">
+              <span>
+                <Button
+                  variant="contained"
+                  startIcon={<AddIcon />}
+                  onClick={() => {
+                    setEditTarget(null);
+                    setDialogOpen(true);
+                  }}
+                  disabled={!switches || switches.length === 0}
+                >
+                  New schedule
+                </Button>
+              </span>
+            </Tooltip>
+          )}
           <Tooltip title="Refresh the schedules list">
             <span>
               <Button
@@ -685,19 +694,23 @@ export const Schedules: React.FC = () => {
           <Typography variant="body2" sx={{
             mb: 3
           }}>
-            Add one to run scans automatically.
+            {canManage
+              ? 'Add one to run scans automatically.'
+              : 'An administrator can add one to run scans automatically.'}
           </Typography>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => {
-              setEditTarget(null);
-              setDialogOpen(true);
-            }}
-            disabled={!switches || switches.length === 0}
-          >
-            New schedule
-          </Button>
+          {canManage && (
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => {
+                setEditTarget(null);
+                setDialogOpen(true);
+              }}
+              disabled={!switches || switches.length === 0}
+            >
+              New schedule
+            </Button>
+          )}
         </Box>
       )}
       {/* DataGrid. When the list is empty and not loading, render the
@@ -708,7 +721,11 @@ export const Schedules: React.FC = () => {
         <Paper sx={{ width: '100%' }}>
           <EmptyState
             title="No scheduled scans"
-            description="Add a schedule to scan your network automatically."
+            description={
+              canManage
+                ? 'Add a schedule to scan your network automatically.'
+                : 'Ask an administrator to add a schedule.'
+            }
           />
         </Paper>
       ) : (

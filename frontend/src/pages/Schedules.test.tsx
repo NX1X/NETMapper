@@ -18,6 +18,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Schedules } from './Schedules';
+import { ADMIN, VIEWER, asUser } from '../test/permissions';
 
 const { mockCreate, mockUpdate, mockPatch, mockRemove } = vi.hoisted(() => ({
   mockCreate: vi.fn(),
@@ -349,5 +350,29 @@ describe('<Schedules /> - scan-all toggle', () => {
     await waitFor(() => {
       expect(screen.getByText(/all switches/i)).toBeInTheDocument();
     });
+  });
+});
+
+describe('<Schedules /> - permissions', () => {
+  it('hides New schedule from a viewer and does not tell them to add one', () => {
+    setupPolling([]);
+    render(<Schedules />, { wrapper: asUser(VIEWER) });
+    expect(screen.queryByRole('button', { name: /new schedule/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/an administrator can add one/i)).toBeInTheDocument();
+    expect(screen.getByText(/ask an administrator to add a schedule/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /refresh/i })).toBeInTheDocument();
+  });
+
+  it('hides the row actions column from a viewer', () => {
+    setupPolling([SCHEDULE]);
+    render(<Schedules />, { wrapper: asUser(VIEWER) });
+    expect(screen.queryByRole('columnheader', { name: /actions/i })).not.toBeInTheDocument();
+  });
+
+  it('shows New schedule and row actions to an admin', () => {
+    setupPolling([SCHEDULE]);
+    render(<Schedules />, { wrapper: asUser(ADMIN) });
+    expect(screen.getByRole('button', { name: /new schedule/i })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /actions/i })).toBeInTheDocument();
   });
 });

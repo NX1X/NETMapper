@@ -35,6 +35,7 @@ import {
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { switchesApi, switchApi, ApiError } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
 import { RelativeDate } from '../components/RelativeDate';
 import { EmptyState } from '../components/EmptyState';
 import { TruncatedCell } from '../components/TruncatedCell';
@@ -46,6 +47,7 @@ import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
 import { FeatureHint } from '../components/FeatureHint';
 import { SSH_HOST_KEY_PANEL_ID } from '../utils/sshHostKey';
 import type { Switch, PortEntry } from '../types';
+import type { StartScanOptions } from '../hooks/useStartScan';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -84,7 +86,7 @@ interface SwitchDetailProps {
   /** Open the edit-switch dialog for this switch. */
   onEdit: (sw: Switch) => void;
   /** Trigger a scan (provided by App.tsx's useStartScan). */
-  handleScan: () => Promise<void>;
+  handleScan: (options?: StartScanOptions) => Promise<void>;
   scanning: boolean;
   /** Shows trust / forget / fetch on the SSH host key panel. */
   canManageSshHostKeys?: boolean;
@@ -278,6 +280,10 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
   const [activeTab, setActiveTab] = useState(0);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
+  // Edit and scan show only with the permission; the API checks on its own.
+  const { can } = usePermissions();
+  const canWrite = can('switches:write');
+  const canScan = can('scan:trigger');
 
   const {
     data: switches,
@@ -303,11 +309,9 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
     setScanBusy(true);
     setScanError(null);
     try {
-      // The global scan API scans all switches; for now trigger the global
-      // scan which already includes this switch. The scan endpoint does not
-      // support per-switch scope in POST /scan; handleScan is the App-level
-      // hook that shows the progress chip.
-      await handleScan();
+      // Scans only this switch, as the tooltip says. handleScan is the
+      // App-level hook that shows the progress chip.
+      await handleScan({ switchIds: [switchId] });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setScanError('A scan is already in progress. Wait for it to finish.');
@@ -318,6 +322,10 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
       setScanBusy(false);
     }
   };
+
+  // "Scan now" in the SSH host key panel scans only this switch, through
+  // the same App-level scan flow (progress chip, 409 handling).
+  const handleHostKeyScan = () => handleScan({ switchIds: [switchId] });
 
   if (switchLoading && !sw) {
     return (
@@ -399,35 +407,39 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
               </Button>
             </span>
           </Tooltip>
-          <Tooltip title="Edit switch credentials and settings">
-            <Button
-              variant="outlined"
-              startIcon={<EditIcon />}
-              onClick={() => onEdit(sw)}
-              aria-label="edit credentials"
-            >
-              Edit credentials
-            </Button>
-          </Tooltip>
-          <Tooltip title="Run a port scan against this switch">
-            <span>
+          {canWrite && (
+            <Tooltip title="Edit switch credentials and settings">
               <Button
-                variant="contained"
-                startIcon={
-                  scanBusy || scanning ? (
-                    <CircularProgress size={16} color="inherit" />
-                  ) : (
-                    <ScanIcon />
-                  )
-                }
-                onClick={handlePortScan}
-                disabled={scanBusy || scanning}
-                aria-label="run port scan"
+                variant="outlined"
+                startIcon={<EditIcon />}
+                onClick={() => onEdit(sw)}
+                aria-label="edit credentials"
               >
-                Run port scan
+                Edit credentials
               </Button>
-            </span>
-          </Tooltip>
+            </Tooltip>
+          )}
+          {canScan && (
+            <Tooltip title="Run a port scan against this switch">
+              <span>
+                <Button
+                  variant="contained"
+                  startIcon={
+                    scanBusy || scanning ? (
+                      <CircularProgress size={16} color="inherit" />
+                    ) : (
+                      <ScanIcon />
+                    )
+                  }
+                  onClick={handlePortScan}
+                  disabled={scanBusy || scanning}
+                  aria-label="run port scan"
+                >
+                  Run port scan
+                </Button>
+              </span>
+            </Tooltip>
+          )}
         </Box>
       </Box>
       {scanError && (
@@ -466,7 +478,7 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
           target={{ kind: 'switch', id: sw.id }}
           canManage={canManageSshHostKeys}
           onChanged={() => void switchRefetch()}
-          onScanNow={handlePortScan}
+          onScanNow={canScan ? handleHostKeyScan : undefined}
           scanning={scanBusy || scanning}
         />
       )}
@@ -505,7 +517,11 @@ export const SwitchDetail: React.FC<SwitchDetailProps> = ({
               noRowsOverlay: () => (
                 <EmptyState
                   title="No port data"
-                  description="Run a scan to populate port information for this switch."
+                  description={
+                    canScan
+                      ? 'Run a scan to populate port information for this switch.'
+                      : 'Port information appears here after the next scan.'
+                  }
                 />
               ),
             }}

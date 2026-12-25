@@ -45,6 +45,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { statsApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
+import { usePermissions } from '../hooks/usePermissions';
 import { SERIES_DASH, useDataviz, type ChartStyle } from '../theme/dataviz';
 import type {
   StatsInventory,
@@ -70,6 +71,7 @@ const InventorySection: React.FC = () => {
     { interval: 30000, enabled: true },
   );
   const tooltipStyle = useChartTooltipStyle();
+  const { can } = usePermissions();
   const dv = useDataviz();
 
   if (loading && !data) {
@@ -165,7 +167,9 @@ const InventorySection: React.FC = () => {
             <Typography align="center" sx={{
               color: "text.secondary"
             }}>
-              No OS data yet. Run a scan to populate device classification.
+              {can('scan:trigger')
+                ? 'No OS data yet. Run a scan to populate device classification.'
+                : 'No OS data yet. It appears after the next scan.'}
             </Typography>
           ) : (
             <ResponsiveContainer width="100%" height="90%">

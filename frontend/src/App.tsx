@@ -81,7 +81,8 @@ import { LegalGate } from './components/LegalGate';
 import { FirstRunWizard } from './components/FirstRunWizard';
 import { LegalAcceptanceModal } from './components/LegalAcceptanceModal';
 import type { AuthUser, UpdateCheckResult, LegalDocumentSummary } from './types';
-import { canManageSshHostKeys, canRunTools } from './types';
+import { canManageSshHostKeys, canRunTools, hasPermission, isAdminUser } from './types';
+import { PermissionsProvider } from './components/PermissionsProvider';
 import { extensions, sortedGates, type ExtensionContext } from './extensions';
 
 // Shared fallback used by all lazy route Suspense boundaries.
@@ -95,6 +96,13 @@ const RouteFallback = () => (
     }}>
     <CircularProgress />
   </Box>
+);
+
+// Shown when a bookmark opens an admin-only page for a non-admin user.
+const AdminOnlyNotice = () => (
+  <Alert severity="info" data-testid="admin-only-notice">
+    This page is for administrators only.
+  </Alert>
 );
 
 // Inner component so it can call useThemeContext (which must be inside ThemeProvider).
@@ -199,7 +207,9 @@ function AppInner() {
         if (!dismissed) {
           try {
             const bs = await bootstrapApi.getStatus();
-            if (!bs.has_switch) {
+            // The wizard's first job is adding a switch, so a user without
+            // switches:write never gets it (the checklist explains instead).
+            if (!bs.has_switch && hasPermission(me, 'switches:write')) {
               setFirstRunOpen(true);
             }
           } catch {
@@ -417,6 +427,15 @@ function AppInner() {
         );
       // AI Chat
       case 'ai-chat':
+        // Without ai:query every AI call answers 403 (bookmark lands here).
+        if (!hasPermission(user, 'ai:query')) {
+          return (
+            <Alert severity="info" data-testid="ai-chat-not-permitted">
+              Your role does not include AI Chat. Ask an administrator for
+              the ai:query permission.
+            </Alert>
+          );
+        }
         return (
           <Suspense fallback={<RouteFallback />}>
             <AIChat />
@@ -438,6 +457,7 @@ function AppInner() {
         );
       // Retired Assets (admin-only)
       case 'retired-assets':
+        if (!isAdminUser(user)) return <AdminOnlyNotice />;
         return (
           <Suspense fallback={<RouteFallback />}>
             <RetiredAssets />
@@ -445,6 +465,7 @@ function AppInner() {
         );
       // Anomaly Results (admin-only)
       case 'anomaly-results':
+        if (!isAdminUser(user)) return <AdminOnlyNotice />;
         return (
           <Suspense fallback={<RouteFallback />}>
             <AnomalyResults />
@@ -571,8 +592,10 @@ function AppInner() {
       );
     }
 
+    // PermissionsProvider lets pages hide actions the user cannot run
+    // (usePermissions). Display only: the API checks every request.
     return withGates(
-      <>
+      <PermissionsProvider user={user}>
         <CommandPalette
           open={commandPaletteOpen}
           onClose={() => setCommandPaletteOpen(false)}
@@ -615,7 +638,7 @@ function AppInner() {
             until one is published. The !user branch above returned
             early, so the user is always signed in here. */}
         <LegalGate authenticated />
-      </>
+      </PermissionsProvider>
     );
   };
 

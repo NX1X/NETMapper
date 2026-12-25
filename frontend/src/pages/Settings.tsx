@@ -11,6 +11,7 @@
 // RBAC: non-admin users only see General / Schedules / Alerting /
 // AI / Telemetry / Help / About. Admin and Log Settings / DHCP Sources
 // sub-tabs are hidden (components also gate server-side regardless).
+// The AI tab needs ai:query.
 //
 // Extra behaviour:
 //   1. Search bar above the nav - filters tabs by label + keywords.
@@ -50,6 +51,8 @@ import TelemetrySettingsPage from './TelemetrySettings';
 import OrganizationSettingsPage from './OrganizationSettings';
 import { useOrganization } from '../hooks/useOrganization';
 import { usePreference } from '../hooks/usePreference';
+import { usePermissions } from '../hooks/usePermissions';
+import type { PermissionKey } from '../types';
 import type { SettingsTab } from './settingsHash';
 import { extensions } from '../extensions';
 import { WEBSITE_URL } from '../branding';
@@ -71,6 +74,8 @@ interface TabDef {
   value: SettingsTab;
   label: string;
   adminOnly: boolean;
+  /** Permission the whole tab needs; the tab is hidden without it. */
+  requires?: PermissionKey;
   section: SettingsSection;
   keywords: string;
   render: (userRole?: string) => React.ReactNode;
@@ -265,6 +270,8 @@ const TABS: TabDef[] = [
     value: 'ai',
     label: 'AI',
     adminOnly: false,
+    // Every AI settings call (provider keys, prompt templates) needs ai:query.
+    requires: 'ai:query',
     section: 'Integrations',
     keywords: 'ai api key mcp openai anthropic model prompt template credential',
     render: (userRole) => <AISettings userRole={userRole} />,
@@ -346,9 +353,13 @@ export const Settings: React.FC<SettingsProps> = ({
   );
 
   // Apply RBAC filtering first.
+  const { can } = usePermissions();
   const rbacTabs = useMemo(
-    () => TABS.filter((t) => !t.adminOnly || userRole === 'admin'),
-    [userRole],
+    () =>
+      TABS.filter(
+        (t) => (!t.adminOnly || userRole === 'admin') && (!t.requires || can(t.requires)),
+      ),
+    [userRole, can],
   );
 
   // Apply search filter on top of RBAC.

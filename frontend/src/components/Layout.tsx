@@ -58,6 +58,7 @@ import {
 } from '@mui/icons-material';
 import { useThemeContext } from '../hooks/useThemeContext';
 import { useOrganization } from '../hooks/useOrganization';
+import { usePermissions } from '../hooks/usePermissions';
 import { OrgLogo } from './OrgLogo';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { InstallPwaButton } from './InstallPwaButton';
@@ -131,6 +132,9 @@ export const Layout: React.FC<LayoutProps> = ({
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const { mode, toggleTheme } = useThemeContext();
   const { profile: orgProfile } = useOrganization();
+  // Hide entries the user cannot use; every route still checks on its own.
+  const { can, isAdmin } = usePermissions();
+  const canQueryAi = can('ai:query');
 
   // Update document.title to org name when set.
   useEffect(() => {
@@ -209,12 +213,17 @@ export const Layout: React.FC<LayoutProps> = ({
           },
         ]
       : []),
-    {
-      text: 'AI Chat',
-      icon: <AIChatIcon />,
-      value: 'ai-chat',
-      tooltip: 'Ask the AI assistant about your network: devices, alerts, VLANs, switches',
-    },
+    // AI Chat needs ai:query: without it every question answers 403.
+    ...(canQueryAi
+      ? [
+          {
+            text: 'AI Chat',
+            icon: <AIChatIcon />,
+            value: 'ai-chat',
+            tooltip: 'Ask the AI assistant about your network: devices, alerts, VLANs, switches',
+          },
+        ]
+      : []),
   ];
 
   // describeChild: the tooltip becomes the item's description, so its
@@ -453,12 +462,14 @@ export const Layout: React.FC<LayoutProps> = ({
               </ListItemIcon>
               <ListItemText primary="Change password" />
             </MenuItem>
-            <MenuItem onClick={handleAISettings}>
-              <ListItemIcon>
-                <AISettingsIcon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText primary="AI settings" />
-            </MenuItem>
+            {canQueryAi && (
+              <MenuItem onClick={handleAISettings}>
+                <ListItemIcon>
+                  <AISettingsIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary="AI settings" />
+              </MenuItem>
+            )}
             {/* Security entry -> #/two-factor (TOTP 2FA setup) */}
             <MenuItem onClick={handleSecurity}>
               <ListItemIcon>
@@ -473,19 +484,24 @@ export const Layout: React.FC<LayoutProps> = ({
               </ListItemIcon>
               <ListItemText primary="Privacy & Telemetry" secondary="Opt-in usage stats" />
             </MenuItem>
-            {/* Admin-only entries */}
-            <MenuItem onClick={handleRetiredAssets}>
-              <ListItemIcon>
-                <RetiredIcon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText primary="Retired Assets" secondary="Admin" />
-            </MenuItem>
-            <MenuItem onClick={handleAnomalyResults}>
-              <ListItemIcon>
-                <AnomalyIcon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText primary="Anomaly Results" secondary="Admin" />
-            </MenuItem>
+            {/* Admin-only entries (their API routes need the admin role).
+                A MUI Menu takes no Fragment children, so each is gated. */}
+            {isAdmin && (
+              <MenuItem onClick={handleRetiredAssets}>
+                <ListItemIcon>
+                  <RetiredIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary="Retired Assets" secondary="Admin" />
+              </MenuItem>
+            )}
+            {isAdmin && (
+              <MenuItem onClick={handleAnomalyResults}>
+                <ListItemIcon>
+                  <AnomalyIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary="Anomaly Results" secondary="Admin" />
+              </MenuItem>
+            )}
             {onLogout && (
               <MenuItem onClick={handleLogoutClick}>
                 <ListItemIcon>
