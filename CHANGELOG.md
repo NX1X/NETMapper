@@ -28,12 +28,6 @@ version number means and how deprecations work.
   hosts, and only a valid version and `sha256:` digests are kept. For admins
   the "Update available" chip now opens this page. No credential rotation
   or re-deploy is needed.
-
-### Fixed
-- **The "Update available" chip appears again.** The web app read the
-  `GET /update-check` answer as the result itself instead of its `result`
-  field, so the chip never showed.
-
 - **ARP table growth alert rule (`arp.growth`).** The rule fires when the
   ARP table grew by more than `growth_pct` percent (default 10) since the
   previous successful scan of the same switches. The
@@ -86,6 +80,9 @@ version number means and how deprecations work.
   visit" opens Compare Scans instead of Switches.
 
 ### Fixed
+- **The "Update available" chip appears again.** The web app read the
+  `GET /update-check` answer as the result itself instead of its `result`
+  field, so the chip never showed.
 - `#/advanced-settings` opens **Settings > Advanced**. Before, the address
   went to the Dashboard.
 - **Topology draws a tree when the links load late.** The switch list and
