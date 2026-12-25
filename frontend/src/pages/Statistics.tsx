@@ -46,6 +46,7 @@ import { statsApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
 import { usePermissions } from '../hooks/usePermissions';
+import { useStartScanAction } from '../hooks/useScanAction';
 import { SERIES_DASH, useDataviz, type ChartStyle } from '../theme/dataviz';
 import type {
   StatsInventory,
@@ -72,6 +73,8 @@ const InventorySection: React.FC = () => {
   );
   const tooltipStyle = useChartTooltipStyle();
   const { can } = usePermissions();
+  // "Start Scan" for the empty charts (undefined without scan:trigger).
+  const scanAction = useStartScanAction();
   const dv = useDataviz();
 
   if (loading && !data) {
@@ -144,9 +147,17 @@ const InventorySection: React.FC = () => {
             Top vendors ({data.top_vendors.length} total)
           </Typography>
           {data.top_vendors.length === 0 ? (
-            <Typography sx={{
-              color: "text.secondary"
-            }}>No vendor data yet.</Typography>
+            <EmptyState
+              compact
+              drawing="chart"
+              title="No vendor data yet"
+              description={
+                can('scan:trigger')
+                  ? 'Run a scan to see which vendors are on your network.'
+                  : 'It appears after the next scan.'
+              }
+              action={scanAction}
+            />
           ) : (
             <ResponsiveContainer width="100%" height="90%">
               <BarChart data={data.top_vendors.slice(0, 15)}>
@@ -164,13 +175,17 @@ const InventorySection: React.FC = () => {
             mb: 1
           }}>OS families</Typography>
           {data.os_families.length === 0 ? (
-            <Typography align="center" sx={{
-              color: "text.secondary"
-            }}>
-              {can('scan:trigger')
-                ? 'No OS data yet. Run a scan to populate device classification.'
-                : 'No OS data yet. It appears after the next scan.'}
-            </Typography>
+            <EmptyState
+              compact
+              drawing="chart"
+              title="No OS data yet"
+              description={
+                can('scan:trigger')
+                  ? 'Run a scan to populate device classification.'
+                  : 'It appears after the next scan.'
+              }
+              action={scanAction}
+            />
           ) : (
             <ResponsiveContainer width="100%" height="90%">
               <PieChart>
@@ -214,6 +229,7 @@ const SwitchesSection: React.FC = () => {
     () => statsApi.switches(),
     { interval: 30000, enabled: true },
   );
+  const { can } = usePermissions();
 
   if (loading && !data) {
     return (
@@ -250,9 +266,21 @@ const SwitchesSection: React.FC = () => {
             {data.switches.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5}>
-                  <Typography sx={{
-                    color: "text.secondary"
-                  }}>No switches configured.</Typography>
+                  <EmptyState
+                    compact
+                    drawing="switch"
+                    title="No switches configured"
+                    description={
+                      can('switches:write')
+                        ? 'Add a switch to start scanning your network.'
+                        : 'Ask an administrator to add a switch.'
+                    }
+                    action={
+                      can('switches:write')
+                        ? { label: 'Go to Switches', href: '#/switches' }
+                        : undefined
+                    }
+                  />
                 </TableCell>
               </TableRow>
             ) : (
@@ -365,9 +393,12 @@ const AlertsSection: React.FC = () => {
             mb: 1
           }}>By severity</Typography>
           {data.by_severity.length === 0 ? (
-            <Typography sx={{
-              color: "text.secondary"
-            }}>No alerts yet.</Typography>
+            <EmptyState
+              compact
+              drawing="alerts"
+              title="No alerts yet"
+              description="No alerts in the last 14 days."
+            />
           ) : (
             <ResponsiveContainer width="100%" height="85%">
               <BarChart data={data.by_severity}>
@@ -392,9 +423,12 @@ const AlertsSection: React.FC = () => {
             mb: 1
           }}>Top alert types</Typography>
           {data.by_type.length === 0 ? (
-            <Typography sx={{
-              color: "text.secondary"
-            }}>No alerts yet.</Typography>
+            <EmptyState
+              compact
+              drawing="alerts"
+              title="No alerts yet"
+              description="No alerts in the last 14 days."
+            />
           ) : (
             <ResponsiveContainer width="100%" height="85%">
               <BarChart

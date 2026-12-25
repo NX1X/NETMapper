@@ -43,14 +43,15 @@ vi.mock('../services/api', () => ({
       osFamilies: [],
     }),
   },
-  // SetupStatusWidget is mounted by Dashboard and calls bootstrapApi.
-  // Return all-complete so the widget hides itself and does not affect the test.
+  // SetupStatusWidget (the first-run guide card) is mounted by Dashboard. It
+  // hides itself without a FirstRunGuideProvider, so it does not affect the
+  // test. The all-complete status is a fallback.
   bootstrapApi: {
     getStatus: vi.fn().mockResolvedValue({
       has_switch: true,
+      has_scan: true,
       has_notification_channel: true,
       has_scan_schedule: true,
-      has_ai_config: true,
     }),
   },
   // Activity feed uses auditLogApi.recent (admin-only).

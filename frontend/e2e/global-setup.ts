@@ -1,7 +1,7 @@
-// Runs once before the suite. Marks the one-time welcome modal as seen for
-// the test user through the API, so it does not cover the dashboard heading
-// the specs assert on. Page tours and the first-run wizard are dismissed
-// client-side through .auth/storage-state.json.
+// Runs once before the suite. Marks the welcome as seen for the test user
+// through the API (POST /me/welcome-seen), so the first-run guide dialog
+// does not open by itself and cover the dashboard heading the specs assert
+// on. Page tours are dismissed client-side through .auth/storage-state.json.
 import { request, type FullConfig } from '@playwright/test';
 
 export default async function globalSetup(config: FullConfig) {
@@ -12,7 +12,7 @@ export default async function globalSetup(config: FullConfig) {
   const api = await request.newContext({ baseURL });
   const login = await api.post('/auth/login', { form: { username: user, password } });
   if (!login.ok()) {
-    console.warn(`global-setup: login as ${user} failed (${login.status()}); welcome modal not dismissed`);
+    console.warn(`global-setup: login as ${user} failed (${login.status()}); first-run guide not dismissed`);
     await api.dispose();
     return;
   }

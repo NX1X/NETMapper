@@ -5,10 +5,6 @@
       "origin": "http://localhost:5173",
       "localStorage": [
         {
-          "name": "netmapper.first_run_dismissed",
-          "value": "1"
-        },
-        {
           "name": "netmapper.tour_seen.dashboard",
           "value": "1"
         },

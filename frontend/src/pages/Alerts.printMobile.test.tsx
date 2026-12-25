@@ -168,4 +168,12 @@ describe('<Alerts /> at phone width', () => {
     await user.keyboard('{Enter}');
     expect(mockAck).toHaveBeenCalledWith(3, 'web-ui');
   });
+
+  it('shows the shared empty state when there are no alerts', () => {
+    withAlerts([]);
+    render(<Alerts />, { wrapper: asUser(OPERATOR) });
+    expect(screen.queryByTestId('alert-card-list')).toBeNull();
+    expect(screen.getByTestId('empty-drawing-alerts')).toBeInTheDocument();
+    expect(screen.getByText(/your network is quiet/i)).toBeInTheDocument();
+  });
 });

@@ -58,9 +58,19 @@ but avoid this on shared machines.
 Open the frontend at <http://localhost/> (the release stack) or at
 your configured ingress host. Enter the admin credentials you just created.
 
-On first login, the Welcome dialog shows three steps: add a switch, run a
-scan, and see the topology. Each step links to its guide. Click "Don't show
-again" to mark it done, or "Skip" to see it again at the next login.
+On first login, the first-run guide opens. It has five steps: add a switch,
+run the first scan, look at Devices and Topology, set a scan schedule, and
+add an alert channel (optional). Each step links to its page and its guide.
+A step is marked done by itself when the data exists, for example when the
+first switch is saved.
+
+Click "Close" to see the guide again at the next login. Click "Don't show
+again" to stop it. A card on the Dashboard shows the progress until the
+required steps are done. To open the guide again, open the account menu at
+the top right and click **First-run guide**.
+
+A user whose role cannot do a step sees where to look instead. For example,
+a viewer reads "Browse the switches" instead of "Add your first switch".
 
 ---
 

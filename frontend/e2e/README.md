@@ -95,11 +95,13 @@ locally.
 
 - `playwright.config.ts` points `globalSetup` at `e2e/global-setup.ts`.
   It logs in through the API once and calls `POST /me/welcome-seen`, so the
-  server-side one-time welcome modal never covers the Dashboard.
+  first-run guide dialog does not open by itself and never covers the
+  Dashboard. The guide's progress card on the Dashboard stays; it is not an
+  overlay.
 - `use.storageState` is `e2e/.auth/storage-state.json`. It carries no
   cookies (every spec exercises the real login form) but presets the
-  localStorage flags that dismiss the first-run wizard and the per-page
-  tours (`netmapper.first_run_dismissed`, `netmapper.tour_seen.<page>`).
+  localStorage flags that dismiss the per-page tours
+  (`netmapper.tour_seen.<page>`).
   When a new page gains a tour, add its `netmapper.tour_seen.<page>` key
   there.
 - `helpers/auth.ts` has the shared UI login (`loginAsAdmin`,
