@@ -512,14 +512,24 @@ export const Alerts: React.FC = () => {
           has no row children and fails the axe aria-required-children rule. */}
       {filteredAlerts.length === 0 && !loading ? (
         <Paper sx={{ width: '100%' }} aria-live="polite" aria-label="Alerts list">
-          <EmptyState
-            title={(alerts?.length ?? 0) === 0 ? 'No alerts' : 'No alerts match your filters'}
-            description={
-              (alerts?.length ?? 0) === 0
-                ? 'Your network is quiet.'
-                : 'Adjust the search or severity filter to see more alerts.'
-            }
-          />
+          {(alerts?.length ?? 0) === 0 ? (
+            <EmptyState
+              drawing="alerts"
+              title="No alerts"
+              description="Your network is quiet. Alert rules decide what NETMapper reports here."
+              action={
+                can('alert_rules:write')
+                  ? { label: 'Review alert rules', href: '#/alerting-settings' }
+                  : undefined
+              }
+            />
+          ) : (
+            <EmptyState
+              drawing="search"
+              title="No alerts match your filters"
+              description="Adjust the search or severity filter to see more alerts."
+            />
+          )}
         </Paper>
       ) : (
       <Paper sx={{ height: 600, width: '100%' }} aria-live="polite" aria-label="Alerts list">

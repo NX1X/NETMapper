@@ -64,6 +64,7 @@ import type {
 } from '../types';
 import { isSshHostKeyErrorCode } from '../types';
 import { SshHostKeyPanel } from '../components/SshHostKeyPanel';
+import { EmptyState } from '../components/EmptyState';
 import { hostKeyErrorText } from '../utils/sshHostKey';
 
 type SnackbarState = {
@@ -352,12 +353,15 @@ export const DhcpSources: React.FC<DhcpSourcesProps> = ({ canManageSshHostKeys =
             {rows && rows.length === 0 && (
               <TableRow>
                 <TableCell colSpan={8}>
-                  <Typography variant="body2" sx={{
-                    color: "text.secondary"
-                  }}>
-                    No DHCP sources configured. Click <strong>Add Source</strong> to
-                    register one.
-                  </Typography>
+                  {/* The page and its API are admin-only, so whoever sees
+                      this can add a source. */}
+                  <EmptyState
+                    compact
+                    drawing="dhcp"
+                    title="No DHCP sources configured"
+                    description="Add a DHCP server to match IP addresses and hostnames to the devices NETMapper finds."
+                    action={{ label: 'Add your first source', onClick: openCreate }}
+                  />
                 </TableCell>
               </TableRow>
             )}

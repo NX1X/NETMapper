@@ -17,6 +17,7 @@ import { DataGrid, type GridColDef, GridToolbar } from '@mui/x-data-grid';
 import { neighborApi, switchApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { usePermissions } from '../hooks/usePermissions';
+import { useStartScanAction } from '../hooks/useScanAction';
 import type { Neighbor, Switch } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 import { EmptyState } from '../components/EmptyState';
@@ -38,6 +39,8 @@ function parseSwitchIdFromHash(): number | null {
 
 export const Neighbors: React.FC = () => {
   const { can } = usePermissions();
+  // "Start Scan" for the empty state (undefined without scan:trigger).
+  const scanAction = useStartScanAction();
   // Read switch_id from hash query string on mount and on hashchange.
   const [switchIdFromHash, setSwitchIdFromHash] = useState<number | null>(() =>
     parseSwitchIdFromHash()
@@ -329,14 +332,24 @@ export const Neighbors: React.FC = () => {
           has no row children and fails the axe aria-required-children rule. */}
       {filteredNeighbors.length === 0 && !loading ? (
         <Paper sx={{ width: '100%' }}>
-          <EmptyState
-            title="No neighbors discovered"
-            description={
-              can('scan:trigger')
-                ? 'Run a scan to discover LLDP/CDP neighbors on your network.'
-                : 'LLDP/CDP neighbors appear here after the next scan.'
-            }
-          />
+          {(neighbors?.length ?? 0) > 0 ? (
+            <EmptyState
+              drawing="search"
+              title="No neighbors match your filters"
+              description="Change the search or the switch filter to see more neighbors."
+            />
+          ) : (
+            <EmptyState
+              drawing="neighbors"
+              title="No neighbors discovered"
+              description={
+                can('scan:trigger')
+                  ? 'Run a scan to discover LLDP/CDP neighbors on your network.'
+                  : 'LLDP/CDP neighbors appear here after the next scan.'
+              }
+              action={scanAction}
+            />
+          )}
         </Paper>
       ) : (
       <Paper sx={{ height: 600, width: '100%' }}>

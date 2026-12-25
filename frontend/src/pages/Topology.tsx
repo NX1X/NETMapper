@@ -68,6 +68,8 @@ import { VlanHeatmapLegend } from '../components/VlanHeatmapLegend';
 import { PageSettingsLink } from '../components/PageSettingsLink';
 import { dominantVlan, switchHeatmapColor } from '../utils/vlanHeatmapUtils';
 import { usePolling } from '../hooks/usePolling';
+import { usePermissions } from '../hooks/usePermissions';
+import { EmptyState } from '../components/EmptyState';
 import type { AppAlert, Neighbor, Switch } from '../types';
 import { formatDistanceToNow, differenceInDays } from 'date-fns';
 import { edgeRamp, rampStrokeWidth, vlanColorFor, vlanPalette } from '../theme/dataviz';
@@ -288,6 +290,8 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
   onBookmarkClose,
 }) => {
   const [selectedSwitch, setSelectedSwitch] = useState<Switch | null>(null);
+  // The empty state offers Go to Switches only to users who can add one.
+  const { can } = usePermissions();
   const theme = useTheme();
   const nm = theme.nm;
   const mode = theme.palette.mode;
@@ -680,24 +684,21 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
 
   if (switches.length === 0) {
     return (
-      <Box
-        sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          height: '60vh',
-          gap: 2,
-        }}
-      >
-        <Typography variant="h6" sx={{
-          color: "text.secondary"
-        }}>
-          No switches configured. Add switches first.
-        </Typography>
-        <Button variant="contained" onClick={() => onNavigate('switches')}>
-          Go to Switches
-        </Button>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
+        <EmptyState
+          drawing="topology"
+          title="No switches configured"
+          description={
+            can('switches:write')
+              ? 'Add a switch, run a scan, and the map draws it with its LLDP/CDP neighbors.'
+              : 'Ask an administrator to add a switch. The map draws it after the next scan.'
+          }
+          action={
+            can('switches:write')
+              ? { label: 'Go to Switches', onClick: () => onNavigate('switches') }
+              : undefined
+          }
+        />
       </Box>
     );
   }

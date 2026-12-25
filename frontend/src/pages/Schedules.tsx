@@ -675,54 +675,48 @@ export const Schedules: React.FC = () => {
           </Tooltip>
         </Box>
       </Box>
-      {/* Empty state */}
-      {!schedulesLoading && rows.length === 0 && (
-        <Box
-          sx={{
-            textAlign: 'center',
-            py: 8,
-            color: 'text.secondary',
-          }}
-        >
-          <Typography variant="h6" gutterBottom>
-            No schedules yet.
-          </Typography>
-          <Typography variant="body2" sx={{
-            mb: 3
-          }}>
-            {canManage
-              ? 'Add one to run scans automatically.'
-              : 'An administrator can add one to run scans automatically.'}
-          </Typography>
-          {canManage && (
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => {
-                setEditTarget(null);
-                setDialogOpen(true);
-              }}
-              disabled={!switches || switches.length === 0}
-            >
-              New schedule
-            </Button>
-          )}
-        </Box>
-      )}
       {/* DataGrid. When the list is empty and not loading, render the
           EmptyState in place of the grid: an empty role="grid" with only a
           no-rows overlay has no row children and fails the axe
           aria-required-children rule. */}
       {rows.length === 0 && !schedulesLoading ? (
         <Paper sx={{ width: '100%' }}>
-          <EmptyState
-            title="No scheduled scans"
-            description={
-              canManage
-                ? 'Add a schedule to scan your network automatically.'
-                : 'Ask an administrator to add a schedule.'
+          {(() => {
+            const hasSwitches = (switches?.length ?? 0) > 0;
+            if (!canManage) {
+              return (
+                <EmptyState
+                  drawing="schedule"
+                  title="No schedules yet"
+                  description="Ask an administrator to add a schedule."
+                />
+              );
             }
-          />
+            return (
+              <EmptyState
+                drawing="schedule"
+                title="No schedules yet"
+                description={
+                  hasSwitches
+                    ? 'Add a schedule to scan your network automatically.'
+                    : 'Add a switch first, then a schedule to scan it automatically.'
+                }
+                action={
+                  hasSwitches
+                    ? {
+                        label: 'Add your first schedule',
+                        onClick: () => {
+                          setEditTarget(null);
+                          setDialogOpen(true);
+                        },
+                      }
+                    : can('switches:write')
+                      ? { label: 'Go to Switches', href: '#/switches' }
+                      : undefined
+                }
+              />
+            );
+          })()}
         </Paper>
       ) : (
       <Paper sx={{ height: 500, width: '100%' }}>

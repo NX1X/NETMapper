@@ -57,6 +57,7 @@ import {
 import { deviceApi, switchApi, deviceKindApi, ApiError } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { usePermissions } from '../hooks/usePermissions';
+import { useStartScanAction } from '../hooks/useScanAction';
 import type { Device, DevicesBulkTagResponse, Switch, EntityStatus } from '../types';
 import { STATUS_FILTER_OPTIONS } from '../components/statusChipOptions';
 import { DeviceTimelineDrawer } from '../components/DeviceTimelineDrawer';
@@ -154,6 +155,8 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
   // Delete, bulk actions, tagging and re-classify need devices:write.
   const { can } = usePermissions();
   const canWrite = can('devices:write');
+  // "Start Scan" for the empty state (undefined without scan:trigger).
+  const scanAction = useStartScanAction();
   // Read switch_id from hash query string on mount and on hashchange.
   const [switchIdFilter, setSwitchIdFilter] = useState<number | null>(() =>
     parseSwitchIdFromHash()
@@ -537,14 +540,26 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
   const renderMobileCards = () => (
     <Stack spacing={1.5} data-testid="device-card-list">
       {filteredDevices.length === 0 && (
-        <Typography
-          align="center"
-          sx={{
-            color: "text.secondary",
-            py: 4
-          }}>
-          No devices match your search.
-        </Typography>
+        (devices?.length ?? 0) === 0 ? (
+          <EmptyState
+            compact
+            drawing="devices"
+            title="No devices yet"
+            description={
+              can('scan:trigger')
+                ? 'Run a scan to discover devices on your network.'
+                : 'Devices appear here after the next scan.'
+            }
+            action={scanAction}
+          />
+        ) : (
+          <EmptyState
+            compact
+            drawing="search"
+            title="No devices match your filters"
+            description="Adjust the search, tag, or status filters to see more devices."
+          />
+        )
       )}
       {filteredDevices.map((device) => {
         const familyKey = (device.os_family || 'unknown').toLowerCase();
@@ -941,15 +956,18 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
         <Paper sx={{ width: '100%' }}>
           {(devices?.length ?? 0) === 0 ? (
             <EmptyState
+              drawing="devices"
               title="No devices yet"
               description={
                 can('scan:trigger')
                   ? 'Run a scan to discover devices on your network.'
                   : 'Devices appear here after the next scan.'
               }
+              action={scanAction}
             />
           ) : (
             <EmptyState
+              drawing="search"
               title="No devices match your filters"
               description="Adjust the search, tag, or status filters to see more devices."
             />

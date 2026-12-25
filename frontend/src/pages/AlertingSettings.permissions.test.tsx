@@ -108,3 +108,31 @@ describe('<AlertingSettings /> - permissions', () => {
     expect(screen.getByRole('button', { name: /delete rule/i })).toBeInTheDocument();
   });
 });
+
+describe('<AlertingSettings /> - empty states', () => {
+  beforeEach(() => {
+    vi.mocked(usePolling).mockImplementation((() => ({
+      data: [],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    })) as unknown as typeof usePolling);
+  });
+
+  it('offers an admin the first channel and the first rule', () => {
+    render(<AlertingSettings />, { wrapper: asUser(ADMIN) });
+    expect(screen.getByText('No notification channels')).toBeInTheDocument();
+    expect(screen.getByText('No alert rules')).toBeInTheDocument();
+    expect(screen.getByTestId('empty-drawing-channel')).toBeInTheDocument();
+    expect(screen.getByTestId('empty-drawing-rule')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add your first channel' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add your first rule' })).toBeInTheDocument();
+  });
+
+  it('tells a viewer to ask an administrator, with no action', () => {
+    render(<AlertingSettings />, { wrapper: asUser(VIEWER) });
+    expect(screen.getByText(/ask an administrator to add a notification channel/i)).toBeInTheDocument();
+    expect(screen.getByText(/ask an administrator to add an alert rule/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add your first/i })).not.toBeInTheDocument();
+  });
+});

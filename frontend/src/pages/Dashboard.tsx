@@ -491,7 +491,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                       alignItems: "center",
                       height: "90%"
                     }}>
-                    <Typography color="textSecondary">No vendor data available</Typography>
+                    <EmptyState
+                      compact
+                      drawing="chart"
+                      title="No vendor data yet"
+                      description={
+                        canScan
+                          ? 'Run a scan to see which vendors are on your network.'
+                          : 'It appears after the next scan.'
+                      }
+                    />
                   </Box>
                 )}
               </Paper>
@@ -535,12 +544,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                       alignItems: "center",
                       height: "90%"
                     }}>
-                    <Typography color="textSecondary" align="center">
-                      No OS data yet.<br />
-                      {canScan
-                        ? 'Run a scan to populate device classification.'
-                        : 'It appears after the next scan.'}
-                    </Typography>
+                    <EmptyState
+                      compact
+                      drawing="chart"
+                      title="No OS data yet"
+                      description={
+                        canScan
+                          ? 'Run a scan to populate device classification.'
+                          : 'It appears after the next scan.'
+                      }
+                    />
                   </Box>
                 )}
               </Paper>
@@ -574,7 +587,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                       alignItems: "center",
                       height: "90%"
                     }}>
-                    <Typography color="textSecondary">No VLAN data available</Typography>
+                    <EmptyState
+                      compact
+                      drawing="chart"
+                      title="No VLAN data yet"
+                      description={
+                        canScan
+                          ? 'Run a scan to count the devices on each VLAN.'
+                          : 'It appears after the next scan.'
+                      }
+                    />
                   </Box>
                 )}
               </Paper>
@@ -657,7 +679,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ scanning, handleScan, user
                     ))}
                   </List>
                 ) : (
-                  <EmptyState title="No recent activity" description="Admin actions will appear here." />
+                  <EmptyState compact title="No recent activity" description="Admin actions will appear here." />
                 )}
               </Paper>
             );

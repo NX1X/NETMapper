@@ -82,3 +82,29 @@ describe('<Alerts /> - permissions', () => {
     expect(screen.getByRole('button', { name: /view delivery attempts/i })).toBeInTheDocument();
   });
 });
+
+describe('<Alerts /> - empty state', () => {
+  beforeEach(() => {
+    vi.mocked(usePolling).mockReturnValue({
+      data: [],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    } as ReturnType<typeof usePolling>);
+  });
+
+  it('links an admin to the alert rules', () => {
+    render(<Alerts />, { wrapper: asUser(ADMIN) });
+    expect(screen.getByTestId('empty-drawing-alerts')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review alert rules' })).toHaveAttribute(
+      'href',
+      '#/alerting-settings'
+    );
+  });
+
+  it('gives a viewer the sentence without the link', () => {
+    render(<Alerts />, { wrapper: asUser(VIEWER) });
+    expect(screen.getByText(/your network is quiet/i)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Review alert rules' })).not.toBeInTheDocument();
+  });
+});

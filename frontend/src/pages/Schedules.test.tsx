@@ -156,9 +156,24 @@ describe('<Schedules />', () => {
     it('is disabled when no switches exist', () => {
       setupPolling([], []);
       render(<Schedules />);
-      // Both "New schedule" buttons (toolbar + empty state) should be disabled.
+      // The toolbar button is disabled; the empty state offers a link to
+      // Switches instead of a second "New schedule" button.
       const btns = screen.getAllByRole('button', { name: /new schedule/i });
+      expect(btns).toHaveLength(1);
       btns.forEach((btn) => expect(btn).toBeDisabled());
+      expect(screen.getByRole('link', { name: 'Go to Switches' })).toHaveAttribute(
+        'href',
+        '#/switches'
+      );
+    });
+
+    it('offers the first schedule in the empty state when switches exist', () => {
+      setupPolling([]);
+      render(<Schedules />);
+      const empty = screen.getByTestId('empty-state');
+      expect(
+        within(empty).getByRole('button', { name: 'Add your first schedule' })
+      ).toBeEnabled();
     });
 
     it('opens the ScheduleDialog on click', async () => {
@@ -358,8 +373,8 @@ describe('<Schedules /> - permissions', () => {
     setupPolling([]);
     render(<Schedules />, { wrapper: asUser(VIEWER) });
     expect(screen.queryByRole('button', { name: /new schedule/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/an administrator can add one/i)).toBeInTheDocument();
     expect(screen.getByText(/ask an administrator to add a schedule/i)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Go to Switches' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /refresh/i })).toBeInTheDocument();
   });
 

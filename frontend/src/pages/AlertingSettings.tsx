@@ -56,6 +56,7 @@ import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { notificationChannelApi, alertRuleApi } from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { usePermissions } from '../hooks/usePermissions';
+import { EmptyState } from '../components/EmptyState';
 import type {
   NotificationChannel,
   NotificationChannelInput,
@@ -1368,6 +1369,23 @@ export const AlertingSettings: React.FC = () => {
         <Alert severity="error" sx={{ mb: 4 }}>
           Failed to load notification channels: {channelsError.message}
         </Alert>
+      ) : !channelsLoading && (channels?.length ?? 0) === 0 ? (
+        <Paper sx={{ width: '100%', mb: 4 }}>
+          <EmptyState
+            drawing="channel"
+            title="No notification channels"
+            description={
+              canManageChannels
+                ? 'Add a channel so alert rules can send email, Slack, Teams, webhook or Telegram messages.'
+                : 'Ask an administrator to add a notification channel.'
+            }
+            action={
+              canManageChannels
+                ? { label: 'Add your first channel', onClick: openChannelDialog }
+                : undefined
+            }
+          />
+        </Paper>
       ) : (
         <Paper sx={{ height: 360, width: '100%', mb: 4 }}>
           <DataGrid
@@ -1436,6 +1454,21 @@ export const AlertingSettings: React.FC = () => {
         <Alert severity="error">
           Failed to load alert rules: {rulesError.message}
         </Alert>
+      ) : !rulesLoading && (rules?.length ?? 0) === 0 ? (
+        <Paper sx={{ width: '100%' }}>
+          <EmptyState
+            drawing="rule"
+            title="No alert rules"
+            description={
+              canWriteRules
+                ? 'Add a rule to decide which changes NETMapper reports as alerts.'
+                : 'Ask an administrator to add an alert rule.'
+            }
+            action={
+              canWriteRules ? { label: 'Add your first rule', onClick: openRuleDialog } : undefined
+            }
+          />
+        </Paper>
       ) : (
         <Paper sx={{ height: 360, width: '100%' }}>
           <DataGrid
