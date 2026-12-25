@@ -141,6 +141,9 @@ sets `Device.os_family`, `Device.os_label`, `Device.vendor_label` and
 - A Content-Security-Policy is set both as a meta tag in `index.html` and
   as a header in `frontend/nginx.conf`. `script-src 'self'` is strict;
   `style-src 'unsafe-inline'` stays for emotion / MUI.
+- The Sienna accessibility widget is a vendored static file
+  (`public/vendor/sienna/`), loaded by a deferred script tag in
+  `index.html`. It is not part of the bundle. See [sienna.md](sienna.md).
 
 ## Deployment
 
