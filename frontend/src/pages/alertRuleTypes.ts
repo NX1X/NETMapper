@@ -51,6 +51,12 @@ export const SUPPORTED_ALERT_RULE_TYPES: AlertRuleTypeOption[] = [
     label: 'Stored credentials do not decrypt',
     description: 'A scan stopped because a stored switch secret could not be decrypted.',
   },
+  {
+    type: 'arp.growth',
+    label: 'ARP table growth',
+    description:
+      'The ARP table grew by more than N% compared with the previous successful scan of the same switches.',
+  },
 ];
 
 // Other names the backend accepts for the same types.
@@ -64,6 +70,7 @@ const EXTRA_ALIASES: Record<string, string> = {
   ip_changed: 'device.ip_changed',
   scan_failure: 'scan.failed',
   decrypt_failed: 'credential.decrypt_failed',
+  arp_table_growth: 'arp.growth',
 };
 
 /** The canonical type for an alert type or alias, or null if not supported. */

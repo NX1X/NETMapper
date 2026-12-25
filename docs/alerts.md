@@ -38,6 +38,7 @@ NETMapper checks them once a minute. A rule problem never fails a scan.
 | `scan.failed` | A scan failed for every switch, or stopped with an error. | `scan_failed`, `scan_failure` |
 | `switch.unreachable` | NETMapper could not connect to a switch. | `switch_unreachable` |
 | `credential.decrypt_failed` | A scan stopped because a stored switch secret did not decrypt. | `credential_decrypt_failed` |
+| `arp.growth` | The ARP table grew by more than N% since the previous successful scan of the same switches. | `arp_growth`, `arp_table_growth` |
 
 `GET /alert-rule-types` returns the same list. The API refuses a new rule
 with any other type (HTTP 422). An older rule with another type still loads,
@@ -53,9 +54,16 @@ Notes on some types:
   only after you acknowledge the earlier alert of the same rule.
 - `credential.decrypt_failed` can fire only in production mode. Outside
   production, NETMapper reads a value that does not decrypt as plain text.
-- The ARP table growth template (`arp.growth`) is not supported yet.
-  NETMapper keeps no ARP count per scan. Anomaly detection reports a sudden
-  growth in device count.
+- `arp.growth` compares the ARP entry count of a scan with the previous
+  successful scan of the same scope. A scan of all switches compares with
+  the previous scan of all switches. A scan of some switches compares with
+  the previous scan of the same switches.
+- Every scan stores its ARP entry count, summed over its switches. If a
+  switch fails, the count of that scan is unknown, so `arp.growth` does not
+  compare it. The next complete scan compares with the last scan that has a
+  count.
+- `arp.growth` does not fire when the previous count is 0, or when the
+  table shrinks. Scans from before this version have no count.
 
 ### Conditions
 
@@ -69,6 +77,7 @@ NETMapper ignores keys it does not know.
 | `vendor` | device types | `null` means devices with no known vendor only. A text value matches vendors that contain it. |
 | `minutes_offline` | `device.offline` | Fire when the device has been offline for at least this many minutes. |
 | `include_partial` | `scan.failed` | `true` also fires when only some switches failed. |
+| `growth_pct` | `arp.growth` | Fire when the ARP table grew by more than this percentage. The default is 10. |
 
 `minutes_offline` fires once per offline period. A device that comes back
 and goes offline again can fire again. A device that was already offline
@@ -80,6 +89,11 @@ before you created the rule does not fire.
   every device is new, so it would send one alert per device.
 - A rule creates at most 50 alerts per scan. If it matches more, NETMapper
   adds one summary alert, for example "and 120 more".
+- The `minutes_offline` check also creates at most 50 alerts per rule per
+  minute. If more devices are offline, the first check adds one summary
+  alert. The next checks send the alerts of the other devices, at most 50
+  per minute, without another summary. A new summary comes only for a new
+  outage, or after you acknowledge the summary.
 - The rule throttle (maximum deliveries per minute) still applies to every
   send.
 - Anomaly detection alerts do not use rules. They still go to all active
@@ -150,7 +164,7 @@ Dashboard shows a small **New since your last visit** card with counts:
 - new devices (links to Devices with only the new ones)
 - new alerts and resolved (acknowledged) alerts (links to Alerts)
 - switches that changed state (links to Switches)
-- scans that finished (links to Switches)
+- scans that finished (links to Compare Scans)
 
 Rows on the Devices and Alerts pages carry a **New** mark when they
 appeared after your previous visit. Select **Mark all as seen** to clear

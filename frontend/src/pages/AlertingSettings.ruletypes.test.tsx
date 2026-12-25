@@ -77,7 +77,9 @@ describe('alertRuleTypes helpers', () => {
     expect(canonicalAlertType('new_device')).toBe('device.new');
     expect(canonicalAlertType('device_offline')).toBe('device.offline');
     expect(canonicalAlertType('switch_unreachable')).toBe('switch.unreachable');
-    expect(canonicalAlertType('arp.growth')).toBeNull();
+    expect(canonicalAlertType('arp.growth')).toBe('arp.growth');
+    expect(canonicalAlertType('arp_table_growth')).toBe('arp.growth');
+    expect(canonicalAlertType('arp.shrink')).toBeNull();
   });
 
   it('prefers the backend supported flag', () => {
@@ -118,7 +120,7 @@ describe('<AlertingSettings /> - alert rule types', () => {
   it('marks a rule with an unsupported type as never firing', () => {
     withRules([
       rule(1, 'Good rule', 'device.new', true),
-      rule(2, 'ARP rule', 'arp.growth', false),
+      rule(2, 'ARP rule', 'arp.shrink', false),
       rule(3, 'Legacy rule', 'something_old'),
     ]);
     renderFast(<AlertingSettings />);
@@ -147,6 +149,8 @@ describe('<AlertingSettings /> - alert rule types', () => {
       { name: 'device-offline', rule_type: 'device.offline', severity: 'warning',
         condition_default: '{"minutes_offline": 30}', description: 'Offline.', supported: true },
       { name: 'arp-table-growth', rule_type: 'arp.growth', severity: 'info',
+        condition_default: '{"growth_pct": 10}', description: 'ARP.', supported: true },
+      { name: 'arp-table-shrink', rule_type: 'arp.shrink', severity: 'info',
         condition_default: '{}', description: 'ARP.', supported: false },
     ]);
     withRules([rule(1, 'Good rule', 'device.new', true)]);
@@ -157,6 +161,7 @@ describe('<AlertingSettings /> - alert rule types', () => {
     await waitFor(() => {
       expect(screen.getByText('device-offline')).toBeInTheDocument();
     });
-    expect(screen.queryByText('arp-table-growth')).not.toBeInTheDocument();
+    expect(screen.getByText('arp-table-growth')).toBeInTheDocument();
+    expect(screen.queryByText('arp-table-shrink')).not.toBeInTheDocument();
   });
 });

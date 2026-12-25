@@ -253,6 +253,9 @@ class BaseScanner(ABC):
         # reset to [] before fetch so a connect-fail / fetch-fail run does
         # NOT carry stale neighbours over from a previous scan.
         self._last_neighbors: List[Dict] = []
+        # Number of ARP entries this scan returned, for the scan record
+        # (``scan_history.arp_entry_count``). None until the fetch succeeds.
+        self._last_arp_count: Optional[int] = None
 
         try:
             logger.info(f"🔌 Connecting to {self.host}...")
@@ -270,6 +273,7 @@ class BaseScanner(ABC):
             logger.info(f"📋 Getting ARP table from {self.host}...")
             arp_table = self.get_arp_table()
             logger.info(f"✅ Found {len(arp_table)} ARP entries")
+            self._last_arp_count = len(arp_table)
 
             # Get interface details
             logger.info(f"📋 Getting interface details from {self.host}...")

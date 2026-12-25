@@ -10459,7 +10459,7 @@
     },
     "/alert-rule-templates": {
       "get": {
-        "description": "Return the list of pre-built alert rule templates. Any authenticated user.\n\nEach template has ``supported``: false means the evaluator cannot fire\nits type yet (``arp.growth``: NETMapper keeps no per-scan ARP count).",
+        "description": "Return the list of pre-built alert rule templates. Any authenticated user.\n\nEach template has ``supported``: false means the evaluator cannot fire\nits type yet.",
         "operationId": "list_alert_rule_templates_alert_rule_templates_get",
         "parameters": [
           {
