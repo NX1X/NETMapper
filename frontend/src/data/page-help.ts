@@ -49,7 +49,7 @@ export interface GuideLink {
 }
 
 /**
- * Guides linked from the first-admin setup step and the Welcome dialog.
+ * Guides linked from the first-admin setup step and the first-run guide.
  * Each URL must point at a website page in WEBSITE_GUIDE_PAGES, or at a
  * file (and heading) under docs/. guide-links.test.ts checks this.
  */
@@ -71,7 +71,16 @@ export const WELCOME_GUIDE_LINKS = {
     label: 'Guide: topology and inventory',
     url: repoGuideUrl('features.md#discovery--inventory'),
   },
-  /** The first-time setup guide, linked from the Welcome dialog footer. */
+  /** First-run guide: the scan step and the alert channel step. */
+  firstScan: {
+    label: 'Guide: run the first scan',
+    url: repoGuideUrl('admin/first-time-setup.md#4-add-the-first-switch'),
+  },
+  alertChannel: {
+    label: 'Guide: alert channels',
+    url: repoGuideUrl('admin/first-time-setup.md#3-configure-email-alerts-optional'),
+  },
+  /** The first-time setup guide, linked from the first-run guide footer. */
   documentation: {
     label: 'Documentation',
     url: repoGuideUrl('admin/first-time-setup.md'),
