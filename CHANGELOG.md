@@ -187,8 +187,26 @@ version number means and how deprecations work.
 - Docs screenshots: dark captures of Devices, Switches, Topology and
   Settings (Advanced) join the dark Dashboard, and the light captures are
   refreshed with the new Dashboard legend and Topology layout.
+- **One source for the app version.** The backend reads its version from
+  `backend/netmapper/__version__.py`: the API (`/capabilities`,
+  `/admin/system`), `/metrics`, the update check, telemetry and the
+  extension loader no longer keep their own copy. The frontend reads the
+  build version from one module. `scripts/check-version.sh` now also checks
+  `__version__.py` and `frontend/package-lock.json`, and fails on any other
+  hard-coded version in `backend/netmapper` or `frontend/src`. A backend
+  test runs the check on every pull request.
+- **Topology: the mini-map moved to the top-right corner.** In the
+  bottom-right corner it covered the last node of the bottom row and the
+  heatmap legend. Fitting the view (first load, Reset layout, the Fit view
+  button) leaves more space around the graph.
 
 ### Fixed
+- **Telemetry and the diagnostics report show the real version.**
+  Telemetry and error reports sent version 0.1.0, whatever the installed
+  release. The "Send diagnostics" report also showed 0.1.0 when it could
+  not read the server version; it now shows the version of the UI build.
+- **Topology: the canvas fits the window.** At 1600 x 1000 the bottom of the
+  canvas, with the zoom controls, was below the window edge.
 - **Scans of SNMP switches use the stored credentials.** The scan
   ignored the SNMP settings of the switch: it always polled with SNMPv2c,
   community `public`, on the stored port (22 by default). It now uses the
