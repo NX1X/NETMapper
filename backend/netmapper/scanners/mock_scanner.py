@@ -16,6 +16,9 @@ from .base_scanner import BaseScanner
 
 logger = logging.getLogger(__name__)
 
+# Firmware version the mock switches report (get_device_info and LLDP).
+MOCK_SWITCH_VERSION = "1.0.0-mock"
+
 # Curated pool of real IEEE OUI prefixes so the mock scanners produce
 # a lifelike vendor distribution instead of one giant "Unknown" bar. The
 # pool is roughly proportional to what a mid-size enterprise sees: ~50%
@@ -177,6 +180,17 @@ class MockScanner(BaseScanner):
     def disconnect(self) -> None:
         """Simulate disconnection."""
         logger.info(f"🔌 [MOCK] Disconnected from {self.host}")
+
+    def get_device_info(self) -> Dict:
+        """Fixed model and firmware, so the mock lab fills those columns.
+
+        No hostname: the switch keeps the name the operator gave it.
+        """
+        return {
+            "hostname": None,
+            "model": "NETMapper mock switch",
+            "version": MOCK_SWITCH_VERSION,
+        }
 
     def get_mac_address_table(self) -> List[Dict]:
         """
@@ -362,6 +376,7 @@ class MockScanner(BaseScanner):
                 "neighbor_device": f"mock-{uplink.replace('.', '-')}",
                 "neighbor_port": f"Downlink{d}",
                 "neighbor_platform": "NETMapper mock lab",
+                "neighbor_software_version": MOCK_SWITCH_VERSION,
                 "neighbor_ip": uplink,
                 "neighbor_capabilities": "Bridge,Router",
             }

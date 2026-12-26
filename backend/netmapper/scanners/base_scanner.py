@@ -8,7 +8,7 @@ plugins must implement. This ensures a consistent interface across all scanners.
 import tempfile
 import os
 from abc import ABC, abstractmethod
-from typing import Any, List, Dict, Optional
+from typing import Any, Callable, List, Dict, Optional
 import logging
 
 from netmapper.exceptions import ScannerError
@@ -126,13 +126,36 @@ class BaseScanner(ABC):
             {
                 'hostname': str,
                 'model': str,
-                'version': str
+                'version': str,
+                'sys_descr': str (optional, raw SNMP sysDescr)
             }
+
+        Called by scan() after connect(), so implementations can use the
+        open session. Missing values may be None; the caller keeps the
+        stored value then.
         """
         logger.warning(
             f"get_device_info() not implemented for {self.__class__.__name__}"
         )
         return None
+
+    def _device_info_from(
+        self, commands: List[str], parse: Callable[[str], Dict]
+    ) -> Dict:
+        """Run ``commands`` on the open session and parse the joined output.
+
+        Shared by the SSH vendor scanners' get_device_info(). Returns {}
+        when there is no session or a command fails, so a switch that does
+        not allow a command still scans.
+        """
+        if not self.connection:
+            return {}
+        try:
+            outputs = [str(self.connection.send_command(cmd)) for cmd in commands]
+            return parse("\n".join(outputs)) or {}
+        except Exception as e:  # noqa: BLE001 - device info is best-effort
+            logger.warning(f"⚠️ Could not read device info from {self.host}: {e}")
+            return {}
 
     def get_lldp_neighbors(self) -> List[Dict]:
         """
@@ -149,8 +172,13 @@ class BaseScanner(ABC):
                 'neighbor_device': str,
                 'neighbor_port': str,
                 'neighbor_platform': str (optional),
+                'neighbor_software_version': str (optional),
                 'neighbor_ip': str (optional),
-                'neighbor_capabilities': str (optional)
+                'neighbor_capabilities': str (optional),
+                'neighbor_chassis_mac': str (optional, not stored; used to
+                    match an end device),
+                'med_software_revision': str (optional, LLDP-MED inventory
+                    software revision; fills Device.os_version)
             }
         """
         logger.warning(
@@ -265,6 +293,9 @@ class BaseScanner(ABC):
         # Number of ARP entries this scan returned, for the scan record
         # (``scan_history.arp_entry_count``). None until the fetch succeeds.
         self._last_arp_count: Optional[int] = None
+        # Result of get_device_info() for this scan ({} when not available).
+        # The caller stores it on the Switch row.
+        self._last_device_info: Dict = {}
 
         try:
             logger.info(f"🔌 Connecting to {self.host}...")
@@ -274,6 +305,15 @@ class BaseScanner(ABC):
                     f"Could not connect to {self.host} (timeout, refused "
                     f"connection or failed login; see the backend log)"
                 )
+
+            # Model / firmware version / hostname from "show version" (or
+            # the vendor's equivalent). It needs the open session, so it runs
+            # here and not before scan(). Best-effort: a failure leaves {}.
+            try:
+                self._last_device_info = self.get_device_info() or {}
+            except Exception as e:  # noqa: BLE001 - device info is nice-to-have
+                logger.warning(f"⚠️ Device info fetch failed for {self.host}: {e}")
+                self._last_device_info = {}
 
             logger.info(f"📋 Getting MAC address table from {self.host}...")
             mac_table = self.get_mac_address_table()

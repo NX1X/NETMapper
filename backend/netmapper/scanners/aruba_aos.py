@@ -12,6 +12,7 @@ from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoTimeoutException, NetmikoAuthenticationException
 
 from netmapper.exceptions import SshAlgorithmError
+from netmapper.firmware import parse_aos_switch_info
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
@@ -129,6 +130,12 @@ class ArubaAOSScanner(BaseScanner):
         except Exception as e:
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
+
+    def get_device_info(self) -> Dict:
+        """Hostname, firmware (``show system``) and chassis model (``show modules``)."""
+        return self._device_info_from(
+            ["show system", "show modules"], parse_aos_switch_info
+        )
 
     def _parse_mac_table(self, output: str) -> List[Dict]:
         """

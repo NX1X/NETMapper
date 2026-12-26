@@ -99,6 +99,29 @@ class DellOS10Scanner(BaseScanner):
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
 
+    def get_device_info(self) -> Dict:
+        """System type and OS10 version from ``show version``.
+
+        ``show version`` has no hostname on OS10, so the hostname is left
+        unset and the stored value is kept.
+        """
+        return self._device_info_from(["show version"], self._parse_show_version)
+
+    def _parse_show_version(self, output: str) -> Dict:
+        """Parse OS10 ``show version``.
+
+        Example lines:
+            OS Version: 10.5.1.0
+            System Type: S4148F-ON
+        """
+        version = re.search(r"^\s*OS Version:\s*(\S+)", output, re.MULTILINE)
+        model = re.search(r"^\s*System Type:\s*(\S+)", output, re.MULTILINE)
+        return {
+            "hostname": None,
+            "model": model.group(1) if model else None,
+            "version": version.group(1) if version else None,
+        }
+
     def _parse_mac_table(self, output: str) -> List[Dict]:
         """Parse MAC address table from Dell OS10."""
         devices = []

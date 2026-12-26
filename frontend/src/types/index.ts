@@ -288,6 +288,12 @@ export interface Switch {
   port: number | null;
   is_active: boolean;
   last_scan: string | null;
+  /** Hostname, model and firmware read by the last successful scan. */
+  hostname?: string | null;
+  model?: string | null;
+  version?: string | null;
+  /** Raw SNMP sysDescr (SNMP switches only); model / version are parsed from it. */
+  sys_descr?: string | null;
   // SSH key auth
   auth_method: 'password' | 'ssh_key';
   has_ssh_key: boolean;
@@ -409,6 +415,8 @@ export interface Neighbor {
   neighbor_device: string | null;
   neighbor_port: string | null;
   neighbor_platform: string | null;
+  /** Software version the neighbor advertises (LLDP-MED or LLDP system description). */
+  neighbor_software_version?: string | null;
   neighbor_ip: string | null;
   neighbor_capabilities: string | null;
   discovered_at: string;

@@ -129,6 +129,31 @@ class CiscoIOSScanner(BaseScanner):
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
 
+    def get_device_info(self) -> Dict:
+        """Hostname, model and IOS / IOS-XE version from ``show version``."""
+        return self._device_info_from(["show version"], self._parse_show_version)
+
+    def _parse_show_version(self, output: str) -> Dict:
+        """Parse ``show version`` from IOS or IOS-XE.
+
+        Example lines:
+            Cisco IOS Software, C2960X Software (C2960X-UNIVERSALK9-M), Version 15.2(7)E2, RELEASE SOFTWARE (fc3)
+            Cisco IOS XE Software, Version 16.12.04
+            sw-access-01 uptime is 2 weeks, 3 days, 1 hour, 5 minutes
+            cisco WS-C2960X-48FPD-L (APM86XXX) processor (revision B0) with 524288K bytes of memory.
+            Model number                    : WS-C2960X-48FPD-L
+        """
+        version = re.search(r"Cisco IOS.*?Version\s+([^\s,]+)", output)
+        hostname = re.search(r"^\s*(\S+)\s+uptime is", output, re.MULTILINE)
+        model = re.search(r"^\s*Model [Nn]umber\s*:\s*(\S+)", output, re.MULTILINE)
+        if not model:
+            model = re.search(r"^\s*cisco\s+(\S+)\s+\(", output, re.MULTILINE)
+        return {
+            "hostname": hostname.group(1) if hostname else None,
+            "model": model.group(1) if model else None,
+            "version": version.group(1) if version else None,
+        }
+
     def _parse_mac_table(self, output: str) -> List[Dict]:
         """
         Parse MAC address table output from Cisco IOS/IOS-XE.

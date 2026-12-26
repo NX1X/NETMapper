@@ -69,7 +69,12 @@ import { DeviceTagsChip } from '../components/DeviceTagsChip';
 import { DeviceKindOverrideMenu } from '../components/DeviceKindOverrideMenu';
 import { usePreference } from '../hooks/usePreference';
 import { EmptyState } from '../components/EmptyState';
-import { makeDeviceColumns, OS_FAMILY_LABEL, type TagMap } from './Devices.columns';
+import {
+  DEVICE_HIDDEN_COLUMNS,
+  makeDeviceColumns,
+  OS_FAMILY_LABEL,
+  type TagMap,
+} from './Devices.columns';
 import { NewMark } from '../components/NewMark';
 import { useLastVisit } from '../hooks/useLastVisit';
 import { getHashParam } from '../utils/hashParams';
@@ -497,6 +502,7 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
           device.vendor_label,
           device.os_family,
           device.os_label,
+          device.os_version,
           familyLabel,
           device.hostname,
           device.port,
@@ -668,6 +674,11 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
                       sx={{ height: 16, fontSize: '0.65rem' }}
                     />
                   </Box>
+                )}
+                {device.os_version && (
+                  <Typography variant="body2">
+                    <strong>OS version:</strong> {device.os_version}
+                  </Typography>
                 )}
                 {device.port && (
                   <Typography variant="body2">
@@ -1068,6 +1079,9 @@ export const Devices: React.FC<DevicesProps> = ({ onNavigate }) => {
               },
               sorting: {
                 sortModel: [{ field: 'last_seen', sort: 'desc' }],
+              },
+              columns: {
+                columnVisibilityModel: DEVICE_HIDDEN_COLUMNS,
               },
             }}
             pageSizeOptions={[10, 25, 50, 100]}

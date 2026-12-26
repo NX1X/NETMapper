@@ -78,15 +78,23 @@ export function shortPortName(port: string | null | undefined): string {
 // ---------------------------------------------------------------------------
 
 export type GraphSwitch = Pick<Switch, 'id' | 'name' | 'ip_address' | 'device_type' | 'last_scan'> &
-  Partial<Pick<Switch, 'vlan_device_counts'>>;
+  Partial<Pick<Switch, 'vlan_device_counts' | 'model' | 'version'>>;
 export type GraphNeighbor = Pick<
   Neighbor,
   'switch_id' | 'local_port' | 'neighbor_device' | 'neighbor_port' | 'neighbor_ip'
->;
+> &
+  Partial<Pick<Neighbor, 'neighbor_platform' | 'neighbor_software_version'>>;
+
+/** "model, firmware" for a node tooltip; empty when neither is known. */
+export function firmwareLabel(model?: string | null, version?: string | null): string {
+  return [model, version].filter(Boolean).join(', ');
+}
 
 export interface SwitchNodeData {
   label: string;
   vendor: string;
+  /** Model and firmware from the last scan, shown in the node tooltip. */
+  firmware?: string;
   ip: string;
   lastScan: string | null;
   freshness: Freshness;
@@ -103,6 +111,8 @@ export interface SwitchNodeData {
 
 export interface ExternalNodeData {
   label: string;
+  /** Platform and software version the neighbor advertises (node tooltip). */
+  firmware?: string;
   dimmed?: boolean;
   onPath?: boolean;
 }
@@ -146,7 +156,7 @@ export function buildGraph(switches: GraphSwitch[], neighbors: GraphNeighbor[], 
   switches.forEach((sw) => switchByIp.set(sw.ip_address, sw.id));
   const knownSwitchIds = new Set(switches.map((sw) => sw.id));
 
-  const externalNodeMap = new Map<string, { label: string; key: string }>();
+  const externalNodeMap = new Map<string, { label: string; key: string; firmware: string }>();
   const getExternalKey = (n: GraphNeighbor): string => `ext:${n.neighbor_device ?? ''}:${n.neighbor_ip ?? ''}`;
 
   // One edge per node pair (A-B and B-A are the same edge). Each edge counts
@@ -165,7 +175,11 @@ export function buildGraph(switches: GraphSwitch[], neighbors: GraphNeighbor[], 
     } else {
       const extKey = getExternalKey(n);
       if (!externalNodeMap.has(extKey)) {
-        externalNodeMap.set(extKey, { label: n.neighbor_device ?? n.neighbor_ip ?? 'Unknown', key: extKey });
+        externalNodeMap.set(extKey, {
+          label: n.neighbor_device ?? n.neighbor_ip ?? 'Unknown',
+          key: extKey,
+          firmware: firmwareLabel(n.neighbor_platform, n.neighbor_software_version),
+        });
       }
       targetNodeId = `ext-${extKey}`;
     }
@@ -215,6 +229,7 @@ export function buildGraph(switches: GraphSwitch[], neighbors: GraphNeighbor[], 
     const data: SwitchNodeData = {
       label: sw.name,
       vendor: sw.device_type ?? '',
+      firmware: firmwareLabel(sw.model, sw.version) || undefined,
       ip: sw.ip_address,
       lastScan: sw.last_scan,
       freshness: freshnessOf(sw.last_scan, now),
@@ -222,7 +237,7 @@ export function buildGraph(switches: GraphSwitch[], neighbors: GraphNeighbor[], 
     nodes.push({ id: `sw-${sw.id}`, type: 'switchNode', position: { x: 0, y: 0 }, data });
   });
   externalNodeMap.forEach((ext) => {
-    const data: ExternalNodeData = { label: ext.label };
+    const data: ExternalNodeData = { label: ext.label, firmware: ext.firmware || undefined };
     nodes.push({ id: `ext-${ext.key}`, type: 'externalNode', position: { x: 0, y: 0 }, data });
   });
 
