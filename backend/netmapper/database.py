@@ -715,6 +715,15 @@ class Switch(Base):
         EncryptedString, nullable=True
     )  # Optional key passphrase, Fernet-encrypted at rest
 
+    # SSH profile (migration 0062): "strict" (default), "compat" or
+    # "telnet". See netmapper/ssh_profiles.py for what each one allows.
+    ssh_profile: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="strict",
+        server_default="strict",
+    )
+
     # Relationships
     devices: Mapped[list["Device"]] = relationship("Device", back_populates="switch")
     # delete-orphan, matching ports and probe_history above. Without it the

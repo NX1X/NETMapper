@@ -153,6 +153,7 @@ from netmapper.scanners import ScannerFactory  # plugin-based scanner factory
 from netmapper import ssh_host_keys as _ssh_host_keys  # SSH host key store
 from netmapper.ssh_host_keys import HostKeyError
 from netmapper import ssh_host_keys_api as _ssh_host_keys_api  # host key routes
+from netmapper import ssh_profiles as _ssh_profiles  # per-switch SSH profile
 from netmapper import search_api as _search_api  # GET /search (command palette)
 from netmapper.scanners.snmp_scanner import SNMPScanner
 from netmapper.scanners.mock_snmp_scanner import (
@@ -771,6 +772,10 @@ app.include_router(_search_api.router)
 # ============================================
 
 
+# Values of switches.ssh_profile (see netmapper/ssh_profiles.py).
+SshProfileName = Literal["strict", "compat", "telnet"]
+
+
 class SwitchCreate(BaseModel):
     """Request model for adding a switch.
 
@@ -782,6 +787,12 @@ class SwitchCreate(BaseModel):
     SSH key auth (experimental):
     Set ``auth_method='ssh_key'`` and provide ``ssh_key_private`` (PEM string).
     ``password`` is then optional (used only when auth_method='password').
+
+    SSH profile (``ssh_profile``): ``strict`` (default) removes CBC ciphers
+    and the MD5/SHA1 MACs; ``compat`` keeps paramiko's full default list
+    for older switches; ``telnet`` connects over Telnet (clear text, no
+    host key check). ``telnet`` needs a ``device_type`` with a Telnet
+    driver (422 otherwise), and ``port`` defaults to 23 when omitted.
     """
 
     name: str
@@ -794,6 +805,7 @@ class SwitchCreate(BaseModel):
     auth_method: str = "password"
     ssh_key_private: Optional[str] = None
     ssh_key_passphrase: Optional[str] = None
+    ssh_profile: SshProfileName = "strict"
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -823,6 +835,12 @@ class SwitchUpdate(BaseModel):
       null or an empty string keeps the stored secret.
     * ``device_type``: omitted or null keeps the stored value. An update
       never re-runs SSH auto-detection.
+    * ``ssh_profile``: omitted or null keeps the stored value. A change to
+      ``compat`` or ``telnet`` writes a ``switch.ssh_profile_change`` audit
+      row. A change to or from ``telnet`` without a ``port`` moves a
+      default port (22 to 23, or 23 to 22). A caller who is not an admin
+      must send the password (or SSH key) again to switch to ``telnet``,
+      because Telnet sends it in clear text.
     """
 
     name: Optional[str] = None
@@ -834,6 +852,7 @@ class SwitchUpdate(BaseModel):
     auth_method: Optional[str] = None
     ssh_key_private: Optional[str] = None
     ssh_key_passphrase: Optional[str] = None
+    ssh_profile: Optional[SshProfileName] = None
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -873,6 +892,8 @@ class SwitchResponse(BaseModel):
     # Auth method + key presence indicator (never exposes the key)
     auth_method: str = "password"
     has_ssh_key: bool = False
+    # SSH profile: strict, compat or telnet (netmapper/ssh_profiles.py).
+    ssh_profile: str = "strict"
     # Credential rotation tracking. NULL = never confirmed rotated.
     # Surfaced here so the frontend can compute "X days ago" / ">90 day" chip
     # without an extra round-trip.
@@ -1491,6 +1512,7 @@ def _switch_response(
         device_type=switch.device_type,
         auth_method=getattr(switch, "auth_method", "password"),
         has_ssh_key=bool(getattr(switch, "ssh_key_private", None)),
+        ssh_profile=getattr(switch, "ssh_profile", None) or "strict",
         credentials_rotated_at=getattr(switch, "credentials_rotated_at", None),
         vlan_device_counts=vlan_device_counts or {},
         # Status columns. The scan loop (_run_scan_inner) and
@@ -1564,6 +1586,58 @@ def _validate_switch_target(ip_address: Optional[str], port: Optional[int]) -> N
         )
 
 
+def _validate_ssh_profile(profile: str, device_type: Optional[str]) -> None:
+    """422 when ``telnet`` is chosen for a device type without a Telnet
+    driver (or with no device type, since auto-detect needs SSH)."""
+    if profile != _ssh_profiles.PROFILE_TELNET:
+        return
+    if not device_type:
+        raise HTTPException(
+            status_code=422,
+            detail="ssh_profile 'telnet' needs a device_type (auto-detect uses SSH).",
+        )
+    if not _ssh_profiles.supports_telnet(device_type):
+        supported = sorted(_ssh_profiles.TELNET_DEVICE_TYPES)
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"ssh_profile 'telnet' is not available for device type "
+                f"{device_type!r}. Telnet works with: {', '.join(supported)}."
+            ),
+        )
+
+
+def _audit_ssh_profile_change(
+    db: Session,
+    request: Request,
+    actor: User,
+    switch: "Switch",
+    old: Optional[str],
+    new: str,
+) -> None:
+    """Audit row for a switch whose SSH profile becomes less strict.
+
+    Written only for ``compat`` and ``telnet``, in the caller's
+    transaction (the caller commits). ``old`` is None on create.
+    """
+    if new == _ssh_profiles.PROFILE_STRICT or old == new:
+        return
+    write_audit(
+        db,
+        actor=actor,
+        action="switch.ssh_profile_change",
+        target_type="switch",
+        target_id=switch.id,
+        context={
+            "name": switch.name,
+            "ip_address": switch.ip_address,
+            "old_ssh_profile": old,
+            "new_ssh_profile": new,
+        },
+        request_ip=_request_ip(request),
+    )
+
+
 @app.post("/switches", response_model=SwitchResponse)
 async def add_switch(
     switch: SwitchCreate,
@@ -1583,7 +1657,16 @@ async def add_switch(
         f"➕ user={current_user.username!r} adding switch: "
         f"{log_safe(switch.name)} ({log_safe(switch.ip_address)})"
     )
-    _validate_switch_target(switch.ip_address, switch.port)
+    ssh_profile = switch.ssh_profile
+    # Telnet listens on 23; an omitted port follows the profile.
+    port = switch.port
+    if (
+        ssh_profile == _ssh_profiles.PROFILE_TELNET
+        and "port" not in switch.model_fields_set
+    ):
+        port = _ssh_profiles.TELNET_PORT
+    _validate_switch_target(switch.ip_address, port)
+    _validate_ssh_profile(ssh_profile, switch.device_type)
 
     # Check if switch already exists
     existing = db.query(Switch).filter(Switch.ip_address == switch.ip_address).first()
@@ -1624,7 +1707,13 @@ async def add_switch(
                 host=switch.ip_address,
                 username=switch.username,
                 password=switch.password or "",
-                port=switch.port,
+                port=port,
+                # Only compat changes the probe; strict is the default.
+                **(
+                    {"ssh_profile": ssh_profile}
+                    if ssh_profile != _ssh_profiles.PROFILE_STRICT
+                    else {}
+                ),
             )
         except HostKeyError as exc:
             # The host key check refused the device before login. 409 with
@@ -1653,10 +1742,11 @@ async def add_switch(
         username=switch.username,
         password=switch.password or "",
         device_type=resolved_device_type,
-        port=switch.port,
+        port=port,
         auth_method=switch.auth_method,
         ssh_key_private=switch.ssh_key_private,
         ssh_key_passphrase=switch.ssh_key_passphrase,
+        ssh_profile=ssh_profile,
     )
 
     db.add(db_switch)
@@ -1676,8 +1766,13 @@ async def add_switch(
             "name": db_switch.name,
             "ip_address": db_switch.ip_address,
             "device_type": db_switch.device_type,
+            "ssh_profile": db_switch.ssh_profile,
         },
         request_ip=_request_ip(request),
+    )
+    # A new switch that starts on compat or telnet gets its own row too.
+    _audit_ssh_profile_change(
+        db, request, current_user, db_switch, None, db_switch.ssh_profile
     )
     db.commit()
     db.refresh(db_switch)
@@ -1985,6 +2080,32 @@ async def update_switch(
 
     _validate_switch_target(switch_update.ip_address, switch_update.port)
 
+    # SSH profile: supplied value, else the stored one.
+    old_profile = switch.ssh_profile or _ssh_profiles.DEFAULT_SSH_PROFILE
+    new_profile = switch_update.ssh_profile or old_profile
+    effective_device_type = (
+        switch_update.device_type
+        if switch_update.device_type is not None
+        else switch.device_type
+    )
+    _validate_ssh_profile(new_profile, effective_device_type)
+    to_telnet = (
+        new_profile == _ssh_profiles.PROFILE_TELNET
+        and old_profile != _ssh_profiles.PROFILE_TELNET
+    )
+    from_telnet = (
+        old_profile == _ssh_profiles.PROFILE_TELNET
+        and new_profile != _ssh_profiles.PROFILE_TELNET
+    )
+    # An omitted port follows a change to or from Telnet when it is still
+    # the other protocol's default.
+    auto_port: Optional[int] = None
+    if switch_update.port is None:
+        if to_telnet and switch.port in (None, _ssh_profiles.SSH_PORT):
+            auto_port = _ssh_profiles.TELNET_PORT
+        elif from_telnet and switch.port == _ssh_profiles.TELNET_PORT:
+            auto_port = _ssh_profiles.SSH_PORT
+
     # Same duplicate-IP rule as create. Keeping the switch's own IP is fine.
     if (
         switch_update.ip_address is not None
@@ -2045,7 +2166,9 @@ async def update_switch(
         )
     )
     is_admin = bool(current_user.is_superuser) or current_user.role == "admin"
-    if target_changed and not is_admin:
+    # Telnet sends the stored password in clear text, so switching to it
+    # is treated like moving the credentials.
+    if (target_changed or to_telnet) and not is_admin:
         secret_supplied = (
             new_key is not None if effective_auth == "ssh_key" else new_password
         )
@@ -2053,7 +2176,8 @@ async def update_switch(
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    "Changing ip_address, port or username requires the "
+                    "Changing ip_address, port, username or switching to "
+                    "Telnet requires the "
                     + ("SSH key" if effective_auth == "ssh_key" else "password")
                     + " again."
                 ),
@@ -2068,8 +2192,11 @@ async def update_switch(
         switch.username = switch_update.username
     if switch_update.port is not None:
         switch.port = switch_update.port
+    elif auto_port is not None:
+        switch.port = auto_port
     if switch_update.device_type is not None:
         switch.device_type = switch_update.device_type
+    switch.ssh_profile = new_profile
     switch.auth_method = effective_auth
     if new_password is not None:
         switch.password = new_password
@@ -2088,8 +2215,12 @@ async def update_switch(
             "name": switch.name,
             "ip_address": switch.ip_address,
             "device_type": switch.device_type,
+            "ssh_profile": switch.ssh_profile,
         },
         request_ip=_request_ip(request),
+    )
+    _audit_ssh_profile_change(
+        db, request, current_user, switch, old_profile, new_profile
     )
     db.commit()
     db.refresh(switch)
@@ -2178,6 +2309,7 @@ def _run_scan_inner(
                 auth_method=getattr(switch, "auth_method", "password"),
                 ssh_key_private=getattr(switch, "ssh_key_private", None),
                 ssh_key_passphrase=getattr(switch, "ssh_key_passphrase", None),
+                ssh_profile=getattr(switch, "ssh_profile", None),
             )
         except ValueError as e:
             logger.error(f"❌ {str(e)}")

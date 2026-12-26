@@ -127,6 +127,17 @@ class ScannerError(NETMapperException):
     expose_message = True
 
 
+class SshAlgorithmError(ScannerError):
+    """The switch and NETMapper agreed on no SSH algorithm.
+
+    Raised by ``ssh_host_keys.open_netmiko``. The message tells the admin
+    what to do (for the strict profile: try the compat profile). Vendor
+    scanners re-raise it, so the scan error shows this text.
+    """
+
+    error_code = "ssh_algorithm_negotiation_failed"
+
+
 class CommandExecutionError(ScannerError):
     """Failed to execute command on device"""
 

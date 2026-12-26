@@ -11,6 +11,7 @@ from typing import List, Dict
 from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoTimeoutException, NetmikoAuthenticationException
 
+from netmapper.exceptions import SshAlgorithmError
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
@@ -35,12 +36,14 @@ class DellOS10Scanner(BaseScanner):
 
         try:
             logger.info(f"🔌 Connecting to Dell OS10 switch at {self.host}...")
-            self.connection = open_netmiko(ConnectHandler, device_config)
+            self.connection = open_netmiko(
+                ConnectHandler, device_config, ssh_profile=self.ssh_profile
+            )
             self.connection.send_command("terminal length 0")
             logger.info(f"✅ Connected to Dell OS10 switch at {self.host}")
             return True
 
-        except HostKeyError:
+        except (HostKeyError, SshAlgorithmError):
             # Refused before login; the scan loop stores the code.
             raise
         except NetmikoTimeoutException:
