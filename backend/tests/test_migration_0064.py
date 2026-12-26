@@ -27,7 +27,7 @@ def _mig_0062():
 
 
 def _mig_0064():
-    return _load("20261226_030000_0064_ssh_profile_default.py", "mig_0064")
+    return _load("20261226_040000_0064_ssh_profile_default.py", "mig_0064")
 
 
 def _profiles(conn) -> list:
@@ -41,6 +41,7 @@ class TestMigration0064:
         mod = _mig_0064()
         assert mod.revision == "0064_ssh_profile_default"
         assert len(mod.revision) <= 32
+        assert mod.down_revision == "0063_firmware_versions"
         heads = {
             _load(path.name, f"chain_{path.stem}").revision
             for path in _VERSIONS.glob("*.py")

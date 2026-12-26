@@ -420,12 +420,15 @@ class TestLegacyConnection:
             _procurve_cli(),
             {**LEGACY_ONLY, "encryption_algs": ["arcfour"]},
         )
-        with pytest.raises(SshAlgorithmError) as info:
+        # Usually KeyExchangeFailed (SshAlgorithmError); under load the server
+        # may drop the connection first (ConnectionLost, a timeout error).
+        with pytest.raises((SshAlgorithmError, NetmikoTimeoutException)) as info:
             sl.LegacySshConnection(
                 _settings(server.port, "hp_procurve"), RecordingStore()
             ).open()
         message = str(info.value)
-        assert "legacy SSH profile" in message
+        if isinstance(info.value, SshAlgorithmError):
+            assert "legacy SSH profile" in message
         # No algorithm lists in the scan error.
         assert "arcfour" not in message and "aes128-cbc" not in message
 

@@ -1,7 +1,7 @@
 """SSH profile "default": switches follow a global default SSH profile.
 
 Revision ID: 0064_ssh_profile_default
-Revises: 0062_switch_ssh_profile
+Revises: 0063_firmware_versions
 Create Date: 2026-12-26
 
 0.4.0 adds the setting ``ssh_profile_default`` ("Default SSH profile for
@@ -35,7 +35,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0064_ssh_profile_default"
-down_revision = "0062_switch_ssh_profile"
+down_revision = "0063_firmware_versions"
 branch_labels = None
 depends_on = None
 
