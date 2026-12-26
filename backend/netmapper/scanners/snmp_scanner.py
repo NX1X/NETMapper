@@ -1,17 +1,23 @@
 """
 SNMP Scanner Plugin
 
-Polls IF-MIB, BRIDGE-MIB, LLDP-MIB, and RFC1213-MIB via SNMPv2c or SNMPv3
-to obtain per-port state, MAC address table, ARP table, and LLDP neighbors.
+Polls IF-MIB, Q-BRIDGE-MIB, BRIDGE-MIB, LLDP-MIB, and RFC1213-MIB via
+SNMPv1, SNMPv2c or SNMPv3 to obtain per-port state, MAC address table (with
+VLANs when the agent supports Q-BRIDGE-MIB), ARP table, and LLDP neighbors.
 
 This scanner uses the pysnmp 7.x hlapi.asyncio API (snake_case function names;
 UdpTransportTarget.create() is async). The scanner bridges back to the
 synchronous BaseScanner interface via asyncio.run() so the BaseScanner
 scan() orchestrator loop works unchanged.
 
+All walks use GETNEXT (pysnmp ``walk_cmd``). SNMPv1 has no GETBULK, so
+GETNEXT is the one walk that works for every version.
+
 OIDs used (numeric to avoid the pysmi MIB compiler dependency):
   IF-MIB::ifTable          1.3.6.1.2.1.2.2
   IF-MIB::ifXTable         1.3.6.1.2.1.31.1.1
+  Q-BRIDGE-MIB::dot1qTpFdbTable  1.3.6.1.2.1.17.7.1.2.2
+  Q-BRIDGE-MIB::dot1qVlanFdbId   1.3.6.1.2.1.17.7.1.4.2.1.3
   BRIDGE-MIB::dot1dTpFdbTable  1.3.6.1.2.1.17.4.3
   RFC1213-MIB::ipNetToMediaTable  1.3.6.1.2.1.4.22
   LLDP-MIB::lldpRemTable  1.0.8802.1.1.2.1.4.1
@@ -158,6 +164,64 @@ def _to_int(val: Any) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Switch device_type -> SNMP config
+# ---------------------------------------------------------------------------
+
+# SNMP version for each SNMP device_type a switch can store. "snmp" stays
+# SNMPv2c so existing switches keep their behaviour.
+SNMP_DEVICE_TYPE_VERSIONS: Dict[str, int] = {
+    "snmpv1": 1,
+    "snmp": 2,
+    "snmpv3": 3,
+    "snmp_mock": 2,
+}
+
+SNMP_DEFAULT_PORT = 161
+
+
+def snmp_config_for_switch(device_type: str, password: Optional[str]) -> Dict[str, Any]:
+    """Build the ``snmp_config`` dict for a stored switch.
+
+    For SNMPv1 and SNMPv2c the switch password field carries the community.
+    For SNMPv3 the switch username and password carry the USM user and auth
+    key, which SNMPScanner reads from its own arguments.
+    """
+    version = SNMP_DEVICE_TYPE_VERSIONS.get(device_type, 2)
+    cfg: Dict[str, Any] = {"version": version}
+    if version != 3:
+        cfg["community"] = password or "public"
+    return cfg
+
+
+def snmp_port_for_switch(port: Optional[int]) -> int:
+    """Return the UDP port to poll: the stored port, or 161 when it is the SSH default."""
+    if not port or port == 22:
+        return SNMP_DEFAULT_PORT
+    return port
+
+
+def _fdb_index(remainder: str, with_fdb_id: bool) -> Optional[Tuple[str, int, str]]:
+    """Parse ``<col>.[<fdbId>.]<m1>...<m6>`` into (col, fdb_id, mac).
+
+    Returns None for a malformed index. ``fdb_id`` is 0 when the table has
+    no FdbId in its index (BRIDGE-MIB dot1dTpFdbTable).
+    """
+    parts = remainder.split(".")
+    expected = 8 if with_fdb_id else 7
+    if len(parts) != expected:
+        return None
+    try:
+        nums = [int(p) for p in parts[1:]]
+    except ValueError:
+        return None
+    fdb_id = nums[0] if with_fdb_id else 0
+    mac_bytes = nums[1:] if with_fdb_id else nums
+    if any(b < 0 or b > 255 for b in mac_bytes):
+        return None
+    return parts[0], fdb_id, ":".join(f"{b:02x}" for b in mac_bytes)
+
+
+# ---------------------------------------------------------------------------
 # SNMPScanner
 # ---------------------------------------------------------------------------
 
@@ -169,8 +233,11 @@ class SNMPScanner(BaseScanner):
     async methods; the synchronous connect/disconnect/scan methods drive them
     via asyncio.run() so the base class scan() loop works unmodified.
 
+    SNMPv1:  set snmp_config["version"]=1 and supply
+             snmp_config["community"] (default "public"). Walks use GETNEXT.
     SNMPv2c: set snmp_config["version"]=2 (default) and supply
              snmp_config["community"] (default "public").
+             SNMPv1 and SNMPv2c send the community in clear text.
     SNMPv3:  set snmp_config["version"]=3 and supply username + auth_key +
              priv_key (+ optional protocol choices).
     """
@@ -253,7 +320,10 @@ class SNMPScanner(BaseScanner):
                 authProtocol=auth_proto,
                 privProtocol=priv_proto,
             )
-        return CommunityData(self._community, mpModel=1)
+        # mpModel=0 is SNMPv1, mpModel=1 is SNMPv2c.
+        return CommunityData(
+            self._community, mpModel=0 if self._snmp_version == 1 else 1
+        )
 
     async def _make_transport(self):
         """Return an awaited UdpTransportTarget (async in pysnmp 7.x)."""
@@ -273,7 +343,8 @@ class SNMPScanner(BaseScanner):
         """Walk a subtree via walk_cmd; return [(oid_str, value), ...].
 
         walk_cmd in pysnmp 7.x is an async generator that handles the
-        GETNEXT loop internally. It yields one row per response.
+        GETNEXT loop internally. It yields one row per response. GETNEXT is
+        used for every version because SNMPv1 has no GETBULK.
         """
         from pysnmp.hlapi.asyncio import (
             SnmpEngine,
@@ -434,17 +505,23 @@ class SNMPScanner(BaseScanner):
         return ports
 
     async def scan_mac_address_table(self) -> List[MacEntry]:
-        """Walk BRIDGE-MIB::dot1dTpFdbTable + dot1dBasePortIfIndex.
+        """Walk the MAC address table, with VLANs where the agent has them.
 
-        Combines bridge-port -> ifIndex -> ifDescr mappings to return
-        human-readable port names.
+        Uses Q-BRIDGE-MIB::dot1qTpFdbTable first (index = FdbId + MAC), and
+        maps each FdbId to a VLAN via dot1qVlanFdbId. Falls back to
+        BRIDGE-MIB::dot1dTpFdbTable (no VLAN) when Q-BRIDGE returns no
+        entries. Combines bridge-port -> ifIndex -> ifDescr mappings
+        (dot1dBasePortIfIndex) to return human-readable port names.
         """
+        Q_FDB_TABLE = "1.3.6.1.2.1.17.7.1.2.2"
+        Q_VLAN_FDB_ID = "1.3.6.1.2.1.17.7.1.4.2.1.3"
         FDB_TABLE = "1.3.6.1.2.1.17.4.3"
         BASE_PORT_IFINDEX = "1.3.6.1.2.1.17.1.4.1.2"
         IF_DESCR = "1.3.6.1.2.1.2.2.1.2"
 
-        raw_fdb, raw_bpmap, raw_descr = await asyncio.gather(
-            self._walk_oid(FDB_TABLE),
+        raw_qfdb, raw_vlan_fdb, raw_bpmap, raw_descr = await asyncio.gather(
+            self._walk_oid(Q_FDB_TABLE),
+            self._walk_oid(Q_VLAN_FDB_ID),
             self._walk_oid(BASE_PORT_IFINDEX),
             self._walk_oid(IF_DESCR),
         )
@@ -470,50 +547,113 @@ class SNMPScanner(BaseScanner):
                     # skip it.
                     pass
 
-        base_fdb = "1.3.6.1.2.1.17.4.3.1."
-        fdb_by_mac: Dict[str, Dict[str, Any]] = {}
-        for oid_str, val in raw_fdb:
-            if not oid_str.startswith(base_fdb):
-                continue
-            remainder = oid_str[len(base_fdb) :]
-            dot = remainder.find(".")
-            if dot < 0:
-                continue
-            col = remainder[:dot]
-            mac_oid = remainder[dot + 1 :]
-            mac_bytes = mac_oid.split(".")
-            if len(mac_bytes) != 6:
-                continue
-            try:
-                mac_str = ":".join(f"{int(b):02x}" for b in mac_bytes)
-            except ValueError:
-                continue
-            entry = fdb_by_mac.setdefault(mac_str, {})
-            if col == "2":  # dot1dTpFdbPort
-                v = _to_int(val)
-                if v:
-                    entry["port"] = v
-            elif col == "3":  # dot1dTpFdbStatus: 3=learned, 5=mgmt
-                v = _to_int(val)
-                if v:
-                    entry["status"] = v
+        def port_name(bridge_port: int) -> str:
+            ifindex = bp_to_ifindex.get(str(bridge_port))
+            if ifindex is not None:
+                return ifindex_to_name.get(ifindex, f"if{ifindex}")
+            return f"bridge-port-{bridge_port}"
 
+        fdb_to_vlan = self._parse_vlan_fdb_ids(raw_vlan_fdb)
+        q_rows = self._parse_fdb_rows(
+            raw_qfdb, "1.3.6.1.2.1.17.7.1.2.2.1.", with_fdb_id=True
+        )
         results: List[MacEntry] = []
-        for mac_str, entry in fdb_by_mac.items():
-            status = entry.get("status", 0)
-            if status not in (3, 5):
+        for (fdb_id, mac_str), bridge_port in q_rows.items():
+            results.append(
+                MacEntry(
+                    mac_address=mac_str,
+                    port=port_name(bridge_port),
+                    vlan=self._vlan_for_fdb(fdb_id, fdb_to_vlan),
+                )
+            )
+        if results:
+            return results
+
+        # No Q-BRIDGE entries: fall back to the VLAN-unaware BRIDGE-MIB table.
+        raw_fdb = await self._walk_oid(FDB_TABLE)
+        d_rows = self._parse_fdb_rows(
+            raw_fdb, "1.3.6.1.2.1.17.4.3.1.", with_fdb_id=False
+        )
+        for (_, mac_str), bridge_port in d_rows.items():
+            results.append(MacEntry(mac_address=mac_str, port=port_name(bridge_port)))
+        return results
+
+    @staticmethod
+    def _parse_fdb_rows(
+        raw: List[Tuple[str, Any]], base: str, with_fdb_id: bool
+    ) -> Dict[Tuple[int, str], int]:
+        """Parse a dot1qTpFdbTable or dot1dTpFdbTable walk.
+
+        Both tables have column 2 = port (a bridge port number) and column
+        3 = status. Returns {(fdb_id, mac): bridge_port} for rows whose
+        status is learned (3) or mgmt (5). ``fdb_id`` is 0 for BRIDGE-MIB.
+        """
+        rows: Dict[Tuple[int, str], Dict[str, int]] = {}
+        for oid_str, val in raw:
+            if not oid_str.startswith(base):
+                continue
+            parsed = _fdb_index(oid_str[len(base) :], with_fdb_id)
+            if parsed is None:
+                continue
+            col, fdb_id, mac_str = parsed
+            if col not in ("2", "3"):
+                continue
+            v = _to_int(val)
+            if not v:
+                continue
+            entry = rows.setdefault((fdb_id, mac_str), {})
+            entry["port" if col == "2" else "status"] = v
+
+        result: Dict[Tuple[int, str], int] = {}
+        for key, entry in rows.items():
+            if entry.get("status", 0) not in (3, 5):
                 continue
             bridge_port = entry.get("port")
             if bridge_port is None:
                 continue
-            ifindex = bp_to_ifindex.get(str(bridge_port))
-            if ifindex is not None:
-                port_name = ifindex_to_name.get(ifindex, f"if{ifindex}")
-            else:
-                port_name = f"bridge-port-{bridge_port}"
-            results.append(MacEntry(mac_address=mac_str, port=port_name))
+            result[key] = bridge_port
+        return result
 
-        return results
+    @staticmethod
+    def _parse_vlan_fdb_ids(raw: List[Tuple[str, Any]]) -> Dict[int, List[int]]:
+        """Parse a dot1qVlanFdbId walk into {fdb_id: [vlan_id, ...]}.
+
+        The index is dot1qVlanTimeMark.dot1qVlanIndex; the value is the
+        FdbId the VLAN learns into.
+        """
+        base = "1.3.6.1.2.1.17.7.1.4.2.1.3."
+        result: Dict[int, List[int]] = {}
+        for oid_str, val in raw:
+            if not oid_str.startswith(base):
+                continue
+            parts = oid_str[len(base) :].split(".")
+            if len(parts) != 2:
+                continue
+            try:
+                vlan_id = int(parts[1])
+            except ValueError:
+                continue
+            fdb_id = _to_int(val)
+            vlans = result.setdefault(fdb_id, [])
+            if vlan_id not in vlans:
+                vlans.append(vlan_id)
+        return result
+
+    @staticmethod
+    def _vlan_for_fdb(fdb_id: int, fdb_to_vlan: Dict[int, List[int]]) -> Optional[str]:
+        """Return the VLAN id string for a Q-BRIDGE FdbId, or None if unknown.
+
+        Without a dot1qVlanFdbId table the FdbId is the VLAN id (independent
+        VLAN learning, the common case). With the table, an FdbId shared by
+        more than one VLAN (shared VLAN learning) or missing from it gives
+        None, so no VLAN is guessed.
+        """
+        if not fdb_to_vlan:
+            return str(fdb_id) if 1 <= fdb_id <= 4094 else None
+        vlans = fdb_to_vlan.get(fdb_id)
+        if vlans and len(vlans) == 1:
+            return str(vlans[0])
+        return None
 
     async def scan_arp_table(self) -> List[ArpEntry]:
         """Walk RFC1213-MIB::ipNetToMediaTable (1.3.6.1.2.1.4.22)."""

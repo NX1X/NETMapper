@@ -31,6 +31,21 @@ version number means and how deprecations work.
   `GET /system/oui-stats` adds a `tables` list. See
   [docs/configuration.md](docs/configuration.md#vendor-lookup-ieee-oui-tables).
   No migration, credential rotation or re-deploy is needed.
+
+- **SNMPv1 and VLAN-aware MAC tables for SNMP switches.** The new device
+  type `snmpv1` polls with SNMPv1 (GETNEXT walks, since v1 has no GETBULK),
+  next to `snmp` (v2c) and `snmpv3`. The Add Switch form now lists SNMP v1,
+  v2c and v3 and the `snmp_mock` demo type, and warns that v1 and v2c send
+  the community in clear text. The SNMP scanner now reads the MAC table from
+  Q-BRIDGE-MIB `dot1qTpFdbTable` first and maps each FdbId to its VLAN via
+  `dot1qVlanFdbId` (or uses the FdbId as the VLAN id when the switch has no
+  such table). It falls back to BRIDGE-MIB `dot1dTpFdbTable`, without VLANs,
+  when Q-BRIDGE-MIB returns no entries. Devices, VLAN filters and alert
+  rules now get VLANs from SNMP switches. The `snmp_mock` type also returns
+  its demo data, with VLANs, in the production image. Expected to work with
+  switches that implement IF-MIB, BRIDGE-MIB and Q-BRIDGE-MIB. See
+  [docs/admin/snmp.md](docs/admin/snmp.md). No migration, credential
+  rotation or re-deploy is needed.
 - **Updates page for admins (Settings > Updates, `#/updates`).** It shows
   the running and the latest version, the status (up to date, update
   available, check off, or check failed with the reason), the release date,
@@ -103,6 +118,13 @@ version number means and how deprecations work.
   refreshed with the new Dashboard legend and Topology layout.
 
 ### Fixed
+- **Scans of SNMP switches use the stored credentials.** The scan
+  ignored the SNMP settings of the switch: it always polled with SNMPv2c,
+  community `public`, on the stored port (22 by default). It now uses the
+  version of the device type, the community (v1, v2c) or the user and auth
+  key (v3) from the switch, and UDP 161 when the stored port is 22, as the
+  port detail view already did. No credential rotation or re-deploy is
+  needed.
 - **The "Update available" chip appears again.** The web app read the
   `GET /update-check` answer as the result itself instead of its `result`
   field, so the chip never showed.

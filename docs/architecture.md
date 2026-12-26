@@ -102,8 +102,9 @@ Background work:
 string to a concrete scanner subclass. Vendors today: HPE Comware, HPE
 ProCurve, Cisco IOS / IOS-XE, Cisco NX-OS, Aruba AOS-CX, Aruba
 AOS-Switch, Juniper Junos, Dell OS10, Extreme EXOS, Nokia SR Linux and
-SONiC. There is also an SNMP scanner, and mock scanners for offline tests
-and demo mode.
+SONiC. There is also an SNMP scanner (SNMPv1, v2c and v3; MAC tables
+with VLANs from Q-BRIDGE-MIB, see [SNMP](admin/snmp.md)), and mock
+scanners for offline tests and demo mode.
 
 Each SSH scanner subclasses `BaseScanner`, which:
 
