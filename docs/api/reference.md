@@ -164,6 +164,10 @@ holds every permission.
 | POST | `/ssh-host-keys/{id}/trust` | `ssh_host_keys:manage` | Trust the pending key of an endpoint |
 | DELETE | `/ssh-host-keys/{id}` | `ssh_host_keys:manage` | Forget the trusted and pending key of an endpoint |
 | GET | `/admin/audit-log` | admin | Persistent audit trail |
+| GET | `/system/oui-stats` | user | Vendor lookup tables: source, date and entry count of MA-L, MA-M and MA-S (`oui_database.tables`) |
+| POST | `/system/oui/upload` | admin | Upload an IEEE file (`oui.txt`, `mam.txt`, `oui36.txt` or a CSV version) as multipart field `file`. Max 10 MB; 422 when the strict parse fails (see [Vendor lookup](../configuration.md#vendor-lookup-ieee-oui-tables)) |
+| DELETE | `/system/oui/upload/{registry}` | admin | Remove the uploaded `MA-L`, `MA-M` or `MA-S` table |
+| POST | `/system/oui/refresh` | admin | Download the three tables from the IEEE now; reports each one. 409 while another update runs |
 | GET | `/notification-channels` | `notifications:read` | List notification channels |
 | POST | `/notification-channels` | `notifications:manage` | Create a channel |
 | PUT | `/notification-channels/{id}` | `notifications:manage` | Update a channel |

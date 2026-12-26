@@ -153,6 +153,7 @@ from netmapper.scanners import ScannerFactory  # plugin-based scanner factory
 from netmapper import ssh_host_keys as _ssh_host_keys  # SSH host key store
 from netmapper.ssh_host_keys import HostKeyError
 from netmapper import ssh_host_keys_api as _ssh_host_keys_api  # host key routes
+from netmapper import oui_api as _oui_api  # vendor table upload / refresh
 from netmapper import search_api as _search_api  # GET /search (command palette)
 from netmapper.scanners.snmp_scanner import (
     SNMP_DEVICE_TYPE_VERSIONS,
@@ -765,6 +766,8 @@ async def shutdown_event():
 app.include_router(auth_router)
 # SSH host keys: view, trust, forget and probe (ssh_host_keys_api.py).
 app.include_router(_ssh_host_keys_api.router)
+# IEEE vendor tables: upload, remove upload, refresh (oui_api.py).
+app.include_router(_oui_api.router)
 # "New since your last visit": POST /me/visit and /me/visit/mark-seen.
 app.include_router(_last_visit.router)
 # Global search for the command palette (search_api.py).
@@ -7653,6 +7656,9 @@ ROUTE_PERMISSIONS: Dict[str, str] = {
     "POST /switches/{switch_id}/ssh-host-key/probe": "ssh_host_keys:manage",
     "POST /switches/{switch_id}/unretire": "admin",
     "GET /system/oui-stats": "user",
+    "POST /system/oui/refresh": "admin",
+    "POST /system/oui/upload": "admin",
+    "DELETE /system/oui/upload/{registry}": "admin",
     "GET /tools/dns": "tools:run",
     "GET /tools/mtu": "tools:run",
     "GET /tools/ping": "tools:run",
