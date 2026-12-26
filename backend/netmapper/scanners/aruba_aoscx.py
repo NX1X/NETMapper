@@ -124,6 +124,29 @@ class ArubaAOSCXScanner(BaseScanner):
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
 
+    def get_device_info(self) -> Dict:
+        """Hostname, product name and AOS-CX version from ``show system``."""
+        return self._device_info_from(["show system"], self._parse_show_system)
+
+    def _parse_show_system(self, output: str) -> Dict:
+        """Parse AOS-CX ``show system``.
+
+        Example lines:
+            Hostname                    : cx-sw-01
+            Product Name                : JL658A 6300M 24SR5 CL6 PoE 4SFP56 Swch
+            ArubaOS-CX Version          : FL.10.06.0001
+        """
+        hostname = re.search(r"^\s*Hostname\s*:\s*(\S+)", output, re.MULTILINE)
+        model = re.search(r"^\s*Product Name\s*:\s*(.+?)\s*$", output, re.MULTILINE)
+        version = re.search(
+            r"^\s*(?:ArubaOS-CX|AOS-CX) Version\s*:\s*(\S+)", output, re.MULTILINE
+        )
+        return {
+            "hostname": hostname.group(1) if hostname else None,
+            "model": model.group(1) if model else None,
+            "version": version.group(1) if version else None,
+        }
+
     def _parse_mac_table(self, output: str) -> List[Dict]:
         """
         Parse MAC address table output from Aruba AOS-CX.

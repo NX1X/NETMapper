@@ -342,9 +342,14 @@ class HPComwareScanner(BaseScanner):
         Parse model and version from HP Comware version output.
 
         Example output:
-        HP Comware Platform Software
-        Comware Software, Version 7.1.070, Release XXXX
-        HPE AXXXX Switch
+        HPE Comware Software, Version 7.1.070, Release 3208P08
+        Copyright (c) 2010-2017 Hewlett Packard Enterprise Development LP
+        HPE 5130-24G-4SFP+ EI Switch uptime is 0 weeks, 0 days, 1 hour, 7 minutes
+
+        The model comes from the "<model> uptime is" line (Comware 5 and 7,
+        HP, HPE and H3C). Older output without that line falls back to an
+        "HP A..." / A-series line. The version keeps the release number
+        ("7.1.070 Release 3208P08"), which is what tells two builds apart.
 
         Args:
             output: Raw command output
@@ -355,17 +360,27 @@ class HPComwareScanner(BaseScanner):
         model = "unknown"
         version = "unknown"
 
+        uptime_model = re.search(
+            r"^\s*(?:HPE?|H3C)\s+(.+?)\s+uptime is", output, re.MULTILINE
+        )
+        if uptime_model:
+            model = uptime_model.group(1).strip()
+
         for line in output.split("\n"):
             # Look for model line ("HP A...", "HPE A..." or an A-series
             # model number such as A5120)
-            if "HP A" in line or "HPE A" in line or re.search(r"\bA\d{4}\b", line):
+            if uptime_model is None and (
+                "HP A" in line or "HPE A" in line or re.search(r"\bA\d{4}\b", line)
+            ):
                 model = line.strip()
             # Look for version line
-            elif "Version" in line and "Release" in line:
-                # Extract version number
-                match = re.search(r"Version\s+([\d.]+)", line)
+            elif "Version" in line and "Release" in line and version == "unknown":
+                # Extract version number and release
+                match = re.search(r"Version\s+([\d.]+)(?:,\s*Release\s+(\w+))?", line)
                 if match:
                     version = match.group(1)
+                    if match.group(2):
+                        version = f"{version} Release {match.group(2)}"
 
         return model, version
 

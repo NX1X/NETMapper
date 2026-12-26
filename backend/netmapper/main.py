@@ -170,6 +170,7 @@ from netmapper import (
 from netmapper import outbound as _outbound  # outbound target policy
 from netmapper import alert_why as _alert_why  # plain-language alert "why"
 from netmapper import alert_rules as _alert_rules  # alert rule evaluator
+from netmapper import firmware as _firmware  # model / firmware version parsing
 from netmapper import last_visit as _last_visit  # "new since your last visit"
 from netmapper import redaction as _redaction  # shared secret masking
 from netmapper.redaction import log_safe  # log-injection guard
@@ -864,10 +865,13 @@ class SwitchResponse(BaseModel):
     port: Optional[int] = None
     is_active: bool
     last_scan: Optional[datetime] = None
-    # Device info read from the switch
+    # Device info read from the switch: SSH "show version" (or the vendor's
+    # equivalent), or parsed from SNMP sysDescr on a best-effort basis.
     hostname: Optional[str] = None
     model: Optional[str] = None
     version: Optional[str] = None
+    # Raw SNMP sysDescr the model / version were parsed from. NULL for SSH.
+    sys_descr: Optional[str] = None
     # device_type is returned so the frontend can show "auto-detected as …"
     device_type: Optional[str] = None
     # Auth method + key presence indicator (never exposes the key)
@@ -1018,6 +1022,9 @@ class NeighborResponse(BaseModel):
     neighbor_device: Optional[str] = None
     neighbor_port: Optional[str] = None
     neighbor_platform: Optional[str] = None
+    # Software version the neighbour advertises (LLDP-MED software revision,
+    # else parsed from the LLDP system description). NULL when not seen.
+    neighbor_software_version: Optional[str] = None
     neighbor_ip: Optional[str] = None
     neighbor_capabilities: Optional[str] = None
     discovered_at: datetime
@@ -1488,6 +1495,7 @@ def _switch_response(
         hostname=switch.hostname,
         model=switch.model,
         version=switch.version,
+        sys_descr=getattr(switch, "sys_descr", None),
         device_type=switch.device_type,
         auth_method=getattr(switch, "auth_method", "password"),
         has_ssh_key=bool(getattr(switch, "ssh_key_private", None)),
@@ -2204,23 +2212,10 @@ def _run_scan_inner(
             db.commit()
             continue  # Skip this switch and move to next one
 
-        # Get switch device info
-        try:
-            device_info = scanner.get_device_info()
-            if device_info:
-                switch.hostname = device_info.get("hostname")
-                switch.model = device_info.get("model")
-                switch.version = device_info.get("version")
-                logger.info(f"✅ Updated switch info: {switch.hostname}")
-        except Exception as e:
-            logger.warning(f"⚠️ Could not get device info: {str(e)}")
-
-        # LLDP/CDP neighbour persistence happens AFTER scan() returns
-        # (further down), because scan() is what opens the SSH session: a
-        # get_lldp_neighbors() call before it hits an unconnected scanner
-        # and returns []. The get_device_info() call above runs before
-        # scan() too, so drivers that need an open session return nothing
-        # there.
+        # Device info (model, firmware version) and LLDP/CDP neighbour
+        # persistence happen AFTER scan() returns (further down), because
+        # scan() is what opens the SSH session: a call before it hits an
+        # unconnected scanner and returns nothing.
 
         # Perform scan. scan() also fetches LLDP via
         # self.get_lldp_neighbors() and stashes the result on
@@ -2282,6 +2277,21 @@ def _run_scan_inner(
         else:
             arp_count_known = False
 
+        # Model / firmware version / hostname. SSH scanners read them inside
+        # scan() (needs the open session) and stash the result; a scanner
+        # that does not (SNMP: one stateless GET of sysDescr) is asked now.
+        try:
+            device_info = getattr(scanner, "_last_device_info", None)
+            if not isinstance(device_info, dict):
+                device_info = scanner.get_device_info()
+            if _firmware.apply_device_info(switch, device_info):
+                logger.info(
+                    f"✅ Updated switch info: {switch.hostname} "
+                    f"({switch.model}, {switch.version})"
+                )
+        except Exception as e:  # noqa: BLE001 - device info is nice-to-have
+            logger.warning(f"⚠️ Could not get device info: {str(e)}")
+
         # Persist LLDP/CDP neighbours that scan() stashed on the scanner.
         # Strategy: replace the entire neighbour set for this switch atomically
         # (delete the old rows, insert the freshly observed ones). Reasons:
@@ -2315,6 +2325,9 @@ def _run_scan_inner(
                         neighbor_device=n.get("neighbor_device"),
                         neighbor_port=n.get("neighbor_port"),
                         neighbor_platform=n.get("neighbor_platform"),
+                        neighbor_software_version=_firmware.clean(
+                            n.get("neighbor_software_version")
+                        ),
                         neighbor_ip=n.get("neighbor_ip"),
                         neighbor_capabilities=n.get("neighbor_capabilities"),
                         discovered_at=now,
@@ -2467,6 +2480,18 @@ def _run_scan_inner(
                 events_emitted += 1
 
             all_devices.append(device)
+
+        # End-device OS version from LLDP-MED inventory (passive: what the
+        # device advertised to this switch). Runs after the device rows of
+        # this switch exist, so a device first seen in this scan is filled.
+        try:
+            med_updated = _firmware.apply_med_os_versions(db, new_neighbours)
+            if med_updated:
+                logger.info(
+                    f"🏷️ Set the OS version of {med_updated} devices from LLDP-MED"
+                )
+        except Exception as e:  # noqa: BLE001 - OS version is nice-to-have
+            logger.warning(f"⚠️ LLDP-MED OS version update failed: {e}")
 
         # Increment per-switch progress counter and commit so pollers
         # see real-time progress without waiting for the full scan to finish.

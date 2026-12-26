@@ -359,12 +359,14 @@ class TestSonicFullScanWorkflow:
     def test_scan_returns_merged_devices(self, mock_ch):
         mock_conn = MagicMock()
         # The BaseScanner.scan() pipeline calls (in order):
+        #   0. get_device_info       -> `show version`
         #   1. get_mac_address_table -> `show mac`
         #   2. get_arp_table         -> `show arp`
         #   3. get_interface_details -> `show interfaces status`
         # ARP IPs should land on the matching MAC entries; the third
         # MAC has no ARP entry and should come back ip=None.
         mock_conn.send_command_timing.side_effect = [
+            SHOW_VERSION_OUTPUT,
             SHOW_MAC_OUTPUT,
             SHOW_ARP_OUTPUT,
             SHOW_INTERFACES_STATUS_OUTPUT,

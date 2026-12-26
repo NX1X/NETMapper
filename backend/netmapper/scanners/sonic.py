@@ -26,6 +26,7 @@ from netmiko.exceptions import (
     NetmikoTimeoutException,
 )
 
+from netmapper.firmware import clean, parse_sys_descr
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
@@ -299,14 +300,22 @@ class SonicScanner(BaseScanner):
             mgmt_ip = current.get("chassis_mgmt_ip_v4")
             chassis_mac = current.get("chassis_mac")
             neighbor_ip = mgmt_ip or chassis_mac
+            descr = current.get("chassis_descr")
+            # Software version: LLDP-MED inventory first (the device says it
+            # directly), then a best-effort parse of the system description.
+            med_software = clean(current.get("med_software"))
+            _model, descr_version = parse_sys_descr(descr)
             neighbors.append(
                 {
                     "local_port": iface,
                     "neighbor_device": current.get("chassis_name"),
                     "neighbor_port": port,
-                    "neighbor_platform": current.get("chassis_descr"),
+                    "neighbor_platform": descr,
+                    "neighbor_software_version": med_software or descr_version,
                     "neighbor_ip": neighbor_ip,
                     "neighbor_capabilities": current.get("capabilities"),
+                    "neighbor_chassis_mac": chassis_mac,
+                    "med_software_revision": med_software,
                 }
             )
             current.clear()
@@ -352,6 +361,10 @@ class SonicScanner(BaseScanner):
                 current["port_descr"] = value
             elif path == "port.mac":
                 current["port_mac"] = value
+            elif path == "lldp-med.inventory.software":
+                # LLDP-MED inventory TLV (phones, access points). Fills the
+                # matching end device's OS version.
+                current["med_software"] = value
 
         flush()
         return neighbors

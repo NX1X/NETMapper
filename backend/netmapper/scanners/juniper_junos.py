@@ -124,6 +124,30 @@ class JuniperJunosScanner(BaseScanner):
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
 
+    def get_device_info(self) -> Dict:
+        """Hostname, model and Junos version from ``show version``."""
+        return self._device_info_from(["show version"], self._parse_show_version)
+
+    def _parse_show_version(self, output: str) -> Dict:
+        """Parse Junos ``show version`` (first member on a virtual chassis).
+
+        Example lines:
+            Hostname: ex2300-01
+            Model: ex2300-24p
+            Junos: 20.4R3-S2.6
+            JUNOS Base OS boot [15.1R7.9]   (older releases, no "Junos:" line)
+        """
+        hostname = re.search(r"^\s*Hostname:\s*(\S+)", output, re.MULTILINE)
+        model = re.search(r"^\s*Model:\s*(\S+)", output, re.MULTILINE)
+        version = re.search(r"^\s*Junos:\s*(\S+)", output, re.MULTILINE)
+        if not version:
+            version = re.search(r"^\s*JUNOS Base OS boot \[([^\]]+)\]", output, re.M)
+        return {
+            "hostname": hostname.group(1) if hostname else None,
+            "model": model.group(1) if model else None,
+            "version": version.group(1) if version else None,
+        }
+
     def _parse_mac_table(self, output: str) -> List[Dict]:
         """
         Parse MAC address table output from Juniper Junos.
