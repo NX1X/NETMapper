@@ -33,6 +33,13 @@ of every active switch.
 - Select **Import switches** to add many switches from a CSV, JSON or YAML
   file.
 - Select a switch name to open its detail page.
+- Select the check boxes of some switches, then select **Scan selected** to
+  scan only those switches. Disabled switches are skipped. The progress chip
+  in the top bar shows the scan. Only one scan runs at a time. The check
+  boxes need the `switches:write` permission, the button `scan:trigger`.
+- A scan of some switches does not change the other switches or their
+  devices. A device goes offline only when a switch that was scanned
+  successfully no longer sees it.
 - NETMapper checks the SSH host key of a switch before it sends the login.
   A "Key changed" or "Key untrusted" chip means the scan of that switch was
   stopped. See [SSH host keys](admin/ssh-host-keys.md).
@@ -71,7 +78,9 @@ in the last scans.
 - The SSH host key panel shows the trusted key. When a key changed, compare
   the fingerprint with the device before you trust it.
 - **Edit credentials** opens the switch settings on the Switches page.
-  **Run port scan** starts a scan of this switch only.
+  **Run port scan** starts a scan of this switch only. After you trust or
+  forget a host key, **Scan now** in the SSH host key panel also scans only
+  this switch. The progress chip in the top bar shows both.
 
 ## Devices
 
