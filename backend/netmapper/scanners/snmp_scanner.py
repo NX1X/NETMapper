@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from netmapper.exceptions import ScannerError
+from netmapper.firmware import parse_sys_descr
 
 from .base_scanner import BaseScanner
 
@@ -804,6 +805,60 @@ class SNMPScanner(BaseScanner):
                 engine.close_dispatcher()
             except Exception:  # noqa: BLE001
                 pass
+
+    # ------------------------------------------------------------------
+    # sysDescr: model and firmware version (best effort)
+    # ------------------------------------------------------------------
+
+    async def _get_sys_descr(self) -> Optional[str]:
+        """GET sysDescr.0 (1.3.6.1.2.1.1.1.0); return the text or None."""
+        from pysnmp.hlapi.asyncio import (
+            SnmpEngine,
+            ContextData,
+            ObjectType,
+            ObjectIdentity,
+            get_cmd,
+        )
+
+        engine = SnmpEngine()
+        try:
+            transport = await self._make_transport()
+            error_indication, error_status, _, var_binds = await get_cmd(
+                engine,
+                self._make_auth_data(),
+                transport,
+                ContextData(),
+                ObjectType(ObjectIdentity("1.3.6.1.2.1.1.1.0")),
+            )
+            if error_indication or error_status or not var_binds:
+                return None
+            value = var_binds[0][1]
+            if type(value).__name__ in ("NoSuchObject", "NoSuchInstance"):
+                return None
+            try:
+                text = bytes(value.asOctets()).decode("utf-8", errors="replace")
+            except Exception:  # noqa: BLE001 - not an OctetString
+                text = str(value)
+            return text.strip() or None
+        except Exception as exc:  # noqa: BLE001
+            logger.info("SNMP sysDescr read failed for %s: %s", self.host, exc)
+            return None
+        finally:
+            try:
+                engine.close_dispatcher()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def get_device_info(self) -> Dict:
+        """Model and firmware version parsed from sysDescr, plus the raw text.
+
+        Stateless (one SNMP GET), so the scan loop can call it after scan().
+        """
+        descr = _run_async(self._get_sys_descr())
+        if not descr:
+            return {}
+        model, version = parse_sys_descr(descr)
+        return {"model": model, "version": version, "sys_descr": descr[:1024]}
 
     # ------------------------------------------------------------------
     # Synchronous BaseScanner interface

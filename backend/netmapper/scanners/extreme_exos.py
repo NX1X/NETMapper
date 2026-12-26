@@ -102,6 +102,37 @@ class ExtremeEXOSScanner(BaseScanner):
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
 
+    def get_device_info(self) -> Dict:
+        """SysName, system type and booted EXOS version from ``show switch``."""
+        return self._device_info_from(["show switch"], self._parse_show_switch)
+
+    def _parse_show_switch(self, output: str) -> Dict:
+        """Parse EXOS ``show switch``.
+
+        Example lines:
+            SysName:          sw-exos-01
+            System Type:      X440G2-48p-10G4
+            Image Booted:     primary
+            Primary ver:      30.2.1.8
+            Secondary ver:    30.1.1.4
+
+        The version is the one of the booted image (primary when unknown).
+        """
+        hostname = re.search(r"^\s*SysName:\s*(\S+)", output, re.MULTILINE)
+        model = re.search(r"^\s*System Type:\s*(\S+)", output, re.MULTILINE)
+        booted = re.search(r"^\s*Image Booted:\s*(\S+)", output, re.MULTILINE)
+        slot = (
+            "Secondary"
+            if booted and booted.group(1).lower() == "secondary"
+            else "Primary"
+        )
+        version = re.search(rf"^\s*{slot} ver:\s*(\S+)", output, re.MULTILINE)
+        return {
+            "hostname": hostname.group(1) if hostname else None,
+            "model": model.group(1) if model else None,
+            "version": version.group(1) if version else None,
+        }
+
     def _parse_mac_table(self, output: str) -> List[Dict]:
         """
         Parse MAC address table from Extreme EXOS.

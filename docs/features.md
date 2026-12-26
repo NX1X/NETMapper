@@ -8,6 +8,10 @@ The full feature list of NETMapper Core. The README has a short summary.
 - **LLDP/CDP topology** - neighbor edges from SSH output; interactive
   react-flow canvas with zoom, pan, export, "Follow MAC" mode, and bookmarked
   views persisted server-side.
+- **Firmware and OS versions** - switch model and firmware from the vendor's
+  version command over SSH, or parsed from SNMP sysDescr (raw text kept);
+  the software version LLDP neighbors advertise; end-device OS version from
+  LLDP-MED inventory only (passive, no probes).
 - **Scheduled scans** - per-switch or scan-all-switches intervals via
   APScheduler; manual `POST /scan` always available.
 - **DHCP integration** - lease correlation via Kea, ISC dhcpd, MikroTik

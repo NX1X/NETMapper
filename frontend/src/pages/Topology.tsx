@@ -204,6 +204,14 @@ const SidePanel: React.FC<SidePanelProps> = ({ sw, neighbors, onClose, following
           <Box sx={{ mb: 2 }}>
             <Typography variant="body2" sx={{
               color: "text.secondary"
+            }}>Model / Firmware</Typography>
+            <Typography variant="body1" data-testid="topology-panel-firmware">
+              {[sw.model, sw.version].filter(Boolean).join(', ') || 'Not read yet'}
+            </Typography>
+          </Box>
+          <Box sx={{ mb: 2 }}>
+            <Typography variant="body2" sx={{
+              color: "text.secondary"
             }}>Status</Typography>
             <Chip
               label={sw.is_active ? 'Active' : 'Inactive'}
@@ -252,7 +260,10 @@ const SidePanel: React.FC<SidePanelProps> = ({ sw, neighbors, onClose, following
                 <ListItem key={n.id} disablePadding sx={{ mb: 1 }}>
                   <ListItemText
                     primary={n.neighbor_device ?? n.neighbor_ip ?? 'Unknown'}
-                    secondary={`${n.local_port} -> ${n.neighbor_port ?? '?'} | ${n.neighbor_ip ?? 'no IP'}`}
+                    secondary={
+                      `${n.local_port} -> ${n.neighbor_port ?? '?'} | ${n.neighbor_ip ?? 'no IP'}` +
+                      (n.neighbor_software_version ? ` | ${n.neighbor_software_version}` : '')
+                    }
                   />
                 </ListItem>
               ))}

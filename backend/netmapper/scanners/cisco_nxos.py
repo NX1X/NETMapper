@@ -128,6 +128,30 @@ class CiscoNXOSScanner(BaseScanner):
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
 
+    def get_device_info(self) -> Dict:
+        """Hostname, model and NX-OS version from ``show version``."""
+        return self._device_info_from(["show version"], self._parse_show_version)
+
+    def _parse_show_version(self, output: str) -> Dict:
+        """Parse NX-OS ``show version``.
+
+        Example lines:
+              NXOS: version 9.3(8)
+              system:    version 7.0(3)I7(9)
+              cisco Nexus9000 C93180YC-EX chassis
+              Device name: n9k-leaf-01
+        """
+        version = re.search(
+            r"^\s*(?:NXOS|system):\s+version\s+(\S+)", output, re.MULTILINE
+        )
+        model = re.search(r"^\s*cisco\s+(.+?)\s+[Cc]hassis", output, re.MULTILINE)
+        hostname = re.search(r"^\s*Device name:\s*(\S+)", output, re.MULTILINE)
+        return {
+            "hostname": hostname.group(1) if hostname else None,
+            "model": model.group(1) if model else None,
+            "version": version.group(1) if version else None,
+        }
+
     def _parse_mac_table(self, output: str) -> List[Dict]:
         """
         Parse MAC address table output from Cisco Nexus.

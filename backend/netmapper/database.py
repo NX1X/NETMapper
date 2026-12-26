@@ -681,6 +681,9 @@ class Switch(Base):
     version: Mapped[Optional[str]] = mapped_column(
         String, nullable=True
     )  # Software/firmware version
+    # Raw SNMP sysDescr (migration 0063), kept next to the model / version
+    # parsed from it. NULL for SSH-scanned switches.
+    sys_descr: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Retirement flag. When set, the switch is excluded from active
     # counts on /stats/summary but remains visible at /admin/retired-assets.
@@ -929,6 +932,12 @@ class Neighbor(Base):
     neighbor_platform: Mapped[Optional[str]] = mapped_column(
         String, nullable=True
     )  # Neighbor platform/model
+    # Software version the neighbour advertises (migration 0063): LLDP-MED
+    # inventory software revision, else parsed from the LLDP system
+    # description. NULL when the scanner does not see it.
+    neighbor_software_version: Mapped[Optional[str]] = mapped_column(
+        String, nullable=True
+    )
     neighbor_ip: Mapped[Optional[str]] = mapped_column(
         String, nullable=True
     )  # Neighbor IP address

@@ -3158,6 +3158,9 @@
           "neighbor_port": {
             "title": "Neighbor Port"
           },
+          "neighbor_software_version": {
+            "title": "Neighbor Software Version"
+          },
           "switch_id": {
             "title": "Switch Id"
           }
@@ -5062,6 +5065,9 @@
           },
           "status": {
             "title": "Status"
+          },
+          "sys_descr": {
+            "title": "Sys Descr"
           },
           "username": {
             "title": "Username"

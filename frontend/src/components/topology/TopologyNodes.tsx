@@ -92,6 +92,11 @@ export const FreshnessLegend: React.FC = () => {
   );
 };
 
+/** Native tooltip of a node: its name, then model and firmware when known. */
+function nodeTitle(label: string, firmware?: string): string {
+  return firmware ? `${label}\n${firmware}` : label;
+}
+
 export const SwitchNode: React.FC<NodeProps<SwitchNodeData>> = ({ data, selected }) => {
   const theme = useTheme();
   const nm = theme.nm;
@@ -145,7 +150,12 @@ export const SwitchNode: React.FC<NodeProps<SwitchNodeData>> = ({ data, selected
           data-testid={`freshness-icon-${freshness}`}
           sx={{ fontSize: 16, color: data.heatmapColor ? ink : ringColor, flexShrink: 0 }}
         />
-        <Typography variant="body2" noWrap title={data.label} sx={{ fontWeight: 600, color: 'inherit' }}>
+        <Typography
+          variant="body2"
+          noWrap
+          title={nodeTitle(data.label, data.firmware)}
+          sx={{ fontWeight: 600, color: 'inherit' }}
+        >
           {data.label}
         </Typography>
       </Box>
@@ -201,7 +211,12 @@ export const ExternalNode: React.FC<NodeProps<ExternalNodeData>> = ({ data, sele
       }}
     >
       <NodeHandles />
-      <Typography variant="caption" noWrap title={data.label} sx={{ color: 'text.secondary', display: 'block' }}>
+      <Typography
+        variant="caption"
+        noWrap
+        title={nodeTitle(data.label, data.firmware)}
+        sx={{ color: 'text.secondary', display: 'block' }}
+      >
         {data.label}
       </Typography>
     </Box>

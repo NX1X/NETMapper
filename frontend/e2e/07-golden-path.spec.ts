@@ -114,6 +114,16 @@ test.describe('Golden path - day 1 flow', () => {
     });
     await expect(row).toBeVisible({ timeout: 10_000 });
 
+    // The Actions column is the last one. At the default 1280 px viewport
+    // it is past the right edge, and the grid only renders columns near
+    // the visible area, so scroll the grid to the end first.
+    await page
+      .locator('.MuiDataGrid-virtualScroller')
+      .first()
+      .evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+      });
+
     // Switches.tsx uses window.confirm before DELETE.
     page.once('dialog', (confirm) => confirm.accept());
     const deleted = page.waitForResponse(

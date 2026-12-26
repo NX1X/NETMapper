@@ -427,6 +427,7 @@ export const DeviceTimelineDrawer: React.FC<DeviceTimelineDrawerProps> = ({
               {device.ip_address ? ` · ${device.ip_address}` : ''}
               {device.port ? ` · port ${device.port}` : ''}
               {device.vendor ? ` · ${device.vendor}` : ''}
+              {device.os_version ? ` · OS ${device.os_version}` : ''}
             </Typography>
           )}
         </Box>

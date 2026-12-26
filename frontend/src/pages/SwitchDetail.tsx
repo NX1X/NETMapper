@@ -157,6 +157,44 @@ const MetadataCard: React.FC<MetadataCardProps> = ({ sw }) => (
           }}>SSH Port</Typography>
           <Typography variant="body1">{sw.port}</Typography>
         </Grid>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+          <Typography variant="caption" sx={{
+            color: "text.secondary"
+          }}>Model</Typography>
+          <Typography variant="body1" data-testid="switch-model">
+            {sw.model ?? 'Not read yet'}
+          </Typography>
+        </Grid>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+          <Typography variant="caption" sx={{
+            color: "text.secondary"
+          }}>Firmware</Typography>
+          <Typography variant="body1" data-testid="switch-firmware">
+            {sw.version ?? 'Not read yet'}
+          </Typography>
+        </Grid>
+        {sw.hostname && sw.hostname !== sw.name && (
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Typography variant="caption" sx={{
+              color: "text.secondary"
+            }}>Reported hostname</Typography>
+            <Typography variant="body1">{sw.hostname}</Typography>
+          </Grid>
+        )}
+        {sw.sys_descr && (
+          <Grid size={{ xs: 12 }}>
+            <Typography variant="caption" sx={{
+              color: "text.secondary"
+            }}>SNMP system description</Typography>
+            <Typography
+              variant="body2"
+              data-testid="switch-sys-descr"
+              sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+            >
+              {sw.sys_descr}
+            </Typography>
+          </Grid>
+        )}
       </Grid>
     </CardContent>
   </Card>

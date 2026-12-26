@@ -173,6 +173,20 @@ export const Neighbors: React.FC = () => {
         ),
     },
     {
+      // LLDP-MED software revision, else the version parsed from the LLDP
+      // system description. Empty when the switch does not report it.
+      field: 'neighbor_software_version',
+      headerName: 'Software',
+      width: 150,
+      filterable: true,
+      renderCell: (params) =>
+        params.value ? (
+          <TruncatedCell value={params.value as string} />
+        ) : (
+          <Typography color="textSecondary">-</Typography>
+        ),
+    },
+    {
       field: 'neighbor_capabilities',
       headerName: 'Capabilities',
       width: 150,
@@ -230,7 +244,8 @@ export const Neighbors: React.FC = () => {
           n.neighbor_device?.toLowerCase().includes(query) ||
           n.neighbor_port?.toLowerCase().includes(query) ||
           n.neighbor_ip?.toLowerCase().includes(query) ||
-          n.neighbor_platform?.toLowerCase().includes(query)
+          n.neighbor_platform?.toLowerCase().includes(query) ||
+          n.neighbor_software_version?.toLowerCase().includes(query)
       );
     }
 

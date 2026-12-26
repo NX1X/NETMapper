@@ -43,6 +43,11 @@ export interface SwitchColumnCallbacks {
   canWrite?: boolean;
 }
 
+/** "model, firmware" from the last successful scan, or '' when neither is known. */
+export function switchFirmwareText(row: Pick<Switch, 'model' | 'version'>): string {
+  return [row.model, row.version].filter(Boolean).join(', ');
+}
+
 export function makeSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
   const columns = buildSwitchColumns(cb);
   return cb.canWrite === false ? columns.filter((c) => c.field !== 'actions') : columns;
@@ -110,9 +115,36 @@ function buildSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
       minWidth: 180,
       filterable: true,
       renderCell: (params) => {
+        // Model and firmware from the last successful scan show as a second
+        // line in this cell, not as an extra column, so the grid keeps its
+        // width and the Actions column stays in view.
+        const row = params.row as Switch;
         const deviceType = DEVICE_TYPES.find((dt) => dt.value === params.value);
         const label = deviceType?.label || (params.value as string) || '-';
-        return <TruncatedCell value={label} />;
+        const firmware = switchFirmwareText(row);
+        return (
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              height: '100%',
+              minWidth: 0,
+              lineHeight: 1.3,
+            }}
+          >
+            <TruncatedCell value={label} />
+            <Typography
+              variant="caption"
+              sx={{ color: 'text.secondary' }}
+              noWrap
+              title={firmware || undefined}
+              data-testid={`switch-firmware-${row.id}`}
+            >
+              {firmware || 'Model and firmware not read yet'}
+            </Typography>
+          </Box>
+        );
       },
     },
     {

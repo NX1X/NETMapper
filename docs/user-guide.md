@@ -40,15 +40,34 @@ of every active switch.
 Credentials are stored encrypted. The first switch is also part of
 [First-time setup](admin/first-time-setup.md#4-add-the-first-switch).
 
+### Model and firmware
+
+The second line of the **Device Type** cell shows the model and firmware
+that the last successful scan read from the switch. "Model and firmware not
+read yet" means no scan has read them so far.
+
+- SSH switches: the scan runs the vendor's version command, for example
+  `show version` (Cisco IOS and IOS-XE, NX-OS, Junos, Dell OS10, SR Linux,
+  SONiC), `display version` (Comware), `show system` (AOS-CX), `show system`
+  and `show modules` (AOS-S and ProCurve) or `show switch` (EXOS).
+- SNMP switches: the scan reads the SNMP system description (sysDescr) and
+  takes the model and firmware from it. This is best effort, because every
+  vendor writes this text differently. The switch detail page shows the raw
+  text next to the parsed values.
+- A value the scan cannot read keeps the value that is stored.
+
 ## Switch detail
 
 The detail page shows one switch: its health, its ports and what it learned
 in the last scans.
 
+- The top card shows the model and firmware. For an SNMP switch it also
+  shows the SNMP system description.
 - **Ports** lists every port with its state. **Port History** and
   **Per-port traffic** show changes over time.
 - **Related views** opens the MAC table and the LLDP neighbors of this
-  switch.
+  switch. The **Software** column of the Neighbors page shows the software
+  version a neighbor advertises over LLDP, when the switch reports it.
 - The SSH host key panel shows the trusted key. When a key changed, compare
   the fingerprint with the device before you trust it.
 - **Edit credentials** opens the switch settings on the Switches page.
@@ -66,6 +85,10 @@ address, hostname, vendor, switch port, VLAN and first and last seen times.
   port, changed its IP address, or went offline and online.
 - Export the list to a CSV file.
 - **Re-classify** sets the device kind again from the vendor and OS data.
+- The **OS Version** column is hidden by default. Show it from the column
+  menu. It is filled only from passive data: the LLDP-MED software revision
+  that a device (for example an IP phone) sends to its switch. Today only
+  the SONiC scanner reads LLDP-MED. NETMapper does not probe end devices.
 
 A slow list with many devices: see
 [Devices grid is slow](troubleshooting/top-20.md#19-devices-grid-is-slow-with-a-large-inventory).
@@ -76,6 +99,9 @@ The Topology page draws the network as a graph from the LLDP and CDP
 neighbor data of the scans. Each managed switch is a node. Each link between
 two neighbors is an edge, with the port names.
 
+- Point at a node name to see the model and firmware of a switch, or the
+  platform and software of a neighbor. Select a switch to see them in the
+  side panel.
 - Drag a node to move it. **Reset layout** restores the tree layout.
 - Search by name or filter by VLAN.
 - A heatmap colors the links by use, errors, last seen time or VLAN.

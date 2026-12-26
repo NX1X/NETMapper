@@ -301,8 +301,11 @@ class NokiaSRLScanner(BaseScanner):
             # and ARP retrieval paths in this same scanner use send_command
             # for the same reason - this call (and the LLDP/interface ones
             # below) were the stragglers that still used the wrong helper.
+            # "show version" lists Hostname, Chassis Type and Software
+            # Version as "Key : value" lines. "info system" (used before)
+            # carries no chassis type or software version.
             output = self.connection.send_command(
-                "info system", expect_string=r"--\{ .* \}--"
+                "show version", expect_string=r"--\{ .* \}--"
             )
 
             hostname, model, version = self._parse_device_info(output)
@@ -379,7 +382,14 @@ class NokiaSRLScanner(BaseScanner):
 
     def _parse_device_info(self, output: str) -> tuple:
         """
-        Parse device information from Nokia SR Linux system info.
+        Parse device information from Nokia SR Linux ``show version``.
+
+        Example lines:
+            Hostname             : srl1
+            Chassis Type         : 7220 IXR-D2L
+            Software Version     : v24.10.1
+
+        The older ``info system`` shape (``hostname srl1``) is still read.
 
         Args:
             output: Raw command output
@@ -390,6 +400,20 @@ class NokiaSRLScanner(BaseScanner):
         hostname = "unknown"
         model = "Nokia SR Linux"
         version = "unknown"
+
+        kv_host = re.search(r"^\s*Hostname\s*:\s*(\S+)", output, re.MULTILINE)
+        kv_model = re.search(r"^\s*Chassis Type\s*:\s*(.+?)\s*$", output, re.MULTILINE)
+        kv_version = re.search(
+            r"^\s*Software Version\s*:\s*(\S+)", output, re.MULTILINE
+        )
+        if kv_host or kv_model or kv_version:
+            if kv_host:
+                hostname = kv_host.group(1)
+            if kv_model:
+                model = kv_model.group(1)
+            if kv_version:
+                version = kv_version.group(1)
+            return hostname, model, version
 
         for line in output.split("\n"):
             # Look for hostname

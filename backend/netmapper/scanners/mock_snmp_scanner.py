@@ -27,6 +27,13 @@ from .snmp_scanner import (
 
 logger = logging.getLogger(__name__)
 
+# sysDescr the mock reports (AOS-S shape), so the model and firmware columns
+# are filled in demo mode.
+MOCK_SYS_DESCR = (
+    "Aruba JL256A 2930F-48G-PoE+-4SFP+ Switch, revision WC.16.10.0009, "
+    "ROM WC.16.01.0008 (/ws/swbuildm/rel_tacoma_qaoff/code/build/btm)"
+)
+
 # Default fixture directory: backend/tests/fixtures/snmp/
 _DEFAULT_FIXTURE_DIR = (
     Path(__file__).parent.parent.parent / "tests" / "fixtures" / "snmp"
@@ -207,6 +214,10 @@ class MockSNMPScanner(SNMPScanner):
     async def _probe(self) -> bool:
         """Always returns True - mock never makes real SNMP calls."""
         return True
+
+    async def _get_sys_descr(self) -> Optional[str]:
+        """Fixed sysDescr - the mock never makes real SNMP calls."""
+        return MOCK_SYS_DESCR
 
     def connect(self) -> bool:
         """Always succeeds for the mock."""
