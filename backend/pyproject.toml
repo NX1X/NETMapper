@@ -35,7 +35,7 @@ netmapper-create-admin = "netmapper.create_admin:main"
 include = ["netmapper*"]
 
 [tool.setuptools.package-data]
-netmapper = ["config/*.yaml", "alembic/**/*"]
+netmapper = ["config/*.yaml", "alembic/**/*", "oui_data/*.tsv.gz"]
 
 [tool.ruff.lint]
 # ruff 0.17 widened its default rule set (about 3,400 new findings in this
