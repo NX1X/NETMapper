@@ -45,6 +45,7 @@ import {
 import { adminSettingsApi, auditLogApi } from '../services/api';
 import type { AdminSetting } from '../services/api';
 import { FeatureHint } from '../components/FeatureHint';
+import { VendorTablesCard } from '../components/VendorTablesCard';
 
 // null marks a stored value the operator asked to clear: a secret to remove,
 // or a plain setting to put back to its .env value or the default.
@@ -696,6 +697,8 @@ export const AdvancedSettings: React.FC = () => {
         ))}
 
       {!loading && settings && <AuditRetentionCard />}
+
+      {!loading && settings && <VendorTablesCard />}
 
       <Snackbar
         open={snackbar.open}
