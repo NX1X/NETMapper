@@ -2386,6 +2386,9 @@ def _run_scan_inner(
     # Switch, port and IP of each changed device before this scan, so the
     # alert rules can tell "other switch" from "other port, same switch".
     previous_state: dict[int, dict[str, Any]] = {}
+    # Switches whose last scan before this one succeeded. The device.new
+    # rule uses it to find a switch's first covered scan (its baseline).
+    previously_ok_switch_ids: set[int] = set()
     # Count change-events emitted, for the audit log line at the end.
     events_emitted = 0
     # ARP entries returned by the switches, for scan_history.arp_entry_count
@@ -2397,6 +2400,8 @@ def _run_scan_inner(
     for switch in switches:
         logger.info(f"📡 Scanning switch: {switch.name} ({switch.ip_address})")
         previous_switch_status = switch.last_scan_status
+        if previous_switch_status == "success":
+            previously_ok_switch_ids.add(switch.id)
 
         # Create scanner using factory (automatically picks right plugin based on device_type)
         try:
@@ -2854,6 +2859,7 @@ def _run_scan_inner(
             history=history,
             failed_switches=failed_info,
             previous_state=previous_state,
+            previously_ok_switch_ids=previously_ok_switch_ids,
         )
     except Exception:  # noqa: BLE001
         logger.warning("alert rules after scan_id=%s failed", scan_id, exc_info=True)
