@@ -1890,6 +1890,20 @@
         "title": "Body_upload_organization_logo_organization_logo_post",
         "type": "object"
       },
+      "Body_upload_oui_table_system_oui_upload_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_oui_table_system_oui_upload_post",
+        "type": "object"
+      },
       "BootstrapRequest": {
         "description": "Payload for POST /auth/bootstrap.",
         "properties": {
@@ -3722,6 +3736,177 @@
         "title": "OrganizationUpdate",
         "type": "object"
       },
+      "OuiRefreshResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/OuiRefreshResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/OuiTableStatus"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results",
+          "tables"
+        ],
+        "title": "OuiRefreshResponse",
+        "type": "object"
+      },
+      "OuiRefreshResult": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "registry": {
+            "title": "Registry",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "ok",
+          "message"
+        ],
+        "title": "OuiRefreshResult",
+        "type": "object"
+      },
+      "OuiTableStatus": {
+        "properties": {
+          "bundled_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundled Date"
+          },
+          "downloaded_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Downloaded At"
+          },
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Name"
+          },
+          "has_upload": {
+            "title": "Has Upload",
+            "type": "boolean"
+          },
+          "ieee_url": {
+            "title": "Ieee Url",
+            "type": "string"
+          },
+          "prefix_bits": {
+            "title": "Prefix Bits",
+            "type": "integer"
+          },
+          "registry": {
+            "title": "Registry",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "registry",
+          "prefix_bits",
+          "source",
+          "entries",
+          "has_upload",
+          "ieee_url"
+        ],
+        "title": "OuiTableStatus",
+        "type": "object"
+      },
+      "OuiTablesResponse": {
+        "properties": {
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/OuiTableStatus"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tables"
+        ],
+        "title": "OuiTablesResponse",
+        "type": "object"
+      },
+      "OuiUploadResponse": {
+        "properties": {
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "registry": {
+            "title": "Registry",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/OuiTableStatus"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "registry",
+          "entries",
+          "tables"
+        ],
+        "title": "OuiUploadResponse",
+        "type": "object"
+      },
       "PortEntryResponse": {
         "description": "Response model for a single switch port returned by GET /switches/{id}/ports.\n\nMirrors SNMPScanner.PortEntry. Returned whether data comes from\ncached SwitchPort rows or from a fresh SNMP poll.",
         "properties": {
@@ -4608,7 +4793,7 @@
         "type": "object"
       },
       "SwitchCreate": {
-        "description": "Request model for adding a switch.\n\n``device_type`` is optional. When omitted (or set to ``null``), the\nbackend will attempt SSH banner auto-detection via netmiko's SSHDetect\nand populate the field automatically. If auto-detection also fails the\nrequest is rejected with HTTP 400 and the list of supported types.\n\nSSH key auth (experimental):\nSet ``auth_method='ssh_key'`` and provide ``ssh_key_private`` (PEM string).\n``password`` is then optional (used only when auth_method='password').",
+        "description": "Request model for adding a switch.\n\n``device_type`` is optional. When omitted (or set to ``null``), the\nbackend will attempt SSH banner auto-detection via netmiko's SSHDetect\nand populate the field automatically. If auto-detection also fails the\nrequest is rejected with HTTP 400 and the list of supported types.\n\nSSH key auth (experimental):\nSet ``auth_method='ssh_key'`` and provide ``ssh_key_private`` (PEM string).\n``password`` is then optional (used only when auth_method='password').\n\nSSH profile (``ssh_profile``): ``strict`` (default) removes CBC ciphers\nand the MD5/SHA1 MACs; ``compat`` keeps paramiko's full default list\nfor older switches; ``telnet`` connects over Telnet (clear text, no\nhost key check). ``telnet`` needs a ``device_type`` with a Telnet\ndriver (422 otherwise), and ``port`` defaults to 23 when omitted.",
         "example": {
           "device_type": "hp_comware",
           "ip_address": "192.168.1.1",
@@ -4679,6 +4864,16 @@
               }
             ],
             "title": "Ssh Key Private"
+          },
+          "ssh_profile": {
+            "default": "strict",
+            "enum": [
+              "strict",
+              "compat",
+              "telnet"
+            ],
+            "title": "Ssh Profile",
+            "type": "string"
           },
           "username": {
             "title": "Username",
@@ -4786,6 +4981,9 @@
           "ssh_host_key_status": {
             "title": "Ssh Host Key Status"
           },
+          "ssh_profile": {
+            "title": "Ssh Profile"
+          },
           "status": {
             "title": "Status"
           },
@@ -4813,7 +5011,7 @@
         "type": "object"
       },
       "SwitchUpdate": {
-        "description": "Request model for editing a switch (PUT /switches/{id}).\n\nThe API never returns stored secrets, so an edit form cannot echo them\nback. GET /switches returns ``username`` and ``port``, so a form can\nprefill those. Every field is optional and an omitted value keeps what\nis stored:\n\n* ``name``, ``ip_address``, ``username``, ``port``, ``auth_method``:\n  omitted or null keeps the stored value.\n* ``password``, ``ssh_key_private``, ``ssh_key_passphrase``: omitted,\n  null or an empty string keeps the stored secret.\n* ``device_type``: omitted or null keeps the stored value. An update\n  never re-runs SSH auto-detection.",
+        "description": "Request model for editing a switch (PUT /switches/{id}).\n\nThe API never returns stored secrets, so an edit form cannot echo them\nback. GET /switches returns ``username`` and ``port``, so a form can\nprefill those. Every field is optional and an omitted value keeps what\nis stored:\n\n* ``name``, ``ip_address``, ``username``, ``port``, ``auth_method``:\n  omitted or null keeps the stored value.\n* ``password``, ``ssh_key_private``, ``ssh_key_passphrase``: omitted,\n  null or an empty string keeps the stored secret.\n* ``device_type``: omitted or null keeps the stored value. An update\n  never re-runs SSH auto-detection.\n* ``ssh_profile``: omitted or null keeps the stored value. A change to\n  ``compat`` or ``telnet`` writes a ``switch.ssh_profile_change`` audit\n  row. A change to or from ``telnet`` without a ``port`` moves a\n  default port (22 to 23, or 23 to 22). A caller who is not an admin\n  must send the password (or SSH key) again to switch to ``telnet``,\n  because Telnet sends it in clear text.",
         "example": {
           "device_type": "hp_comware",
           "ip_address": "192.168.1.1",
@@ -4909,6 +5107,22 @@
               }
             ],
             "title": "Ssh Key Private"
+          },
+          "ssh_profile": {
+            "anyOf": [
+              {
+                "enum": [
+                  "strict",
+                  "compat",
+                  "telnet"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Profile"
           },
           "username": {
             "anyOf": [
@@ -21046,7 +21260,7 @@
     },
     "/switches/{switch_id}/ports": {
       "get": {
-        "description": "Return per-port SNMP detail for a switch.\n\nBehavior:\n- 404 if the switch is not found.\n- Returns cached SwitchPort rows if any exist (populated by the last scan).\n- If no cached rows exist AND the switch device_type is \"snmp\" or \"snmpv3\",\n  triggers a fresh live SNMP poll, caches the result, and returns it.\n- 503 if the switch is SNMP-typed but the scanner cannot reach the device.\n- 200 with an empty list for non-SNMP switches that have no cached data.\n\nRequires switches:read permission.",
+        "description": "Return per-port SNMP detail for a switch.\n\nBehavior:\n- 404 if the switch is not found.\n- Returns cached SwitchPort rows if any exist (populated by the last scan).\n- If no cached rows exist AND the switch device_type is \"snmpv1\", \"snmp\"\n  or \"snmpv3\", triggers a fresh live SNMP poll, caches the result, and returns it.\n- 503 if the switch is SNMP-typed but the scanner cannot reach the device.\n- 200 with an empty list for non-SNMP switches that have no cached data.\n\nRequires switches:read permission.",
         "operationId": "get_switch_ports_switches__switch_id__ports_get",
         "parameters": [
           {
@@ -21505,6 +21719,286 @@
           }
         ],
         "summary": "Get Oui Database Stats"
+      }
+    },
+    "/system/oui/refresh": {
+      "post": {
+        "description": "Download MA-L, MA-M and MA-S from standards-oui.ieee.org.\n\nA failed download keeps the current table and is reported per registry.\nAn uploaded table still wins over a fresh download. 409 when another\nupdate is running. Admin + CSRF. Audit action ``oui_table.refresh``.",
+        "operationId": "refresh_oui_tables_system_oui_refresh_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OuiRefreshResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Download the vendor tables from the IEEE now",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/oui/upload": {
+      "post": {
+        "description": "Replace one vendor table with an uploaded IEEE file.\n\nThe registry (MA-L, MA-M or MA-S) is read from the content. The parse is\nstrict: a malformed record, a mix of registries, or fewer entries than a\ncomplete IEEE file has rejects the file with 422. Max 10 MB (413).\nAdmin + CSRF. Audit action ``oui_table.upload``.",
+        "operationId": "upload_oui_table_system_oui_upload_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_oui_table_system_oui_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OuiUploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Upload an IEEE vendor table (oui.txt, mam.txt, oui36.txt or CSV)",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/oui/upload/{registry}": {
+      "delete": {
+        "description": "Drop the uploaded table of MA-L, MA-M or MA-S.\n\nLookups then use the downloaded table, or the bundled snapshot. 404 when\nthat registry has no upload. Admin + CSRF. Audit action\n``oui_table.upload_remove``.",
+        "operationId": "remove_oui_upload_system_oui_upload__registry__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "registry",
+            "required": true,
+            "schema": {
+              "title": "Registry",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OuiTablesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Remove an uploaded vendor table",
+        "tags": [
+          "system"
+        ]
       }
     },
     "/tools/dns": {

@@ -81,7 +81,7 @@ PROBE_PENDING = "pending"
 PROBE_TIMEOUT_SECONDS = 10.0
 
 # Device types that are polled without SSH.
-_NON_SSH_DEVICE_TYPES = frozenset({"snmp", "snmpv3", "snmp_mock", "mock"})
+_NON_SSH_DEVICE_TYPES = frozenset({"snmpv1", "snmp", "snmpv3", "snmp_mock", "mock"})
 
 _MANAGE = require_permission(hk.PERMISSION_MANAGE)
 
@@ -224,11 +224,16 @@ def serialize(
     )
 
 
-def switch_uses_ssh(device_type: Optional[str]) -> bool:
-    """False for switches polled without SSH (SNMP and mock types).
+def switch_uses_ssh(
+    device_type: Optional[str], ssh_profile: Optional[str] = None
+) -> bool:
+    """False for switches polled without SSH (SNMP and mock types, and the
+    ``telnet`` SSH profile, which has no host key).
 
     An empty device type means auto-detect, which connects over SSH.
     """
+    if ssh_profile == "telnet":
+        return False
     value = (device_type or "").strip().lower()
     if not value:
         return True
@@ -273,7 +278,7 @@ def statuses_for_switches(db: Session, switches: Iterable[Switch]) -> Dict[int, 
     wanted: Dict[int, Tuple[str, int]] = {}
     result: Dict[int, str] = {}
     for switch in switches:
-        if not switch_uses_ssh(switch.device_type):
+        if not switch_uses_ssh(switch.device_type, switch.ssh_profile):
             result[switch.id] = STATUS_NOT_APPLICABLE
             continue
         try:
@@ -305,7 +310,7 @@ def _get_source(db: Session, source_id: int) -> DhcpSource:
 
 
 def _require_switch_endpoint(switch: Switch) -> Tuple[str, int]:
-    if not switch_uses_ssh(switch.device_type):
+    if not switch_uses_ssh(switch.device_type, switch.ssh_profile):
         raise HTTPException(
             status_code=422,
             detail=(
@@ -372,7 +377,7 @@ def clear_refusals(
         db.query(Switch).filter(Switch.last_scan_error_code.in_(hk.ERROR_CODES)).all()
     )
     for switch in switches:
-        if not switch_uses_ssh(switch.device_type):
+        if not switch_uses_ssh(switch.device_type, switch.ssh_profile):
             continue
         try:
             endpoint = switch_endpoint(switch)
@@ -532,7 +537,7 @@ def get_switch_host_key(
     switch polled without SSH (SNMP or mock)."""
     switch = _get_switch(db, switch_id)
     port = hk.normalize_port(switch.port)
-    if not switch_uses_ssh(switch.device_type):
+    if not switch_uses_ssh(switch.device_type, switch.ssh_profile):
         return serialize(None, switch.ip_address, port, status=STATUS_NOT_APPLICABLE)
     host, port = _require_switch_endpoint(switch)
     return serialize(hk.lookup(db, host, port), host, port)

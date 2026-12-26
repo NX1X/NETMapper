@@ -15,6 +15,9 @@ Cisco/Juniper) reject SHA1 KEX outright, producing
 
 paramiko's default KEX list applies (modern algorithms including
 curve25519-sha256, ecdh-sha2-*, and diffie-hellman-group14-sha256).
+Ciphers and MACs follow the switch's SSH profile (``strict`` removes CBC
+and the MD5/SHA1 MACs; ``compat`` keeps paramiko's full default list; see
+``netmapper.ssh_profiles``). ``telnet`` uses netmiko ``hp_procurve_telnet``.
 Old ProCurve images (2005-era code that only offers SHA1 key exchange,
 ``ssh-rsa`` (SHA1) host keys or DSA keys) are not supported over SSH
 today. paramiko 5.0 removed SHA1 key exchange and ``ssh-rsa`` SHA1, and
@@ -28,6 +31,7 @@ from typing import List, Dict
 from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoTimeoutException, NetmikoAuthenticationException
 
+from netmapper.exceptions import SshAlgorithmError
 from netmapper.firmware import parse_aos_switch_info
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
@@ -58,7 +62,9 @@ class HPProcurveScanner(BaseScanner):
 
         try:
             logger.info(f"🔌 Connecting to HP Procurve switch at {self.host}...")
-            self.connection = open_netmiko(ConnectHandler, device_config)
+            self.connection = open_netmiko(
+                ConnectHandler, device_config, ssh_profile=self.ssh_profile
+            )
 
             # Disable paging (Procurve uses different command than Comware)
             self.connection.send_command("no page")
@@ -66,7 +72,7 @@ class HPProcurveScanner(BaseScanner):
             logger.info(f"✅ Connected to HP Procurve switch at {self.host}")
             return True
 
-        except HostKeyError:
+        except (HostKeyError, SshAlgorithmError):
             # Refused before login; the scan loop stores the code.
             raise
         except NetmikoTimeoutException:

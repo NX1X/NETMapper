@@ -293,7 +293,8 @@ const TABS: TabDef[] = [
     keywords:
       'advanced env environment variable tuning cooldown rate limit stale ' +
       'retention threshold anomaly reachability probe password policy scheduler ' +
-      'session lifetime jwt expiry metrics token prometheus',
+      'session lifetime jwt expiry metrics token prometheus ' +
+      'vendor oui ieee mac lookup tables offline upload',
     render: () => <AdvancedSettings />,
   },
   {

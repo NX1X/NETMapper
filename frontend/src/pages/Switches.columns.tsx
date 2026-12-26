@@ -19,6 +19,7 @@ import {
   Delete as DeleteIcon,
   Key as KeyIcon,
 } from '@mui/icons-material';
+import type { ReactNode } from 'react';
 import type { GridColDef } from '@mui/x-data-grid';
 import { formatDistanceToNow } from 'date-fns';
 import { TruncatedCell } from '../components/TruncatedCell';
@@ -27,6 +28,7 @@ import type { Switch } from '../types';
 import { DEVICE_TYPES } from '../types';
 import { StatusChip } from '../components/StatusChip';
 import { SshHostKeyStatusChip } from '../components/SshHostKeyStatusChip';
+import { SshProfileChip } from '../components/SshProfileField';
 
 // ---------------------------------------------------------------------------
 // Column factory
@@ -149,7 +151,7 @@ function buildSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
       // SSH key indicator
       field: 'has_ssh_key',
       headerName: 'Auth',
-      width: 135,
+      width: 200,
       sortable: false,
       filterable: false,
       renderCell: (params) => {
@@ -158,16 +160,16 @@ function buildSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
         // A host key that needs an admin wins over the auth hint: scans of
         // this switch are refused until someone reviews the key.
         const keyStatus = params.row.ssh_host_key_status;
+        let auth: ReactNode;
         if (keyStatus === 'changed' || keyStatus === 'unknown') {
-          return (
+          auth = (
             <SshHostKeyStatusChip
               status={keyStatus}
               onOpen={onOpenDetail ? () => onOpenDetail(params.row) : undefined}
             />
           );
-        }
-        if (hasSshKey || method === 'ssh_key') {
-          return (
+        } else if (hasSshKey || method === 'ssh_key') {
+          auth = (
             <Tooltip title="Authenticates via SSH key">
               <Chip
                 icon={<KeyIcon />}
@@ -178,12 +180,19 @@ function buildSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
               />
             </Tooltip>
           );
+        } else {
+          auth = (
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+              Password
+            </Typography>
+          );
         }
+        // A non-strict SSH profile shows a warning chip next to the auth hint.
         return (
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>Password
-                      </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, height: '100%' }}>
+            <SshProfileChip profile={params.row.ssh_profile} />
+            {auth}
+          </Box>
         );
       },
     },

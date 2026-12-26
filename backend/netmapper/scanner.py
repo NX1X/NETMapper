@@ -27,6 +27,7 @@ from typing import Any, List, Dict, Optional
 from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoTimeoutException, NetmikoAuthenticationException
 
+from netmapper.exceptions import SshAlgorithmError
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 # Setup logging
@@ -60,8 +61,10 @@ class LegacyComwareScanner:
             "ssh_config_file": None,  # Don't use SSH config file
             "allow_agent": False,
             "use_keys": False,
-            # Disables no algorithms. disabled_algorithms can only remove
-            # algorithms; it cannot add legacy ones back (see module docstring).
+            # open_netmiko adds the strict SSH profile's removals (CBC
+            # ciphers, MD5/SHA1 MACs) to this dict. disabled_algorithms can
+            # only remove algorithms; it cannot add legacy ones back (see
+            # module docstring).
             "disabled_algorithms": {
                 "pubkeys": [],
             },
@@ -82,7 +85,7 @@ class LegacyComwareScanner:
             self.connection = open_netmiko(ConnectHandler, self.device_config)
             logger.info(f"✅ Connected successfully to {self.device_config['host']}")
             return True
-        except HostKeyError:
+        except (HostKeyError, SshAlgorithmError):
             # Refused before login: let the caller see the reason.
             raise
         except NetmikoTimeoutException:

@@ -11,6 +11,7 @@ from typing import Dict, Type, List, Optional
 import logging
 
 from netmapper.ssh_host_keys import GuardedSSHDetect, HostKeyError
+from netmapper.ssh_profiles import normalize_profile
 
 from .base_scanner import BaseScanner
 from .hp_comware import HPComwareScanner
@@ -34,7 +35,12 @@ from .mock_scanner import (
     CiscoNexusMockScanner,
     HPProcurveMockScanner,
 )
-from .snmp_scanner import SNMPScanner
+from .snmp_scanner import (
+    SNMP_DEVICE_TYPE_VERSIONS,
+    SNMPScanner,
+    snmp_config_for_switch,
+    snmp_port_for_switch,
+)
 from .mock_snmp_scanner import MockSNMPScanner
 
 logger = logging.getLogger(__name__)
@@ -79,8 +85,9 @@ class ScannerFactory:
         "extreme_mock": ExtremeMockScanner,
         "hp_procurve_mock": HPProcurveMockScanner,
         # SNMP scanners
-        "snmp": SNMPScanner,  # SNMPv2c or SNMPv3 polling
-        "snmpv3": SNMPScanner,  # alias for v3-configured instances
+        "snmpv1": SNMPScanner,  # SNMPv1 polling (GETNEXT walks)
+        "snmp": SNMPScanner,  # SNMPv2c polling
+        "snmpv3": SNMPScanner,  # SNMPv3 polling (USM user = switch username)
         "snmp_mock": MockSNMPScanner,  # fixture-driven mock for tests + demo mode
     }
 
@@ -95,6 +102,7 @@ class ScannerFactory:
         auth_method: str = "password",
         ssh_key_private: Optional[str] = None,
         ssh_key_passphrase: Optional[str] = None,
+        ssh_profile: Optional[str] = None,
     ) -> BaseScanner:
         """
         Create a scanner instance for the specified device type.
@@ -111,6 +119,8 @@ class ScannerFactory:
                 base_scanner.BaseScanner.
             ssh_key_private: PEM private key string (auth_method='ssh_key' only)
             ssh_key_passphrase: Optional passphrase for the private key
+            ssh_profile: "strict" (default when None), "compat" or "telnet"
+                (see netmapper.ssh_profiles). Set on the instance.
 
         Returns:
             Scanner instance for the specified device type
@@ -128,7 +138,19 @@ class ScannerFactory:
             )
 
         logger.info(f"🏭 Creating {scanner_class.__name__} for {host}")
-        return scanner_class(
+        if device_type in SNMP_DEVICE_TYPE_VERSIONS:
+            # SNMP switches store the community (v1/v2c) or the auth key
+            # (v3) in the password field, and poll UDP 161 when the stored
+            # port is the SSH default. The SSH profile does not apply.
+            return scanner_class(
+                host,
+                username,
+                password,
+                snmp_port_for_switch(port),
+                auth_method=auth_method,
+                snmp_config=snmp_config_for_switch(device_type, password),
+            )
+        scanner = scanner_class(
             host,
             username,
             password,
@@ -137,6 +159,10 @@ class ScannerFactory:
             ssh_key_private=ssh_key_private,
             ssh_key_passphrase=ssh_key_passphrase,
         )
+        # Set after construction, so scanners with their own __init__
+        # signature (SNMP, extensions) need no change.
+        scanner.ssh_profile = normalize_profile(ssh_profile)
+        return scanner
 
     @classmethod
     def get_supported_types(cls) -> List[str]:
@@ -223,6 +249,7 @@ class ScannerFactory:
         password: str,
         port: int = 22,
         timeout: int = 10,
+        ssh_profile: Optional[str] = None,
     ) -> Optional[str]:
         """Probe the SSH banner and return our internal device_type key.
 
@@ -242,6 +269,8 @@ class ScannerFactory:
             password: SSH password.
             port: SSH port (default 22).
             timeout: SSH connection + read timeout in seconds (default 10).
+            ssh_profile: "strict" (default when None) or "compat". Telnet
+                cannot auto-detect; the API asks for a device type then.
 
         Returns:
             Our internal device_type string on success, or ``None`` when
@@ -262,6 +291,7 @@ class ScannerFactory:
                 port=port,
                 timeout=timeout,
                 global_delay_factor=1,
+                ssh_profile=ssh_profile,
             )
             netmiko_type: Optional[str] = detector.autodetect()
         except HostKeyError:

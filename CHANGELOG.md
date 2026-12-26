@@ -33,6 +33,58 @@ version number means and how deprecations work.
   end devices. Migration `0063_firmware_versions` adds `switches.sys_descr`
   and `neighbors.neighbor_software_version` (both NULL until the next scan).
   No credential rotation or re-deploy is needed.
+- **SSH settings per switch (SSH profile).** Each switch has an SSH
+  profile: `strict` (default), `compat` or `telnet`. `strict` offers only
+  AES-CTR/GCM ciphers and SHA2 MACs. `compat` offers the full default list
+  of the SSH library, for older switches that only do CBC or `hmac-sha1`.
+  `telnet` uses the netmiko Telnet driver for HP Comware, HP ProCurve,
+  Aruba AOS, Cisco IOS, Cisco NX-OS, Juniper JunOS and Extreme EXOS; other
+  device types get HTTP 422. Telnet sends the password and all data in
+  clear text and has no host key check, and the port defaults to 23. The
+  Add/Edit switch form has an **SSH profile** select, and the switch list
+  shows a warning chip for `compat` and `telnet`. `POST /switches`,
+  `PUT /switches/{id}` and `GET /switches` carry `ssh_profile`. A change to
+  `compat` or `telnet` writes the audit action `switch.ssh_profile_change`
+  with the old and new value. A user who is not an admin must enter the
+  password again to switch to `telnet`. When the strict profile fails on
+  algorithm negotiation, the scan error says to try `compat`. Switches that
+  need SHA1 key exchange, `ssh-rsa` (SHA1) or DSA host keys are not
+  supported yet. See
+  [docs/admin/switch-ssh-settings.md](docs/admin/switch-ssh-settings.md).
+- **More complete vendor lookup, also offline.** Vendor lookup now uses all
+  three IEEE registries: MA-L (24-bit), MA-M (28-bit) and MA-S (36-bit),
+  with the longest match first. Devices from makers that have only an MA-M
+  or MA-S block (many cameras and IoT devices) showed "IEEE Registration
+  Authority" or "Unknown" before. Each table comes from an uploaded file,
+  else the IEEE download, else a snapshot that now ships in the image
+  (IEEE data of 2026-12-26: 40,787 MA-L, 6,761 MA-M and 7,371 MA-S entries,
+  about 560 KB gzip). A host with no internet gets vendor names from the
+  snapshot. Admins can upload `oui.txt`, `mam.txt`, `oui36.txt` or their
+  CSV versions in **Settings > Advanced > Vendor lookup tables**
+  (`POST /system/oui/upload`, max 10 MB, strict parse), remove an upload
+  (`DELETE /system/oui/upload/{registry}`) and download all three now
+  (**Refresh from IEEE**, `POST /system/oui/refresh`). The card shows the
+  source, date and size of each table. The three routes are admin only,
+  CSRF protected and write the audit actions `oui_table.upload`,
+  `oui_table.upload_remove` and `oui_table.refresh`. Downloads go only to
+  `standards-oui.ieee.org`, now with a 32 MB limit for each file.
+  `GET /system/oui-stats` adds a `tables` list. See
+  [docs/configuration.md](docs/configuration.md#vendor-lookup-ieee-oui-tables).
+  No migration, credential rotation or re-deploy is needed.
+- **SNMPv1 and VLAN-aware MAC tables for SNMP switches.** The new device
+  type `snmpv1` polls with SNMPv1 (GETNEXT walks, since v1 has no GETBULK),
+  next to `snmp` (v2c) and `snmpv3`. The Add Switch form now lists SNMP v1,
+  v2c and v3 and the `snmp_mock` demo type, and warns that v1 and v2c send
+  the community in clear text. The SNMP scanner now reads the MAC table from
+  Q-BRIDGE-MIB `dot1qTpFdbTable` first and maps each FdbId to its VLAN via
+  `dot1qVlanFdbId` (or uses the FdbId as the VLAN id when the switch has no
+  such table). It falls back to BRIDGE-MIB `dot1dTpFdbTable`, without VLANs,
+  when Q-BRIDGE-MIB returns no entries. Devices, VLAN filters and alert
+  rules now get VLANs from SNMP switches. The `snmp_mock` type also returns
+  its demo data, with VLANs, in the production image. Expected to work with
+  switches that implement IF-MIB, BRIDGE-MIB and Q-BRIDGE-MIB. See
+  [docs/admin/snmp.md](docs/admin/snmp.md). No migration, credential
+  rotation or re-deploy is needed.
 - **Updates page for admins (Settings > Updates, `#/updates`).** It shows
   the running and the latest version, the status (up to date, update
   available, check off, or check failed with the reason), the release date,
@@ -105,6 +157,13 @@ version number means and how deprecations work.
   refreshed with the new Dashboard legend and Topology layout.
 
 ### Fixed
+- **Scans of SNMP switches use the stored credentials.** The scan
+  ignored the SNMP settings of the switch: it always polled with SNMPv2c,
+  community `public`, on the stored port (22 by default). It now uses the
+  version of the device type, the community (v1, v2c) or the user and auth
+  key (v3) from the switch, and UDP 161 when the stored port is 22, as the
+  port detail view already did. No credential rotation or re-deploy is
+  needed.
 - **The "Update available" chip appears again.** The web app read the
   `GET /update-check` answer as the result itself instead of its `result`
   field, so the chip never showed.
@@ -135,6 +194,18 @@ version number means and how deprecations work.
   keys or values must use the new ones.
 - Cross-origin clients can read the `X-Next-Cursor` and `Retry-After`
   response headers (CORS `expose_headers`).
+
+### Security
+- **The strict SSH profile removes CBC ciphers and MD5/SHA1 MACs by
+  default.** Every existing switch gets `strict` (migration
+  `0062_switch_ssh_profile`; `scripts/upgrade.sh` runs it). `strict` no
+  longer offers `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, `3des-cbc`,
+  `hmac-md5`, `hmac-md5-96`, `hmac-sha1` or `hmac-sha1-96`. User impact: a
+  switch that offers only these fails its next scan, and the switch error
+  says to try `compat`. If a switch fails after the upgrade, set its SSH
+  profile to `compat`. No credential rotation or forced re-deploy is
+  needed. See
+  [docs/operations/upgrade.md](docs/operations/upgrade.md#040-strict-ssh-profile-for-every-switch).
 
 ## [0.3.0] - 2026-12-25
 

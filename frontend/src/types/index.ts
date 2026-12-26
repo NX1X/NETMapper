@@ -266,6 +266,13 @@ export type DeviceKind =
   | 'iot'
   | 'network-equipment';
 
+/**
+ * Per-switch SSH profile (backend netmapper/ssh_profiles.py):
+ * strict (default) removes CBC ciphers and MD5/SHA1 MACs; compat keeps
+ * the full default list for older switches; telnet connects in clear text.
+ */
+export type SshProfile = 'strict' | 'compat' | 'telnet';
+
 export interface Switch {
   id: number;
   name: string;
@@ -290,6 +297,8 @@ export interface Switch {
   // SSH key auth
   auth_method: 'password' | 'ssh_key';
   has_ssh_key: boolean;
+  /** SSH profile. Missing on servers older than 0.4.0 (treat as strict). */
+  ssh_profile?: SshProfile;
   // Credential rotation tracking
   credentials_rotated_at?: string | null;
   // VLAN heatmap (per-switch device counts grouped by VLAN id)
@@ -316,12 +325,44 @@ export interface SwitchInput {
   auth_method?: 'password' | 'ssh_key';
   ssh_key_private?: string;
   ssh_key_passphrase?: string;
+  ssh_profile?: SshProfile;
+}
+
+// One IEEE vendor table (GET /system/oui-stats, the oui upload routes).
+// source is where the table in use came from: an admin upload, the IEEE
+// download, the snapshot that ships with NETMapper, or none.
+export interface OuiTableStatus {
+  registry: 'MA-L' | 'MA-M' | 'MA-S';
+  prefix_bits: number;
+  source: 'uploaded' | 'downloaded' | 'bundled' | 'none';
+  entries: number;
+  updated_at: string | null;
+  file_name: string | null;
+  has_upload: boolean;
+  downloaded_at: string | null;
+  bundled_date: string | null;
+  ieee_url: string;
 }
 
 export interface OUIStats {
-  total_entries: number;
-  last_updated: string | null;
-  cache_status: string;
+  oui_database: {
+    total_vendors: number;
+    cache_loaded: boolean;
+    refresh_available: boolean;
+    tables: OuiTableStatus[];
+  };
+  description: string;
+}
+
+export interface OuiRefreshResponse {
+  results: { registry: string; ok: boolean; message: string }[];
+  tables: OuiTableStatus[];
+}
+
+export interface OuiUploadResponse {
+  registry: string;
+  entries: number;
+  tables: OuiTableStatus[];
 }
 
 export interface DashboardStats {
@@ -751,6 +792,11 @@ export const DEVICE_TYPES = [
   { value: 'extreme_exos', label: 'Extreme Networks EXOS (X440, X450, X460)' },
   { value: 'nokia_srl', label: 'Nokia SR Linux' },
   { value: 'sonic', label: 'SONiC (open-source NOS)' },
+  // SNMP polling (UDP 161, no SSH). The Password field carries the
+  // community (v1, v2c) or the auth key (v3, with Username as the user).
+  { value: 'snmpv1', label: 'SNMP v1 (community, clear text)' },
+  { value: 'snmp', label: 'SNMP v2c (community, clear text)' },
+  { value: 'snmpv3', label: 'SNMP v3 (user and auth key)' },
   // Mock drivers - never open SSH. Generate 5-10 fake devices per scan
   // styled like the corresponding real vendor (Cisco-style ports, Aruba
   // 1/1/x, Juniper ge-0/0/x, etc). Useful for UI-feature smoke tests
@@ -764,7 +810,11 @@ export const DEVICE_TYPES = [
   { value: 'dell_mock', label: 'Mock - Dell-style (no real SSH)' },
   { value: 'extreme_mock', label: 'Mock - Extreme-style (no real SSH)' },
   { value: 'hp_procurve_mock', label: 'Mock - HP ProCurve-style (no real SSH)' },
+  { value: 'snmp_mock', label: 'Mock - SNMP with VLANs (no real SNMP)' },
 ];
+
+/** SNMP device types whose community travels in clear text. */
+export const SNMP_CLEAR_TEXT_DEVICE_TYPES = ['snmpv1', 'snmp'];
 
 // ============================================================
 // Admin console types

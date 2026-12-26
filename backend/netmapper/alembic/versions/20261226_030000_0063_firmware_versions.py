@@ -1,7 +1,7 @@
 """Firmware versions: switches.sys_descr and neighbors.neighbor_software_version.
 
 Revision ID: 0063_firmware_versions
-Revises: 0061_scan_history_arp_count
+Revises: 0062_switch_ssh_profile
 Create Date: 2026-12-26
 
 Switches already store ``model`` and ``version``. For SNMP-scanned
@@ -26,7 +26,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0063_firmware_versions"
-down_revision = "0061_scan_history_arp_count"
+down_revision = "0062_switch_ssh_profile"
 branch_labels = None
 depends_on = None
 
