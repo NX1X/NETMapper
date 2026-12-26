@@ -24,6 +24,10 @@ import {
   Box,
   Button,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   FormControlLabel,
   InputAdornment,
@@ -46,6 +50,10 @@ import { adminSettingsApi, auditLogApi } from '../services/api';
 import type { AdminSetting } from '../services/api';
 import { FeatureHint } from '../components/FeatureHint';
 import { VendorTablesCard } from '../components/VendorTablesCard';
+import { LEGACY_RISK_TEXT } from '../components/SshProfileField';
+
+// Setting key of the global default SSH profile (backend ssh_profiles.py).
+const SSH_PROFILE_DEFAULT_KEY = 'ssh_profile_default';
 
 // null marks a stored value the operator asked to clear: a secret to remove,
 // or a plain setting to put back to its .env value or the default.
@@ -572,8 +580,21 @@ export const AdvancedSettings: React.FC = () => {
 
   const pendingCount = Object.keys(pending).length;
 
+  // A weaker global default SSH profile needs a confirm with the risk.
+  const [confirmSshDefault, setConfirmSshDefault] = useState<string | null>(null);
+
   const save = async () => {
     if (pendingCount === 0) return;
+    const sshDefault = pending[SSH_PROFILE_DEFAULT_KEY];
+    if (sshDefault === 'compat' || sshDefault === 'legacy') {
+      setConfirmSshDefault(sshDefault);
+      return;
+    }
+    await doSave();
+  };
+
+  const doSave = async () => {
+    setConfirmSshDefault(null);
     setSaving(true);
     try {
       // Numbers arrive from the text field as strings; the API coerces them,
@@ -699,6 +720,36 @@ export const AdvancedSettings: React.FC = () => {
       {!loading && settings && <AuditRetentionCard />}
 
       {!loading && settings && <VendorTablesCard />}
+
+      <Dialog
+        open={confirmSshDefault !== null}
+        onClose={() => setConfirmSshDefault(null)}
+        maxWidth="sm"
+        fullWidth
+        data-testid="ssh-profile-default-confirm"
+      >
+        <DialogTitle>Make {confirmSshDefault} the default SSH profile?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ mb: 1 }}>
+            Every switch whose SSH profile is Default will use {confirmSshDefault} at its
+            next scan. Switches with their own profile keep it.
+          </Typography>
+          <Alert severity="warning">
+            {confirmSshDefault === 'legacy'
+              ? `${LEGACY_RISK_TEXT} A switch whose vendor has no legacy support uses compat.`
+              : 'Compat also allows CBC ciphers and SHA-1 MACs, which are weaker than strict.'}
+          </Alert>
+          <Typography variant="body2" sx={{ mt: 1 }}>
+            The change is written to the audit log.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmSshDefault(null)}>Cancel</Button>
+          <Button variant="contained" color="warning" onClick={() => void doSave()}>
+            Save with {confirmSshDefault}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Snackbar
         open={snackbar.open}

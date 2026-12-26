@@ -235,9 +235,17 @@ If any step fails, it prints the step number and the rollback command.
 
 ### 0.4.0: strict SSH profile for every switch
 
-**Changed in 0.4.0:** each switch has an SSH profile, and every existing
-switch gets `strict`. Up to 0.3.x, NETMapper offered the full default
-algorithm list of its SSH library to every switch.
+**Changed in 0.4.0:** each switch has an SSH profile. Every existing
+switch gets the profile `default`, which follows the new setting **Default
+SSH profile for switches**. That setting is `strict` unless an admin
+changes it, so every existing switch connects with `strict`. Up to 0.3.x,
+NETMapper offered the full default algorithm list of its SSH library to
+every switch.
+
+Existing strict switches now follow the global default. When an admin
+later sets the default to `compat` or `legacy`, these switches change with
+it. A switch that needs its own profile keeps it when you set that profile
+on the switch.
 
 `strict` no longer offers the CBC ciphers (`aes128-cbc`, `aes192-cbc`,
 `aes256-cbc`, `3des-cbc`) or the MACs `hmac-md5`, `hmac-md5-96`,
@@ -250,10 +258,21 @@ If a switch fails after the upgrade:
 2. Set **SSH profile** to `compat`.
 3. Run a scan.
 
+To change many switches, select them in **Switches** and click **Set SSH
+profile**. If most of your switches need `compat`, an admin can set the
+default to `compat` in **Settings > Advanced** instead.
+
 `compat` offers the same algorithms as 0.3.x. Each change to `compat` is
-written to the audit log. Migration `0062_switch_ssh_profile` adds the
-column `switches.ssh_profile`; `scripts/upgrade.sh` runs it. No credential
-rotation is needed. See
+written to the audit log. Switches that 0.3.x could not reach (only SHA-1
+key exchange, `ssh-rsa` or DSA host keys) can use the new `legacy`
+profile.
+
+Migration `0062_switch_ssh_profile` adds the column
+`switches.ssh_profile`, and migration `0064_ssh_profile_default` changes
+`strict` to `default` and makes `default` the column default.
+`scripts/upgrade.sh` runs both. A downgrade of 0064 sets `default` back to
+`strict` and `legacy` to `compat` (the older code has no `legacy`). No
+credential rotation is needed. See
 [docs/admin/switch-ssh-settings.md](../admin/switch-ssh-settings.md).
 
 ### 0.3.0: a value saved in the UI wins over .env

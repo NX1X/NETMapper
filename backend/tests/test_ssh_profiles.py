@@ -92,9 +92,11 @@ class TestStrictAlgorithms:
 
     def test_unknown_profile(self):
         with pytest.raises(ValueError):
-            sp.normalize_profile("legacy")
-        assert sp.normalize_profile("") == "strict"
+            sp.normalize_profile("bogus")
+        assert sp.normalize_profile("") == "default"
+        assert sp.normalize_profile(None) == "default"
         assert sp.normalize_profile(" Compat ") == "compat"
+        assert sp.normalize_profile("legacy") == "legacy"
 
 
 # ---------------------------------------------------------------------------
@@ -185,7 +187,7 @@ def test_factory_sets_profile():
     default = ScannerFactory.create(
         device_type="snmp", host="10.0.0.1", username="u", password="p"
     )
-    assert default.ssh_profile == "strict"
+    assert default.ssh_profile == "default"
 
 
 @pytest.mark.unit
@@ -237,7 +239,7 @@ class TestNegotiationErrors:
         assert "compat" in str(info.value)
         assert "10.9.9.9" in str(info.value)
 
-    def test_compat_says_not_supported(self):
+    def test_compat_says_legacy(self):
         handler = _failing_handler(_negotiation_failure())
         with pytest.raises(SshAlgorithmError) as info:
             hk.open_netmiko(
@@ -245,7 +247,7 @@ class TestNegotiationErrors:
                 {"device_type": "cisco_ios", "host": "10.9.9.9"},
                 ssh_profile="compat",
             )
-        assert "not supported yet" in str(info.value)
+        assert "legacy" in str(info.value)
         assert "DSA" in str(info.value)
 
     def test_other_errors_unchanged(self):
@@ -298,18 +300,19 @@ def _profile_audits(test_db):
 
 @pytest.mark.integration
 class TestSwitchApi:
-    def test_default_is_strict(self, client, auth_headers, test_db):
+    def test_default_follows_global(self, client, auth_headers, test_db):
         resp = client.post("/switches", json=_payload(), headers=auth_headers)
         assert resp.status_code == 200, resp.text
-        assert resp.json()["ssh_profile"] == "strict"
+        assert resp.json()["ssh_profile"] == "default"
+        assert resp.json()["ssh_profile_effective"] == "strict"
         assert _profile_audits(test_db) == []
         listed = client.get("/switches", headers=auth_headers).json()
         items = listed["items"] if isinstance(listed, dict) else listed
-        assert items[0]["ssh_profile"] == "strict"
+        assert items[0]["ssh_profile"] == "default"
 
     def test_unknown_profile_422(self, client, auth_headers):
         resp = client.post(
-            "/switches", json=_payload(ssh_profile="legacy"), headers=auth_headers
+            "/switches", json=_payload(ssh_profile="bogus"), headers=auth_headers
         )
         assert resp.status_code == 422
 
@@ -371,7 +374,7 @@ class TestSwitchApi:
         rows = _profile_audits(test_db)
         assert len(rows) == 1
         assert str(rows[0].target_id) == str(sid)
-        assert rows[0].context["old_ssh_profile"] == "strict"
+        assert rows[0].context["old_ssh_profile"] == "default"
         assert rows[0].context["new_ssh_profile"] == "compat"
 
     def test_update_back_to_strict_no_profile_audit(

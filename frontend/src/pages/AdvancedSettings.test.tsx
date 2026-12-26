@@ -327,4 +327,60 @@ describe('AdvancedSettings', () => {
       expect(adminSettingsApi.update).toHaveBeenCalledWith({ ssh_host_key_policy: 'strict' }),
     );
   });
+
+  describe('default SSH profile for switches', () => {
+    const sshDefault = setting({
+      key: 'ssh_profile_default',
+      label: 'Default SSH profile for switches',
+      type: 'str',
+      value: 'strict',
+      default: 'strict',
+      group: 'Security',
+      env_var: 'NETMAPPER_SSH_PROFILE_DEFAULT',
+      minimum: null,
+      maximum: null,
+      choices: ['strict', 'compat', 'legacy'],
+    });
+
+    async function pick(value: string) {
+      const user = userEvent.setup();
+      render(<AdvancedSettings />);
+      const row = await screen.findByTestId('setting-ssh_profile_default');
+      await user.click(
+        within(row).getByRole('combobox', { name: 'Default SSH profile for switches' }),
+      );
+      const listbox = await screen.findByRole('listbox');
+      await user.click(within(listbox).getByText(value));
+      await user.click(screen.getByRole('button', { name: /save 1 change/i }));
+      return user;
+    }
+
+    beforeEach(() => {
+      vi.mocked(adminSettingsApi.list).mockResolvedValue({ settings: [sshDefault] });
+      vi.mocked(adminSettingsApi.update).mockImplementation(async (values) => ({
+        settings: [
+          { ...sshDefault, value: String(values.ssh_profile_default), source: 'database' },
+        ],
+      }));
+    });
+
+    it('asks to confirm legacy with the risk, then saves', async () => {
+      const user = await pick('legacy');
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/switch password/i)).toBeTruthy();
+      expect(adminSettingsApi.update).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole('button', { name: /save with legacy/i }));
+      await waitFor(() =>
+        expect(adminSettingsApi.update).toHaveBeenCalledWith({ ssh_profile_default: 'legacy' }),
+      );
+    });
+
+    it('cancel keeps the value unsaved', async () => {
+      const user = await pick('compat');
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/CBC ciphers/)).toBeTruthy();
+      await user.click(within(dialog).getByRole('button', { name: /cancel/i }));
+      expect(adminSettingsApi.update).not.toHaveBeenCalled();
+    });
+  });
 });

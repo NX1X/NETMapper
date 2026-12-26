@@ -119,8 +119,10 @@ class ScannerFactory:
                 base_scanner.BaseScanner.
             ssh_key_private: PEM private key string (auth_method='ssh_key' only)
             ssh_key_passphrase: Optional passphrase for the private key
-            ssh_profile: "strict" (default when None), "compat" or "telnet"
-                (see netmapper.ssh_profiles). Set on the instance.
+            ssh_profile: "default" (also when None: the global default),
+                "strict", "compat", "legacy" or "telnet" (see
+                netmapper.ssh_profiles). Set on the instance; resolved at
+                connect time.
 
         Returns:
             Scanner instance for the specified device type
@@ -269,8 +271,9 @@ class ScannerFactory:
             password: SSH password.
             port: SSH port (default 22).
             timeout: SSH connection + read timeout in seconds (default 10).
-            ssh_profile: "strict" (default when None) or "compat". Telnet
-                cannot auto-detect; the API asks for a device type then.
+            ssh_profile: "default" (also when None), "strict" or "compat".
+                A global default of legacy detects with compat. Telnet and
+                legacy cannot auto-detect; the API asks for a device type.
 
         Returns:
             Our internal device_type string on success, or ``None`` when

@@ -789,7 +789,7 @@ app.include_router(_search_api.router)
 
 
 # Values of switches.ssh_profile (see netmapper/ssh_profiles.py).
-SshProfileName = Literal["strict", "compat", "telnet"]
+SshProfileName = Literal["default", "strict", "compat", "legacy", "telnet"]
 
 
 class SwitchCreate(BaseModel):
@@ -804,11 +804,15 @@ class SwitchCreate(BaseModel):
     Set ``auth_method='ssh_key'`` and provide ``ssh_key_private`` (PEM string).
     ``password`` is then optional (used only when auth_method='password').
 
-    SSH profile (``ssh_profile``): ``strict`` (default) removes CBC ciphers
-    and the MD5/SHA1 MACs; ``compat`` keeps paramiko's full default list
-    for older switches; ``telnet`` connects over Telnet (clear text, no
-    host key check). ``telnet`` needs a ``device_type`` with a Telnet
-    driver (422 otherwise), and ``port`` defaults to 23 when omitted.
+    SSH profile (``ssh_profile``): ``default`` (the default) follows the
+    global setting ``ssh_profile_default`` (strict unless an admin changed
+    it); ``strict`` removes CBC ciphers and the MD5/SHA1 MACs; ``compat``
+    keeps paramiko's full default list for older switches; ``legacy`` uses
+    asyncssh with SHA-1 key exchange, ssh-rsa (SHA-1) and DSA host keys
+    allowed; ``telnet`` connects over Telnet (clear text, no host key
+    check). ``legacy`` and ``telnet`` need a ``device_type`` that supports
+    them (422 otherwise), and with ``telnet`` ``port`` defaults to 23 when
+    omitted.
     """
 
     name: str
@@ -821,7 +825,7 @@ class SwitchCreate(BaseModel):
     auth_method: str = "password"
     ssh_key_private: Optional[str] = None
     ssh_key_passphrase: Optional[str] = None
-    ssh_profile: SshProfileName = "strict"
+    ssh_profile: SshProfileName = "default"
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -852,8 +856,10 @@ class SwitchUpdate(BaseModel):
     * ``device_type``: omitted or null keeps the stored value. An update
       never re-runs SSH auto-detection.
     * ``ssh_profile``: omitted or null keeps the stored value. A change to
-      ``compat`` or ``telnet`` writes a ``switch.ssh_profile_change`` audit
-      row. A change to or from ``telnet`` without a ``port`` moves a
+      ``compat``, ``legacy`` or ``telnet`` writes a
+      ``switch.ssh_profile_change`` audit row. ``legacy`` needs a device
+      type the legacy adapter supports (422 otherwise). A change to or
+      from ``telnet`` without a ``port`` moves a
       default port (22 to 23, or 23 to 22). A caller who is not an admin
       must send the password (or SSH key) again to switch to ``telnet``,
       because Telnet sends it in clear text.
@@ -911,14 +917,18 @@ class SwitchResponse(BaseModel):
     # Auth method + key presence indicator (never exposes the key)
     auth_method: str = "password"
     has_ssh_key: bool = False
-    # SSH profile: strict, compat or telnet (netmapper/ssh_profiles.py).
-    ssh_profile: str = "strict"
+    # SSH profile as stored: default, strict, compat, legacy or telnet
+    # (netmapper/ssh_profiles.py).
+    ssh_profile: str = "default"
+    # The profile a scan uses now: "default" resolved to the global default
+    # (a global legacy is compat for a vendor without legacy support).
+    ssh_profile_effective: str = "strict"
 
     @field_validator("ssh_profile", mode="before")
     @classmethod
     def _ssh_profile_default(cls, value: Any) -> Any:
         # An ORM row built in memory (not flushed) has no column default yet.
-        return value or "strict"
+        return value or "default"
 
     # Credential rotation tracking. NULL = never confirmed rotated.
     # Surfaced here so the frontend can compute "X days ago" / ">90 day" chip
@@ -1504,10 +1514,35 @@ async def readiness_check():
     return {"status": "ok", "database": "ok"}
 
 
+def _effective_ssh_profile(
+    switch: "Switch", ssh_profile_default: Optional[str] = None
+) -> str:
+    """The SSH profile a scan of ``switch`` uses now (see
+    ``ssh_profiles.effective_profile``). ``ssh_profile_default`` is the
+    global default when the caller already read it; otherwise it is read
+    through the switch's own session. An unknown stored value reads as
+    strict, the profile the scan would fail closed to."""
+    if ssh_profile_default is None:
+        from sqlalchemy.orm import object_session  # noqa: PLC0415
+
+        ssh_profile_default = _ssh_profiles.global_default_profile(
+            object_session(switch)
+        )
+    try:
+        return _ssh_profiles.effective_profile(
+            getattr(switch, "ssh_profile", None),
+            switch.device_type,
+            ssh_profile_default,
+        )
+    except ValueError:
+        return _ssh_profiles.PROFILE_STRICT
+
+
 def _switch_response(
     switch: "Switch",
     vlan_device_counts: Optional[Dict[str, int]] = None,
     ssh_host_key_status: Optional[str] = None,
+    ssh_profile_default: Optional[str] = None,
 ) -> "SwitchResponse":
     """Build a SwitchResponse with has_ssh_key computed from the ORM row.
 
@@ -1542,7 +1577,8 @@ def _switch_response(
         device_type=switch.device_type,
         auth_method=getattr(switch, "auth_method", "password"),
         has_ssh_key=bool(getattr(switch, "ssh_key_private", None)),
-        ssh_profile=getattr(switch, "ssh_profile", None) or "strict",
+        ssh_profile=getattr(switch, "ssh_profile", None) or "default",
+        ssh_profile_effective=_effective_ssh_profile(switch, ssh_profile_default),
         credentials_rotated_at=getattr(switch, "credentials_rotated_at", None),
         vlan_device_counts=vlan_device_counts or {},
         # Status columns. The scan loop (_run_scan_inner) and
@@ -1616,9 +1652,35 @@ def _validate_switch_target(ip_address: Optional[str], port: Optional[int]) -> N
         )
 
 
+def _ssh_profile_problem(profile: str, device_type: Optional[str]) -> Optional[str]:
+    """Why ``profile`` cannot be used with ``device_type``, or None.
+
+    ``telnet`` needs a device type with a netmiko Telnet driver and
+    ``legacy`` one the asyncssh adapter supports. Neither works without a
+    device type, because auto-detect needs netmiko over SSH.
+    """
+    if profile == _ssh_profiles.PROFILE_LEGACY:
+        if not device_type:
+            return (
+                "ssh_profile 'legacy' needs a device_type (auto-detect does not "
+                "work with the legacy profile)."
+            )
+        if not _ssh_profiles.supports_legacy(device_type):
+            supported = sorted(_ssh_profiles.LEGACY_DEVICE_TYPES)
+            return (
+                f"ssh_profile 'legacy' is not available for device type "
+                f"{device_type!r}. Legacy works with: {', '.join(supported)}."
+            )
+    return None
+
+
 def _validate_ssh_profile(profile: str, device_type: Optional[str]) -> None:
     """422 when ``telnet`` is chosen for a device type without a Telnet
-    driver (or with no device type, since auto-detect needs SSH)."""
+    driver, or ``legacy`` for one the legacy adapter does not support (or
+    either with no device type, since auto-detect needs netmiko SSH)."""
+    problem = _ssh_profile_problem(profile, device_type)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
     if profile != _ssh_profiles.PROFILE_TELNET:
         return
     if not device_type:
@@ -1647,10 +1709,15 @@ def _audit_ssh_profile_change(
 ) -> None:
     """Audit row for a switch whose SSH profile becomes less strict.
 
-    Written only for ``compat`` and ``telnet``, in the caller's
+    Written only for ``compat``, ``legacy`` and ``telnet``, in the caller's
     transaction (the caller commits). ``old`` is None on create.
+    ``default`` writes no row here: the global setting has its own audit
+    row when an admin makes it less strict.
     """
-    if new == _ssh_profiles.PROFILE_STRICT or old == new:
+    if (
+        new in (_ssh_profiles.PROFILE_STRICT, _ssh_profiles.PROFILE_DEFAULT)
+        or old == new
+    ):
         return
     write_audit(
         db,
@@ -1738,10 +1805,11 @@ async def add_switch(
                 username=switch.username,
                 password=switch.password or "",
                 port=port,
-                # Only compat changes the probe; strict is the default.
+                # Omitted means "default": the detect resolves the global
+                # default itself (a global legacy detects with compat).
                 **(
                     {"ssh_profile": ssh_profile}
-                    if ssh_profile != _ssh_profiles.PROFILE_STRICT
+                    if ssh_profile != _ssh_profiles.PROFILE_DEFAULT
                     else {}
                 ),
             )
@@ -2030,12 +2098,15 @@ async def list_switches(
 
     # Host key status of every switch from one query (no query per switch).
     _key_status = _ssh_host_keys_api.statuses_for_switches(db, switches)
+    # Global default SSH profile, read once through this session.
+    _ssh_default = _ssh_profiles.global_default_profile(db)
 
     return [
         _switch_response(
             s,
             vlan_device_counts=_vlan_counts.get(s.id, {}),
             ssh_host_key_status=_key_status.get(s.id),
+            ssh_profile_default=_ssh_default,
         )
         for s in switches
     ]
@@ -7813,6 +7884,8 @@ ROUTE_PERMISSIONS: Dict[str, str] = {
     "POST /switches": "switches:write",
     "POST /switches/bulk-mark-rotated": "switches:write",
     "POST /switches/import": "switches:write",
+    "GET /switches/ssh-profile": "switches:read",
+    "POST /switches/ssh-profile": "switches:write",
     "GET /switches/import/template.csv": "public",
     "PUT /switches/{switch_id}": "switches:write",
     "DELETE /switches/{switch_id}": "switches:write",
@@ -13480,6 +13553,38 @@ def get_admin_settings(
     )
 
 
+def _audit_ssh_profile_default_change(
+    db: Session,
+    request: Optional[Request],
+    actor: User,
+    old_values: Dict[str, Any],
+    written: Dict[str, Any],
+) -> None:
+    """Extra audit row when the global default SSH profile becomes compat or
+    legacy. ``settings.update`` already records every change; this row makes
+    the weaker default easy to find, like ``switch.ssh_profile_change`` for
+    one switch. The caller commits."""
+    key = _ssh_profiles.SETTING_KEY
+    if key not in written:
+        return
+    new = str(written[key])
+    old = None if old_values.get(key) is None else str(old_values[key])
+    if new == old or new not in (
+        _ssh_profiles.PROFILE_COMPAT,
+        _ssh_profiles.PROFILE_LEGACY,
+    ):
+        return
+    write_audit(
+        db,
+        actor=actor,
+        action="settings.ssh_profile_default_change",
+        target_type="system_settings",
+        target_id=key,
+        context={"old_ssh_profile": old, "new_ssh_profile": new},
+        request_ip=_request_ip(request) if request else None,
+    )
+
+
 @app.put(
     "/admin/settings",
     response_model=AdminSettingsResponse,
@@ -13553,7 +13658,11 @@ def put_admin_settings(
         },
         request_ip=_request_ip(request) if request else None,
     )
+    _audit_ssh_profile_default_change(db, request, current_user, old_values, written)
     db.commit()
+    if _ssh_profiles.SETTING_KEY in written:
+        # Every SwitchResponse carries the effective profile.
+        _cache_mod.invalidate_all()
     # Read back through the same session, so the response is exactly what was
     # committed rather than whatever this worker had cached.
     return AdminSettingsResponse(
@@ -16024,6 +16133,170 @@ def bulk_mark_switches_credentials_rotated(
     )
     db.commit()
     return BulkMarkRotatedResponse(updated=updated, not_found=not_found)
+
+
+# ---------------------------------------------------------------------------
+# SSH profile: global default (read) and bulk change
+# ---------------------------------------------------------------------------
+
+
+class SshProfileDefaultsResponse(BaseModel):
+    """Response for GET /switches/ssh-profile."""
+
+    # The global default in force (setting ssh_profile_default).
+    default: Literal["strict", "compat", "legacy"]
+    # NETMapper device types that may use the legacy and telnet profiles.
+    legacy_device_types: List[str]
+    telnet_device_types: List[str]
+
+
+class BulkSshProfileRequest(BaseModel):
+    """Body for POST /switches/ssh-profile."""
+
+    switch_ids: List[int] = Field(..., min_length=1, max_length=1000)
+    ssh_profile: SshProfileName
+
+
+class BulkSshProfileResponse(BaseModel):
+    """Response for POST /switches/ssh-profile."""
+
+    ssh_profile: str
+    updated: List[int] = []
+    unchanged: List[int] = []
+    not_found: List[int] = []
+
+
+@app.get(
+    "/switches/ssh-profile",
+    response_model=SshProfileDefaultsResponse,
+    tags=["switches"],
+    summary="Global default SSH profile and which device types allow legacy or Telnet",
+)
+def get_switch_ssh_profile_defaults(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("switches:read")),
+):
+    """The global default SSH profile that switches with the profile
+    ``default`` use, for the switch form's "Default (strict)" label. The
+    setting itself is changed with PUT /admin/settings
+    (``ssh_profile_default``, admin only)."""
+    return SshProfileDefaultsResponse(
+        default=_ssh_profiles.global_default_profile(db),
+        legacy_device_types=sorted(_ssh_profiles.LEGACY_DEVICE_TYPES),
+        telnet_device_types=sorted(_ssh_profiles.TELNET_DEVICE_TYPES),
+    )
+
+
+@app.post(
+    "/switches/ssh-profile",
+    response_model=BulkSshProfileResponse,
+    tags=["switches"],
+    summary="Set the SSH profile of several switches in one step",
+)
+def bulk_set_switch_ssh_profile(
+    payload: BulkSshProfileRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("switches:write")),
+    _csrf: None = Depends(require_csrf),
+):
+    """Set ``ssh_profile`` on every switch in ``switch_ids``.
+
+    All or nothing: 422 when ``ssh_profile`` is ``telnet`` (Telnet is set
+    per switch in the edit form, because it moves the port and a caller who
+    is not an admin must enter the password again), or when ``legacy`` is
+    asked for a switch whose device type the legacy adapter does not
+    support (the detail lists those switches). Unknown ids are reported in
+    ``not_found`` and skipped.
+
+    A switch that leaves ``telnet`` on port 23 moves back to port 22, as in
+    the edit form. Writes one ``switch.ssh_profile_change`` audit row per
+    switch whose profile changed (context ``bulk: true``), in the same
+    transaction. Requires ``switches:write`` + CSRF.
+    """
+    new_profile = payload.ssh_profile
+    if new_profile == _ssh_profiles.PROFILE_TELNET:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Telnet cannot be set in bulk. Set it per switch in the edit "
+                "form, which checks the vendor, moves the port to 23 and asks "
+                "for the password again where needed."
+            ),
+        )
+    ids = list(dict.fromkeys(payload.switch_ids))
+    rows = db.query(Switch).filter(Switch.id.in_(ids)).all()
+    by_id = {row.id: row for row in rows}
+    not_found = [sid for sid in ids if sid not in by_id]
+
+    blocked = [
+        {"id": row.id, "name": row.name, "device_type": row.device_type}
+        for row in rows
+        if _ssh_profile_problem(new_profile, row.device_type)
+    ]
+    if blocked:
+        supported = sorted(_ssh_profiles.LEGACY_DEVICE_TYPES)
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": (
+                    f"ssh_profile '{new_profile}' is not available for "
+                    f"{len(blocked)} of the selected switches. Legacy works with: "
+                    f"{', '.join(supported)}. Nothing was changed."
+                ),
+                "switches": blocked,
+            },
+        )
+
+    updated: List[int] = []
+    unchanged: List[int] = []
+    for sid in ids:
+        switch = by_id.get(sid)
+        if switch is None:
+            continue
+        old_profile = switch.ssh_profile or _ssh_profiles.DEFAULT_SSH_PROFILE
+        if old_profile == new_profile:
+            unchanged.append(sid)
+            continue
+        if (
+            old_profile == _ssh_profiles.PROFILE_TELNET
+            and switch.port == _ssh_profiles.TELNET_PORT
+        ):
+            switch.port = _ssh_profiles.SSH_PORT
+        switch.ssh_profile = new_profile
+        updated.append(sid)
+        write_audit(
+            db,
+            actor=current_user,
+            action="switch.ssh_profile_change",
+            target_type="switch",
+            target_id=switch.id,
+            context={
+                "name": switch.name,
+                "ip_address": switch.ip_address,
+                "old_ssh_profile": old_profile,
+                "new_ssh_profile": new_profile,
+                "bulk": True,
+            },
+            request_ip=_request_ip(request),
+        )
+    db.commit()
+    if updated:
+        _cache_mod.invalidate_all()
+    logger.info(
+        "ssh profile: user=%r set %s on %d switches (%d unchanged, %d not found)",
+        current_user.username,
+        new_profile,
+        len(updated),
+        len(unchanged),
+        len(not_found),
+    )
+    return BulkSshProfileResponse(
+        ssh_profile=new_profile,
+        updated=updated,
+        unchanged=unchanged,
+        not_found=not_found,
+    )
 
 
 # ---------------------------------------------------------------------------

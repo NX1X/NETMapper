@@ -474,7 +474,8 @@ class TestScanEndpoint:
             auth_method=ANY,
             ssh_key_private=ANY,
             ssh_key_passphrase=ANY,
-            ssh_profile="strict",
+            # New switches follow the global default; resolved at connect.
+            ssh_profile="default",
         )
 
     @patch("netmapper.main.ScannerFactory")

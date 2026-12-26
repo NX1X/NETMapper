@@ -42,6 +42,7 @@ import {
   // Book icon for the help panel; the "?" next to the title is the hint.
   MenuBookOutlined as HelpIcon,
   RotateRight as RotateIcon,
+  Security as SecurityIcon,
 } from '@mui/icons-material';
 import { ContextHelpDrawer } from '../components/ContextHelpDrawer';
 import { subscribeAddSwitch, takeAddSwitchRequest } from '../services/paletteHandoff';
@@ -51,11 +52,22 @@ import { EmptyState } from '../components/EmptyState';
 import { PageSettingsLink } from '../components/PageSettingsLink';
 import { getTourForPage, isTourSeen } from '../hooks/usePageTours';
 import { DataGrid, type GridRowSelectionModel } from '@mui/x-data-grid';
-import { sshHostKeyApi, switchApi, switchRotationApi } from '../services/api';
+import {
+  sshHostKeyApi,
+  switchApi,
+  switchRotationApi,
+  switchSshProfileApi,
+} from '../services/api';
 import { usePolling } from '../hooks/usePolling';
 import { useToast } from '../hooks/useToast';
 import { usePermissions } from '../hooks/usePermissions';
-import type { Switch, SwitchInput, EntityStatus, SshHostKeyRefusal } from '../types';
+import type {
+  Switch,
+  SwitchInput,
+  EntityStatus,
+  GlobalSshProfile,
+  SshHostKeyRefusal,
+} from '../types';
 import { DEVICE_TYPES, SNMP_CLEAR_TEXT_DEVICE_TYPES, sshHostKeyRefusalFrom } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 import { makeSwitchColumns } from './Switches.columns';
@@ -63,7 +75,13 @@ import { ImportDialog } from './Switches.dialog';
 import { StatusChip } from '../components/StatusChip';
 import { SshHostKeyStatusChip } from '../components/SshHostKeyStatusChip';
 import { SshProfileChip, SshProfileSelect } from '../components/SshProfileField';
-import { portForProfileChange, supportsTelnet } from '../utils/sshProfile';
+import { BulkSshProfileDialog } from '../components/BulkSshProfileDialog';
+import {
+  effectiveProfile,
+  portForProfileChange,
+  supportsLegacy,
+  supportsTelnet,
+} from '../utils/sshProfile';
 import { STATUS_FILTER_OPTIONS } from '../components/statusChipOptions';
 import { hostKeyActionError, hostKeyErrorText } from '../utils/sshHostKey';
 import { MONO_CLASS } from '../theme/tokens';
@@ -107,9 +125,13 @@ export const Switches: React.FC<SwitchesProps> = ({
     device_type: null,
     port: 22,
     auth_method: 'password',
-    ssh_profile: 'strict',
+    ssh_profile: 'default',
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  // Global default SSH profile (GET /switches/ssh-profile) for the
+  // "Default (strict)" label. Strict until loaded, and on older servers.
+  const [globalSshDefault, setGlobalSshDefault] = useState<GlobalSshProfile>('strict');
+  const [bulkSshOpen, setBulkSshOpen] = useState(false);
   // SNMP v1 / v2c: the community travels in clear text (warned in the form).
   const isClearTextSnmp = SNMP_CLEAR_TEXT_DEVICE_TYPES.includes(formData.device_type ?? '');
   // SSH key auth state
@@ -161,6 +183,23 @@ export const Switches: React.FC<SwitchesProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Read the global default SSH profile on load and whenever a dialog that
+  // shows it opens (an admin may have changed it meanwhile).
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const defaults = await switchSshProfileApi.getDefaults();
+        if (active && defaults?.default) setGlobalSshDefault(defaults.default);
+      } catch {
+        // Older server or no access: keep strict, the server default.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [dialogOpen, bulkSshOpen]);
+
   const handleOpenDialog = (switchToEdit?: Switch) => {
     if (switchToEdit) {
       setEditingSwitch(switchToEdit);
@@ -196,7 +235,7 @@ export const Switches: React.FC<SwitchesProps> = ({
         device_type: null,
         port: 22,
         auth_method: 'password',
-        ssh_profile: 'strict',
+        ssh_profile: 'default',
       });
     }
     setFormErrors({});
@@ -277,6 +316,9 @@ export const Switches: React.FC<SwitchesProps> = ({
     if (formData.ssh_profile === 'telnet' && !supportsTelnet(formData.device_type)) {
       errors.ssh_profile = 'Telnet is not available for this device type';
     }
+    if (formData.ssh_profile === 'legacy' && !supportsLegacy(formData.device_type)) {
+      errors.ssh_profile = 'Legacy is not available for this device type';
+    }
 
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -297,7 +339,8 @@ export const Switches: React.FC<SwitchesProps> = ({
         };
         if (formData.username.trim()) updateData.username = formData.username;
         if (formData.port) updateData.port = formData.port;
-        // Sent only when changed: the server audits a move to compat/telnet.
+        // Sent only when changed: the server audits a move to compat,
+        // legacy or telnet.
         if (formData.ssh_profile && formData.ssh_profile !== (editingSwitch.ssh_profile ?? 'strict')) {
           updateData.ssh_profile = formData.ssh_profile;
         }
@@ -511,11 +554,17 @@ export const Switches: React.FC<SwitchesProps> = ({
                   onOpen={onNavigateToDetail ? () => onNavigateToDetail(sw.id) : undefined}
                 />
               </Box>
-              {sw.ssh_profile && sw.ssh_profile !== 'strict' && (
-                <Box sx={{ alignSelf: 'flex-start' }}>
-                  <SshProfileChip profile={sw.ssh_profile} />
-                </Box>
-              )}
+              {(() => {
+                // The chip follows the effective profile ("default" resolved).
+                const profile =
+                  sw.ssh_profile_effective ??
+                  effectiveProfile(sw.ssh_profile, globalSshDefault, sw.device_type);
+                return profile !== 'strict' ? (
+                  <Box sx={{ alignSelf: 'flex-start' }}>
+                    <SshProfileChip profile={profile} />
+                  </Box>
+                ) : null;
+              })()}
               {(sw.has_ssh_key || sw.auth_method === 'ssh_key') ? (
                 <Chip icon={<KeyIcon />} label="SSH key" size="small" color="info" variant="outlined" sx={{ alignSelf: 'flex-start' }} />
               ) : (
@@ -702,6 +751,19 @@ export const Switches: React.FC<SwitchesProps> = ({
               Mark rotated
             </Button>
           </Tooltip>
+          <Tooltip title="Set the SSH profile of the selected switches">
+            <Button
+              size="small"
+              variant="outlined"
+              color="primary"
+              startIcon={<SecurityIcon />}
+              onClick={() => setBulkSshOpen(true)}
+              disabled={rotating}
+              aria-label="Set SSH profile of selected switches"
+            >
+              Set SSH profile
+            </Button>
+          </Tooltip>
           <Button
             size="small"
             variant="text"
@@ -762,6 +824,17 @@ export const Switches: React.FC<SwitchesProps> = ({
         rowKey={(s) => s.id}
         emptyText="No switches match the filter."
         data-testid="switches-print-table"
+      />
+      <BulkSshProfileDialog
+        open={bulkSshOpen}
+        onClose={() => setBulkSshOpen(false)}
+        switches={(switches ?? []).filter((sw) => selectedRowIds.includes(sw.id))}
+        globalDefault={globalSshDefault}
+        onDone={(message) => {
+          pushToast(message, 'success');
+          setSelectionModel({ type: 'include', ids: new Set() });
+          refetch();
+        }}
       />
       {/* Batch import dialog */}
       <ImportDialog
@@ -910,6 +983,7 @@ export const Switches: React.FC<SwitchesProps> = ({
               <SshProfileSelect
                 value={formData.ssh_profile ?? 'strict'}
                 deviceType={formData.device_type}
+                globalDefault={globalSshDefault}
                 onChange={(next) =>
                   setFormData((prev) => ({
                     ...prev,

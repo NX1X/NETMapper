@@ -60,6 +60,16 @@ paramiko==5.1.0
 # entered when the peer offers RSA-SHA1 as host key, which modern
 # OpenSSH peers do not.
 
+# asyncssh: only for switches with the opt-in "legacy" SSH profile
+# (netmapper/ssh_legacy.py). paramiko 5 removed SHA-1 key exchange, ssh-rsa
+# (SHA-1) and DSA, so switches that offer nothing else need a second SSH
+# library. asyncssh enables those algorithms per connection only; nothing
+# global changes. No extras. Never below 2.24.0 (CVE-2026-62949, a server
+# can freeze the client event loop). 2.24.2 uploaded 2026-11-27.
+# License "EPL-2.0 OR GPL-2.0-or-later": NETMapper uses it under
+# GPL-2.0-or-later (docs/security/DEPENDENCY-POLICY.md, section 4D).
+asyncssh==2.24.2
+
 # Async HTTP for notification delivery (webhook/Slack/Teams)
 # Bumped for Python 3.13: 3.13.5 ships cp313 wheels.
 #

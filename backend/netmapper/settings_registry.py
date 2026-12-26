@@ -309,6 +309,26 @@ SETTINGS: Tuple[Setting, ...] = (
         ),
     ),
     Setting(
+        # Read by ssh_profiles.effective_profile() at connect time, for every
+        # switch whose own SSH profile is "default". Telnet is per switch
+        # only, so it is not a choice here.
+        key="ssh_profile_default",
+        env="NETMAPPER_SSH_PROFILE_DEFAULT",
+        type="str",
+        default="strict",
+        choices=("strict", "compat", "legacy"),
+        group="Security",
+        label="Default SSH profile for switches",
+        help=(
+            "SSH profile of every switch whose own profile is Default. strict "
+            "allows modern algorithms only. compat also allows CBC ciphers and "
+            "SHA-1 MACs. legacy also allows SHA-1 key exchange, ssh-rsa (SHA-1) "
+            "and DSA host keys, which weakens the protection of the switch "
+            "password against a network attacker. With legacy, a switch whose "
+            "vendor has no legacy support uses compat."
+        ),
+    ),
+    Setting(
         key="jwt_expire_minutes",
         env="NETMAPPER_JWT_EXPIRE_MINUTES",
         type="int",

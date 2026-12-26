@@ -56,6 +56,7 @@ from sqlalchemy.orm import Session
 
 from netmapper import cache as _cache_mod
 from netmapper import ssh_host_keys as hk
+from netmapper import ssh_profiles
 from netmapper.api_datetime import ApiModel
 from netmapper.audit import write_audit
 from netmapper.auth import require_admin, require_csrf, require_permission
@@ -429,12 +430,21 @@ def _is_timeout(exc: BaseException) -> bool:
     return False
 
 
-async def _probe(host: str, port: int) -> hk.PresentedKey:
-    """Run ``probe_host_key`` in a worker thread; map failures to HTTP."""
+async def _probe(host: str, port: int, *, legacy: bool = False) -> hk.PresentedKey:
+    """Run ``probe_host_key`` in a worker thread; map failures to HTTP.
+
+    ``legacy``: the switch uses the legacy SSH profile, so the probe runs
+    the key exchange with asyncssh and the legacy algorithms
+    (``ssh_legacy.probe_host_key``); paramiko cannot read an ssh-dss key.
+    """
+    if legacy:
+        from netmapper import ssh_legacy  # noqa: PLC0415
+
+        probe = ssh_legacy.probe_host_key
+    else:
+        probe = hk.probe_host_key
     try:
-        return await asyncio.to_thread(
-            hk.probe_host_key, host, port, PROBE_TIMEOUT_SECONDS
-        )
+        return await asyncio.to_thread(probe, host, port, PROBE_TIMEOUT_SECONDS)
     except (OSError, paramiko.SSHException, EOFError) as exc:
         if _is_timeout(exc):
             raise HTTPException(
@@ -469,8 +479,9 @@ async def _probe_and_stage(
     port: int,
     *,
     target: Dict[str, Any],
+    legacy: bool = False,
 ) -> SshHostKeyProbeResponse:
-    key = await _probe(host, port)
+    key = await _probe(host, port, legacy=legacy)
     row = hk.stage_pending(db, host, port, key)
     matched = bool(
         row.trusted_fingerprint
@@ -758,9 +769,18 @@ async def probe_switch_host_key(
 ) -> SshHostKeyProbeResponse:
     """Run the SSH key exchange with the switch (no login, no credentials
     sent). A key that is not trusted is stored as pending. 422 for a switch
-    polled without SSH, 504 on a timeout, 502 when the connection fails."""
+    polled without SSH, 504 on a timeout, 502 when the connection fails.
+    A switch whose effective SSH profile is legacy is probed with the
+    legacy algorithms (asyncssh)."""
     switch = _get_switch(db, switch_id)
     host, port = _require_switch_endpoint(switch)
+    try:
+        legacy = (
+            ssh_profiles.effective_profile(switch.ssh_profile, switch.device_type)
+            == ssh_profiles.PROFILE_LEGACY
+        )
+    except ValueError:
+        legacy = False
     return await _probe_and_stage(
         request,
         db,
@@ -768,6 +788,7 @@ async def probe_switch_host_key(
         host,
         port,
         target={"switch_id": switch.id, "switch_name": switch.name},
+        legacy=legacy,
     )
 
 

@@ -1864,6 +1864,26 @@ export const switchRotationApi = {
 };
 
 /**
+ * SSH profile: the global default (switches:read) and the bulk change
+ * (switches:write + CSRF). The default itself is changed in the admin
+ * settings (ssh_profile_default).
+ */
+export const switchSshProfileApi = {
+  /** GET /switches/ssh-profile - global default and allowed device types. */
+  getDefaults: (): Promise<import('../types').SshProfileDefaults> =>
+    request<import('../types').SshProfileDefaults>('/switches/ssh-profile'),
+
+  /** POST /switches/ssh-profile - set the profile of several switches. */
+  bulkSet: (
+    body: import('../types').BulkSshProfileInput,
+  ): Promise<import('../types').BulkSshProfileResponse> =>
+    request<import('../types').BulkSshProfileResponse>('/switches/ssh-profile', {
+      method: 'POST',
+      body,
+    }),
+};
+
+/**
  * Per-switch port history + (placeholder) port traffic.
  * Both gated by switches:read.
  */

@@ -48,9 +48,41 @@ version number means and how deprecations work.
   with the old and new value. A user who is not an admin must enter the
   password again to switch to `telnet`. When the strict profile fails on
   algorithm negotiation, the scan error says to try `compat`. Switches that
-  need SHA1 key exchange, `ssh-rsa` (SHA1) or DSA host keys are not
-  supported yet. See
+  need SHA1 key exchange, `ssh-rsa` (SHA1) or DSA host keys use the
+  `legacy` profile (next entry). See
   [docs/admin/switch-ssh-settings.md](docs/admin/switch-ssh-settings.md).
+- **Legacy SSH profile, a default SSH profile for all switches, and a bulk
+  change.**
+  - `legacy`: a per-switch profile for very old switches. NETMapper then
+    connects with asyncssh instead of netmiko and paramiko, and adds SHA-1
+    key exchange (`diffie-hellman-group1-sha1`, `group14-sha1`,
+    `group-exchange-sha1`), `ssh-rsa` (SHA-1) and `ssh-dss` host keys, the
+    CBC ciphers and `hmac-sha1` for that one connection. The vendor
+    scanners run unchanged on it. Supported device types: HP ProCurve,
+    Aruba AOS-Switch, HP Comware, Cisco IOS, Extreme EXOS and Juniper
+    JunOS; other device types and a missing device type get HTTP 422. The
+    host key check uses the same store and policy as every SSH connection,
+    and "Fetch host key" uses the legacy algorithms for such a switch.
+    When `compat` fails on algorithm negotiation, the scan error now says
+    to try `legacy`.
+  - **Default SSH profile for switches** (setting `ssh_profile_default`,
+    env `NETMAPPER_SSH_PROFILE_DEFAULT`): `strict` (default), `compat` or
+    `legacy`, in **Settings > Advanced** (admin only). A switch with the
+    new profile `default` follows it; new switches get `default`. With
+    `legacy`, a switch whose device type has no legacy support uses
+    `compat`. Telnet stays per switch. Saving `compat` or `legacy` asks for
+    a confirm with the risk and writes the audit action
+    `settings.ssh_profile_default_change`. `GET /switches/ssh-profile`
+    returns the value in force; `GET /switches` adds
+    `ssh_profile_effective`. The form shows labels such as "Default
+    (strict)", and the warning chip follows the effective profile.
+  - Bulk change: select switches and click **Set SSH profile**, or
+    `POST /switches/ssh-profile` with `switch_ids` and `ssh_profile`
+    (`switches:write`, at most 1000 ids). All or nothing for `legacy` on an
+    unsupported device type. Telnet is refused in bulk (HTTP 422). One
+    `switch.ssh_profile_change` audit row per changed switch, with
+    `bulk: true`.
+  - New dependency `asyncssh` 2.24.2 (no extras), hash-pinned.
 - **More complete vendor lookup, also offline.** Vendor lookup now uses all
   three IEEE registries: MA-L (24-bit), MA-M (28-bit) and MA-S (36-bit),
   with the longest match first. Devices from makers that have only an MA-M
@@ -194,11 +226,17 @@ version number means and how deprecations work.
   keys or values must use the new ones.
 - Cross-origin clients can read the `X-Next-Cursor` and `Retry-After`
   response headers (CORS `expose_headers`).
+- **HP ProCurve scans return MAC and ARP entries again.** The ProCurve
+  table parsers used regular expressions that were escaped twice, so they
+  matched no line and every ProCurve scan stored empty MAC and ARP tables.
+  No credential rotation or re-deploy is needed.
 
 ### Security
 - **The strict SSH profile removes CBC ciphers and MD5/SHA1 MACs by
-  default.** Every existing switch gets `strict` (migration
-  `0062_switch_ssh_profile`; `scripts/upgrade.sh` runs it). `strict` no
+  default.** Every existing switch gets `default`, which follows the global
+  default SSH profile, `strict` unless an admin changes it (migrations
+  `0062_switch_ssh_profile` and `0064_ssh_profile_default`;
+  `scripts/upgrade.sh` runs them). `strict` no
   longer offers `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, `3des-cbc`,
   `hmac-md5`, `hmac-md5-96`, `hmac-sha1` or `hmac-sha1-96`. User impact: a
   switch that offers only these fails its next scan, and the switch error
@@ -206,6 +244,20 @@ version number means and how deprecations work.
   profile to `compat`. No credential rotation or forced re-deploy is
   needed. See
   [docs/operations/upgrade.md](docs/operations/upgrade.md#040-strict-ssh-profile-for-every-switch).
+- **The legacy SSH profile re-enables weak algorithms, only by admin
+  choice.** `legacy` allows SHA-1 key exchange, `ssh-rsa` (SHA-1) and DSA
+  (`ssh-dss`) host keys and CBC ciphers, per switch or, when an admin sets
+  the default SSH profile to `legacy`, for every switch on `default`. User
+  impact: it weakens the protection of the switch password against an
+  attacker on the network path. It is off by default; nothing changes
+  until an admin picks it. Host key checking stays on, and every
+  connection has connect, login and command timeouts. No credential
+  rotation or forced re-deploy is needed. The new dependency `asyncssh`
+  2.24.2 (never below 2.24.0, CVE-2026-62949) is offered under
+  `EPL-2.0 OR GPL-2.0-or-later` and passed on under that dual license;
+  the AGPL-3.0-only release relies on `GPL-2.0-or-later` (see
+  [docs/security/DEPENDENCY-POLICY.md](docs/security/DEPENDENCY-POLICY.md)
+  and `NOTICE`).
 
 ## [0.3.0] - 2026-12-25
 
