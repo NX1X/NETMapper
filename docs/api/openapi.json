@@ -21069,7 +21069,7 @@
     },
     "/switches/{switch_id}/ports": {
       "get": {
-        "description": "Return per-port SNMP detail for a switch.\n\nBehavior:\n- 404 if the switch is not found.\n- Returns cached SwitchPort rows if any exist (populated by the last scan).\n- If no cached rows exist AND the switch device_type is \"snmp\" or \"snmpv3\",\n  triggers a fresh live SNMP poll, caches the result, and returns it.\n- 503 if the switch is SNMP-typed but the scanner cannot reach the device.\n- 200 with an empty list for non-SNMP switches that have no cached data.\n\nRequires switches:read permission.",
+        "description": "Return per-port SNMP detail for a switch.\n\nBehavior:\n- 404 if the switch is not found.\n- Returns cached SwitchPort rows if any exist (populated by the last scan).\n- If no cached rows exist AND the switch device_type is \"snmpv1\", \"snmp\"\n  or \"snmpv3\", triggers a fresh live SNMP poll, caches the result, and returns it.\n- 503 if the switch is SNMP-typed but the scanner cannot reach the device.\n- 200 with an empty list for non-SNMP switches that have no cached data.\n\nRequires switches:read permission.",
         "operationId": "get_switch_ports_switches__switch_id__ports_get",
         "parameters": [
           {

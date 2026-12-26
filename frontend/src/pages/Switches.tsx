@@ -56,7 +56,7 @@ import { usePolling } from '../hooks/usePolling';
 import { useToast } from '../hooks/useToast';
 import { usePermissions } from '../hooks/usePermissions';
 import type { Switch, SwitchInput, EntityStatus, SshHostKeyRefusal } from '../types';
-import { DEVICE_TYPES, sshHostKeyRefusalFrom } from '../types';
+import { DEVICE_TYPES, SNMP_CLEAR_TEXT_DEVICE_TYPES, sshHostKeyRefusalFrom } from '../types';
 import { formatDistanceToNow } from 'date-fns';
 import { makeSwitchColumns } from './Switches.columns';
 import { ImportDialog } from './Switches.dialog';
@@ -110,6 +110,8 @@ export const Switches: React.FC<SwitchesProps> = ({
     ssh_profile: 'strict',
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  // SNMP v1 / v2c: the community travels in clear text (warned in the form).
+  const isClearTextSnmp = SNMP_CLEAR_TEXT_DEVICE_TYPES.includes(formData.device_type ?? '');
   // SSH key auth state
   const [authMethod, setAuthMethod] = useState<'password' | 'ssh_key'>('password');
   const [sshKeyPrivate, setSshKeyPrivate] = useState('');
@@ -896,17 +898,27 @@ export const Switches: React.FC<SwitchesProps> = ({
                 </MenuItem>
               ))}
             </TextField>
-            <SshProfileSelect
-              value={formData.ssh_profile ?? 'strict'}
-              deviceType={formData.device_type}
-              onChange={(next) =>
-                setFormData((prev) => ({
-                  ...prev,
-                  ssh_profile: next,
-                  port: portForProfileChange(prev.port, prev.ssh_profile ?? 'strict', next),
-                }))
-              }
-            />
+            {isClearTextSnmp && (
+              <Alert severity="warning" data-testid="snmp-clear-text-warning">
+                SNMP v1 and v2c send the community in clear text. Anyone who can see
+                the traffic can read it. Use SNMP v3 if the switch supports it. Put the
+                community in the Password field. Port 22 means UDP 161.
+              </Alert>
+            )}
+            {/* SNMP switches do not use SSH, so the profile does not apply. */}
+            {!(formData.device_type ?? '').startsWith('snmp') && (
+              <SshProfileSelect
+                value={formData.ssh_profile ?? 'strict'}
+                deviceType={formData.device_type}
+                onChange={(next) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    ssh_profile: next,
+                    port: portForProfileChange(prev.port, prev.ssh_profile ?? 'strict', next),
+                  }))
+                }
+              />
+            )}
             <TextField
               fullWidth
               label="Username"
@@ -960,7 +972,7 @@ export const Switches: React.FC<SwitchesProps> = ({
             {authMethod === 'password' && (
               <TextField
                 fullWidth
-                label="Password"
+                label={isClearTextSnmp ? 'Password (SNMP community)' : 'Password'}
                 type="password"
                 value={formData.password}
                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}

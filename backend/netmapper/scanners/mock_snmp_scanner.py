@@ -32,6 +32,45 @@ _DEFAULT_FIXTURE_DIR = (
     Path(__file__).parent.parent.parent / "tests" / "fixtures" / "snmp"
 )
 
+# Built-in rows used when the default fixture dir is absent (the production
+# image ships without tests/). They mirror the fixture files, so a switch of
+# type snmp_mock shows ports, VLAN-tagged MACs, ARP and LLDP data there too.
+_BUILTIN_ROWS: Dict[str, List[Dict[str, Any]]] = {
+    "ports.json": [
+        {"if_index": i, "name": f"GigabitEthernet0/{i}", "speed_mbps": 1000}
+        for i in (1, 2, 3)
+    ]
+    + [{"if_index": 4, "name": "TenGigabitEthernet0/1", "speed_mbps": 10000}],
+    "mac_table.json": [
+        {"mac_address": "aa:bb:cc:dd:ee:01", "port": "GigabitEthernet0/1", "vlan": "1"},
+        {"mac_address": "aa:bb:cc:dd:ee:02", "port": "GigabitEthernet0/2", "vlan": "1"},
+        {
+            "mac_address": "aa:bb:cc:dd:ee:03",
+            "port": "GigabitEthernet0/2",
+            "vlan": "10",
+        },
+        {
+            "mac_address": "aa:bb:cc:dd:ee:04",
+            "port": "TenGigabitEthernet0/1",
+            "vlan": "100",
+        },
+    ],
+    "arp_table.json": [
+        {"ip_address": "192.168.1.10", "mac_address": "aa:bb:cc:dd:ee:01"},
+        {"ip_address": "192.168.1.11", "mac_address": "aa:bb:cc:dd:ee:02"},
+        {"ip_address": "10.0.100.5", "mac_address": "aa:bb:cc:dd:ee:04"},
+    ],
+    "lldp_neighbors.json": [
+        {
+            "local_port_num": 1,
+            "remote_index": 1,
+            "chassis_id": "00:1a:6d:01:02:03",
+            "port_id": "GigabitEthernet1/0/1",
+            "system_name": "core-switch-01",
+        }
+    ],
+}
+
 
 class MockSNMPScanner(SNMPScanner):
     """SNMP scanner that returns fixture-driven data instead of polling a device.
@@ -42,7 +81,8 @@ class MockSNMPScanner(SNMPScanner):
       arp_table.json  - list of ArpEntry dicts
       lldp_neighbors.json - list of NeighborEntry dicts
 
-    Each file is optional; missing files produce empty lists.
+    Each file is optional; missing files produce empty lists. MAC rows carry
+    a VLAN, like the Q-BRIDGE-MIB path of the real scanner.
     The scanner always reports reachable=True so endpoint tests get 200 OK.
     """
 
@@ -71,12 +111,17 @@ class MockSNMPScanner(SNMPScanner):
             snmp_config=snmp_config,
         )
         self._fixture_dir = Path(fixture_dir) if fixture_dir else _DEFAULT_FIXTURE_DIR
+        # Built-in rows only when no fixture dir was given and the default
+        # one is missing; an explicit fixture_dir always wins.
+        self._use_builtin = fixture_dir is None and not _DEFAULT_FIXTURE_DIR.is_dir()
 
     # ------------------------------------------------------------------
     # Fixture loading helpers
     # ------------------------------------------------------------------
 
     def _load_fixture(self, filename: str) -> List[Dict]:
+        if self._use_builtin:
+            return [dict(row) for row in _BUILTIN_ROWS.get(filename, [])]
         path = self._fixture_dir / filename
         if not path.exists():
             logger.debug("MockSNMPScanner: fixture not found: %s", path)
