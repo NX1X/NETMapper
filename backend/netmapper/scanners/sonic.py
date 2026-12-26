@@ -26,6 +26,7 @@ from netmiko.exceptions import (
     NetmikoTimeoutException,
 )
 
+from netmapper.exceptions import SshAlgorithmError
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
@@ -58,11 +59,13 @@ class SonicScanner(BaseScanner):
 
         try:
             logger.info(f"Connecting to SONiC at {self.host}:{self.port}...")
-            self.connection = open_netmiko(ConnectHandler, device_config)
+            self.connection = open_netmiko(
+                ConnectHandler, device_config, ssh_profile=self.ssh_profile
+            )
             logger.info(f"Connected to SONiC at {self.host}")
             return True
 
-        except HostKeyError:
+        except (HostKeyError, SshAlgorithmError):
             # Refused before login; the scan loop stores the code.
             raise
         except NetmikoTimeoutException:

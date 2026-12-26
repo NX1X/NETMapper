@@ -11,6 +11,7 @@ from typing import Dict, Type, List, Optional
 import logging
 
 from netmapper.ssh_host_keys import GuardedSSHDetect, HostKeyError
+from netmapper.ssh_profiles import normalize_profile
 
 from .base_scanner import BaseScanner
 from .hp_comware import HPComwareScanner
@@ -101,6 +102,7 @@ class ScannerFactory:
         auth_method: str = "password",
         ssh_key_private: Optional[str] = None,
         ssh_key_passphrase: Optional[str] = None,
+        ssh_profile: Optional[str] = None,
     ) -> BaseScanner:
         """
         Create a scanner instance for the specified device type.
@@ -117,6 +119,8 @@ class ScannerFactory:
                 base_scanner.BaseScanner.
             ssh_key_private: PEM private key string (auth_method='ssh_key' only)
             ssh_key_passphrase: Optional passphrase for the private key
+            ssh_profile: "strict" (default when None), "compat" or "telnet"
+                (see netmapper.ssh_profiles). Set on the instance.
 
         Returns:
             Scanner instance for the specified device type
@@ -137,7 +141,7 @@ class ScannerFactory:
         if device_type in SNMP_DEVICE_TYPE_VERSIONS:
             # SNMP switches store the community (v1/v2c) or the auth key
             # (v3) in the password field, and poll UDP 161 when the stored
-            # port is the SSH default.
+            # port is the SSH default. The SSH profile does not apply.
             return scanner_class(
                 host,
                 username,
@@ -146,7 +150,7 @@ class ScannerFactory:
                 auth_method=auth_method,
                 snmp_config=snmp_config_for_switch(device_type, password),
             )
-        return scanner_class(
+        scanner = scanner_class(
             host,
             username,
             password,
@@ -155,6 +159,10 @@ class ScannerFactory:
             ssh_key_private=ssh_key_private,
             ssh_key_passphrase=ssh_key_passphrase,
         )
+        # Set after construction, so scanners with their own __init__
+        # signature (SNMP, extensions) need no change.
+        scanner.ssh_profile = normalize_profile(ssh_profile)
+        return scanner
 
     @classmethod
     def get_supported_types(cls) -> List[str]:
@@ -241,6 +249,7 @@ class ScannerFactory:
         password: str,
         port: int = 22,
         timeout: int = 10,
+        ssh_profile: Optional[str] = None,
     ) -> Optional[str]:
         """Probe the SSH banner and return our internal device_type key.
 
@@ -260,6 +269,8 @@ class ScannerFactory:
             password: SSH password.
             port: SSH port (default 22).
             timeout: SSH connection + read timeout in seconds (default 10).
+            ssh_profile: "strict" (default when None) or "compat". Telnet
+                cannot auto-detect; the API asks for a device type then.
 
         Returns:
             Our internal device_type string on success, or ``None`` when
@@ -280,6 +291,7 @@ class ScannerFactory:
                 port=port,
                 timeout=timeout,
                 global_delay_factor=1,
+                ssh_profile=ssh_profile,
             )
             netmiko_type: Optional[str] = detector.autodetect()
         except HostKeyError:

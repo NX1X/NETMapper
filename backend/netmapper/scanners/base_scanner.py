@@ -31,7 +31,16 @@ class BaseScanner(ABC):
     expected to be a PEM-formatted private key string (already decrypted by the
     EncryptedString TypeDecorator before reaching this constructor).  The
     ``ssh_key_passphrase`` is optional.
+
+    SSH profile: ``ssh_profile`` is ``strict``, ``compat`` or ``telnet``
+    (see ``netmapper.ssh_profiles``). ``ScannerFactory.create`` sets it on
+    the instance after construction, so scanner classes with their own
+    ``__init__`` signature keep working. SSH scanners pass it to
+    ``open_netmiko``, which applies it.
     """
+
+    # Class default; ScannerFactory.create sets the switch's value.
+    ssh_profile: str = "strict"
 
     def __init__(
         self,

@@ -58,7 +58,8 @@ from netmiko.base_connection import BaseConnection
 from netmiko.ssh_autodetect import SSHDetect
 from netmiko.ssh_dispatcher import ConnectHandler
 
-from netmapper.exceptions import ScannerError
+from netmapper import ssh_profiles
+from netmapper.exceptions import ScannerError, SshAlgorithmError
 from netmapper.redaction import log_safe
 
 logger = logging.getLogger(__name__)
@@ -785,6 +786,7 @@ def open_netmiko(
     kwargs: Dict[str, Any],
     *,
     store: Optional[HostKeyStore] = None,
+    ssh_profile: Optional[str] = None,
 ) -> Any:
     """Open a netmiko connection whose host key is checked by the store.
 
@@ -793,8 +795,15 @@ def open_netmiko(
     The connection is built with ``auto_connect=False``, gets a
     :class:`DbHostKeyPolicy` as ``key_policy``, and is then opened with
     ``_open()``. ``kwargs`` is not modified.
+
+    ``ssh_profile`` (``strict`` when None) is applied here, for every
+    scanner, by :func:`netmapper.ssh_profiles.apply_profile`. With
+    ``telnet`` netmiko opens a Telnet session: there is no host key, so
+    the policy is never called. A failed algorithm negotiation raises
+    :class:`SshAlgorithmError` with a hint for the admin.
     """
-    params = dict(kwargs)
+    profile = ssh_profiles.normalize_profile(ssh_profile)
+    params = ssh_profiles.apply_profile(kwargs, profile)
     params["auto_connect"] = False
     # No key files: every key must go through the policy.
     params["system_host_keys"] = False
@@ -807,8 +816,18 @@ def open_netmiko(
     )
     try:
         conn._open()
-    except BaseException:
+    except BaseException as exc:
         _cleanup_failed_netmiko(conn)
+        if (
+            profile != ssh_profiles.PROFILE_TELNET
+            and isinstance(exc, Exception)
+            and not isinstance(exc, HostKeyError)
+            and ssh_profiles.is_negotiation_error(exc)
+        ):
+            host = str(params.get("host") or params.get("ip") or "")
+            raise SshAlgorithmError(
+                ssh_profiles.negotiation_error_message(host, profile)
+            ) from exc
         raise
     return conn
 
@@ -827,7 +846,12 @@ class GuardedSSHDetect(SSHDetect):
             raise ValueError("The connection device_type must be 'autodetect'")
         kwargs["global_cmd_verify"] = False
         store = kwargs.pop("host_key_store", None)
-        self.connection = open_netmiko(ConnectHandler, kwargs, store=store)
+        profile = kwargs.pop("ssh_profile", None)
+        if ssh_profiles.normalize_profile(profile) == ssh_profiles.PROFILE_TELNET:
+            raise ValueError("Auto-detect works over SSH only, not Telnet")
+        self.connection = open_netmiko(
+            ConnectHandler, kwargs, store=store, ssh_profile=profile
+        )
         # The rest mirrors SSHDetect.__init__ (netmiko 4.x).
         time.sleep(3)
         self.initial_buffer = BaseConnection._test_channel_read(self.connection)

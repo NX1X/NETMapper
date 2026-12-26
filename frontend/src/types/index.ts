@@ -266,6 +266,13 @@ export type DeviceKind =
   | 'iot'
   | 'network-equipment';
 
+/**
+ * Per-switch SSH profile (backend netmapper/ssh_profiles.py):
+ * strict (default) removes CBC ciphers and MD5/SHA1 MACs; compat keeps
+ * the full default list for older switches; telnet connects in clear text.
+ */
+export type SshProfile = 'strict' | 'compat' | 'telnet';
+
 export interface Switch {
   id: number;
   name: string;
@@ -284,6 +291,8 @@ export interface Switch {
   // SSH key auth
   auth_method: 'password' | 'ssh_key';
   has_ssh_key: boolean;
+  /** SSH profile. Missing on servers older than 0.4.0 (treat as strict). */
+  ssh_profile?: SshProfile;
   // Credential rotation tracking
   credentials_rotated_at?: string | null;
   // VLAN heatmap (per-switch device counts grouped by VLAN id)
@@ -310,6 +319,7 @@ export interface SwitchInput {
   auth_method?: 'password' | 'ssh_key';
   ssh_key_private?: string;
   ssh_key_passphrase?: string;
+  ssh_profile?: SshProfile;
 }
 
 // One IEEE vendor table (GET /system/oui-stats, the oui upload routes).

@@ -474,6 +474,7 @@ class TestScanEndpoint:
             auth_method=ANY,
             ssh_key_private=ANY,
             ssh_key_passphrase=ANY,
+            ssh_profile="strict",
         )
 
     @patch("netmapper.main.ScannerFactory")

@@ -929,9 +929,10 @@ class TestNetmikoContract:
         conn = MagicMock()
         calls = {}
 
-        def fake_open(handler, kwargs, *, store=None):
+        def fake_open(handler, kwargs, *, store=None, ssh_profile=None):
             calls["kwargs"] = kwargs
             calls["store"] = store
+            calls["ssh_profile"] = ssh_profile
             return conn
 
         monkeypatch.setattr(hk, "open_netmiko", fake_open)
@@ -947,6 +948,16 @@ class TestNetmikoContract:
         assert det.initial_buffer == "banner"
         assert calls["kwargs"]["global_cmd_verify"] is False
         assert calls["store"] is store
+        assert calls["ssh_profile"] is None  # strict
+        assert "ssh_profile" not in calls["kwargs"]
+        hk.GuardedSSHDetect(
+            device_type="autodetect", host="10.0.0.1", ssh_profile="compat"
+        )
+        assert calls["ssh_profile"] == "compat"
+        with pytest.raises(ValueError):
+            hk.GuardedSSHDetect(
+                device_type="autodetect", host="10.0.0.1", ssh_profile="telnet"
+            )
         with pytest.raises(ValueError):
             hk.GuardedSSHDetect(device_type="cisco_ios", host="10.0.0.1")
 

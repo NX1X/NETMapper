@@ -233,6 +233,29 @@ The script:
 
 If any step fails, it prints the step number and the rollback command.
 
+### 0.4.0: strict SSH profile for every switch
+
+**Changed in 0.4.0:** each switch has an SSH profile, and every existing
+switch gets `strict`. Up to 0.3.x, NETMapper offered the full default
+algorithm list of its SSH library to every switch.
+
+`strict` no longer offers the CBC ciphers (`aes128-cbc`, `aes192-cbc`,
+`aes256-cbc`, `3des-cbc`) or the MACs `hmac-md5`, `hmac-md5-96`,
+`hmac-sha1` and `hmac-sha1-96`. A switch that offers only these fails its
+next scan. The switch error then says to try the `compat` profile.
+
+If a switch fails after the upgrade:
+
+1. Open **Switches** and edit the switch.
+2. Set **SSH profile** to `compat`.
+3. Run a scan.
+
+`compat` offers the same algorithms as 0.3.x. Each change to `compat` is
+written to the audit log. Migration `0062_switch_ssh_profile` adds the
+column `switches.ssh_profile`; `scripts/upgrade.sh` runs it. No credential
+rotation is needed. See
+[docs/admin/switch-ssh-settings.md](../admin/switch-ssh-settings.md).
+
 ### 0.3.0: a value saved in the UI wins over .env
 
 **Breaking in 0.3.0:** a value saved in the UI or through the API now

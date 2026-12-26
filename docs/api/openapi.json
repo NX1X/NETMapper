@@ -4790,7 +4790,7 @@
         "type": "object"
       },
       "SwitchCreate": {
-        "description": "Request model for adding a switch.\n\n``device_type`` is optional. When omitted (or set to ``null``), the\nbackend will attempt SSH banner auto-detection via netmiko's SSHDetect\nand populate the field automatically. If auto-detection also fails the\nrequest is rejected with HTTP 400 and the list of supported types.\n\nSSH key auth (experimental):\nSet ``auth_method='ssh_key'`` and provide ``ssh_key_private`` (PEM string).\n``password`` is then optional (used only when auth_method='password').",
+        "description": "Request model for adding a switch.\n\n``device_type`` is optional. When omitted (or set to ``null``), the\nbackend will attempt SSH banner auto-detection via netmiko's SSHDetect\nand populate the field automatically. If auto-detection also fails the\nrequest is rejected with HTTP 400 and the list of supported types.\n\nSSH key auth (experimental):\nSet ``auth_method='ssh_key'`` and provide ``ssh_key_private`` (PEM string).\n``password`` is then optional (used only when auth_method='password').\n\nSSH profile (``ssh_profile``): ``strict`` (default) removes CBC ciphers\nand the MD5/SHA1 MACs; ``compat`` keeps paramiko's full default list\nfor older switches; ``telnet`` connects over Telnet (clear text, no\nhost key check). ``telnet`` needs a ``device_type`` with a Telnet\ndriver (422 otherwise), and ``port`` defaults to 23 when omitted.",
         "example": {
           "device_type": "hp_comware",
           "ip_address": "192.168.1.1",
@@ -4861,6 +4861,16 @@
               }
             ],
             "title": "Ssh Key Private"
+          },
+          "ssh_profile": {
+            "default": "strict",
+            "enum": [
+              "strict",
+              "compat",
+              "telnet"
+            ],
+            "title": "Ssh Profile",
+            "type": "string"
           },
           "username": {
             "title": "Username",
@@ -4968,6 +4978,9 @@
           "ssh_host_key_status": {
             "title": "Ssh Host Key Status"
           },
+          "ssh_profile": {
+            "title": "Ssh Profile"
+          },
           "status": {
             "title": "Status"
           },
@@ -4992,7 +5005,7 @@
         "type": "object"
       },
       "SwitchUpdate": {
-        "description": "Request model for editing a switch (PUT /switches/{id}).\n\nThe API never returns stored secrets, so an edit form cannot echo them\nback. GET /switches returns ``username`` and ``port``, so a form can\nprefill those. Every field is optional and an omitted value keeps what\nis stored:\n\n* ``name``, ``ip_address``, ``username``, ``port``, ``auth_method``:\n  omitted or null keeps the stored value.\n* ``password``, ``ssh_key_private``, ``ssh_key_passphrase``: omitted,\n  null or an empty string keeps the stored secret.\n* ``device_type``: omitted or null keeps the stored value. An update\n  never re-runs SSH auto-detection.",
+        "description": "Request model for editing a switch (PUT /switches/{id}).\n\nThe API never returns stored secrets, so an edit form cannot echo them\nback. GET /switches returns ``username`` and ``port``, so a form can\nprefill those. Every field is optional and an omitted value keeps what\nis stored:\n\n* ``name``, ``ip_address``, ``username``, ``port``, ``auth_method``:\n  omitted or null keeps the stored value.\n* ``password``, ``ssh_key_private``, ``ssh_key_passphrase``: omitted,\n  null or an empty string keeps the stored secret.\n* ``device_type``: omitted or null keeps the stored value. An update\n  never re-runs SSH auto-detection.\n* ``ssh_profile``: omitted or null keeps the stored value. A change to\n  ``compat`` or ``telnet`` writes a ``switch.ssh_profile_change`` audit\n  row. A change to or from ``telnet`` without a ``port`` moves a\n  default port (22 to 23, or 23 to 22). A caller who is not an admin\n  must send the password (or SSH key) again to switch to ``telnet``,\n  because Telnet sends it in clear text.",
         "example": {
           "device_type": "hp_comware",
           "ip_address": "192.168.1.1",
@@ -5088,6 +5101,22 @@
               }
             ],
             "title": "Ssh Key Private"
+          },
+          "ssh_profile": {
+            "anyOf": [
+              {
+                "enum": [
+                  "strict",
+                  "compat",
+                  "telnet"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Profile"
           },
           "username": {
             "anyOf": [
