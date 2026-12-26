@@ -81,7 +81,7 @@ PROBE_PENDING = "pending"
 PROBE_TIMEOUT_SECONDS = 10.0
 
 # Device types that are polled without SSH.
-_NON_SSH_DEVICE_TYPES = frozenset({"snmp", "snmpv3", "snmp_mock", "mock"})
+_NON_SSH_DEVICE_TYPES = frozenset({"snmpv1", "snmp", "snmpv3", "snmp_mock", "mock"})
 
 _MANAGE = require_permission(hk.PERMISSION_MANAGE)
 

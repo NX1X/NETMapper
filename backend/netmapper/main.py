@@ -154,7 +154,12 @@ from netmapper import ssh_host_keys as _ssh_host_keys  # SSH host key store
 from netmapper.ssh_host_keys import HostKeyError
 from netmapper import ssh_host_keys_api as _ssh_host_keys_api  # host key routes
 from netmapper import search_api as _search_api  # GET /search (command palette)
-from netmapper.scanners.snmp_scanner import SNMPScanner
+from netmapper.scanners.snmp_scanner import (
+    SNMP_DEVICE_TYPE_VERSIONS,
+    SNMPScanner,
+    snmp_config_for_switch,
+    snmp_port_for_switch,
+)
 from netmapper.scanners.mock_snmp_scanner import (
     MockSNMPScanner,
 )  # mock for tests/demo
@@ -3780,8 +3785,8 @@ async def get_switch_ports(
     Behavior:
     - 404 if the switch is not found.
     - Returns cached SwitchPort rows if any exist (populated by the last scan).
-    - If no cached rows exist AND the switch device_type is "snmp" or "snmpv3",
-      triggers a fresh live SNMP poll, caches the result, and returns it.
+    - If no cached rows exist AND the switch device_type is "snmpv1", "snmp"
+      or "snmpv3", triggers a fresh live SNMP poll, caches the result, and returns it.
     - 503 if the switch is SNMP-typed but the scanner cannot reach the device.
     - 200 with an empty list for non-SNMP switches that have no cached data.
 
@@ -3819,26 +3824,24 @@ async def get_switch_ports(
         ]
 
     # No cached data: if SNMP-typed, do a live poll.
-    snmp_types = {"snmp", "snmpv3", "snmp_mock"}
     device_type = switch.device_type or ""
-    if device_type not in snmp_types:
+    if device_type not in SNMP_DEVICE_TYPE_VERSIONS:
         return []
 
-    # Build SNMP config from the switch record. For SNMPv3 the switch's
-    # username + password fields carry the USM credentials.
-    snmp_cfg: dict = {"version": 3 if device_type == "snmpv3" else 2}
-    if device_type != "snmpv3":
-        snmp_cfg["community"] = switch.password or "public"
+    # Build SNMP config from the switch record. For SNMPv1/v2c the password
+    # field carries the community; for SNMPv3 the switch's username +
+    # password fields carry the USM credentials.
+    snmp_cfg = snmp_config_for_switch(device_type, switch.password)
 
     # Use MockSNMPScanner for snmp_mock type (fixture-driven, no real network),
-    # SNMPScanner for snmp/snmpv3 (real SNMP polling).
+    # SNMPScanner for snmpv1/snmp/snmpv3 (real SNMP polling).
     _snmp_class = MockSNMPScanner if device_type == "snmp_mock" else SNMPScanner
     try:
         scanner = _snmp_class(
             host=switch.ip_address,
             username=switch.username,
             password=switch.password or "",
-            port=switch.port if switch.port and switch.port != 22 else 161,
+            port=snmp_port_for_switch(switch.port),
             snmp_config=snmp_cfg,
         )
     except Exception as exc:

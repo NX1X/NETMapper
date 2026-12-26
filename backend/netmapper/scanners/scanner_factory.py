@@ -34,7 +34,12 @@ from .mock_scanner import (
     CiscoNexusMockScanner,
     HPProcurveMockScanner,
 )
-from .snmp_scanner import SNMPScanner
+from .snmp_scanner import (
+    SNMP_DEVICE_TYPE_VERSIONS,
+    SNMPScanner,
+    snmp_config_for_switch,
+    snmp_port_for_switch,
+)
 from .mock_snmp_scanner import MockSNMPScanner
 
 logger = logging.getLogger(__name__)
@@ -79,8 +84,9 @@ class ScannerFactory:
         "extreme_mock": ExtremeMockScanner,
         "hp_procurve_mock": HPProcurveMockScanner,
         # SNMP scanners
-        "snmp": SNMPScanner,  # SNMPv2c or SNMPv3 polling
-        "snmpv3": SNMPScanner,  # alias for v3-configured instances
+        "snmpv1": SNMPScanner,  # SNMPv1 polling (GETNEXT walks)
+        "snmp": SNMPScanner,  # SNMPv2c polling
+        "snmpv3": SNMPScanner,  # SNMPv3 polling (USM user = switch username)
         "snmp_mock": MockSNMPScanner,  # fixture-driven mock for tests + demo mode
     }
 
@@ -128,6 +134,18 @@ class ScannerFactory:
             )
 
         logger.info(f"🏭 Creating {scanner_class.__name__} for {host}")
+        if device_type in SNMP_DEVICE_TYPE_VERSIONS:
+            # SNMP switches store the community (v1/v2c) or the auth key
+            # (v3) in the password field, and poll UDP 161 when the stored
+            # port is the SSH default.
+            return scanner_class(
+                host,
+                username,
+                password,
+                snmp_port_for_switch(port),
+                auth_method=auth_method,
+                snmp_config=snmp_config_for_switch(device_type, password),
+            )
         return scanner_class(
             host,
             username,
