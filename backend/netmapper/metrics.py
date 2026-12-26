@@ -75,6 +75,8 @@ import sys
 import time
 from typing import TYPE_CHECKING, Any, Mapping
 
+from netmapper.__version__ import __version__
+
 if TYPE_CHECKING:
     from fastapi import FastAPI, Request, Response
 
@@ -103,10 +105,9 @@ except ImportError:
     )
 
 # ---------------------------------------------------------------------------
-# Application version (read from main.py FastAPI app at import time if available,
-# fall back to the static string in main.py's source docstring)
+# Application version, from netmapper/__version__.py (the single source)
 # ---------------------------------------------------------------------------
-APP_VERSION = "0.4.0"
+APP_VERSION = __version__
 
 # ---------------------------------------------------------------------------
 # Metric definitions

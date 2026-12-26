@@ -90,6 +90,7 @@ from netmapper.database import (
     PasswordRecoveryToken,  # self-service password recovery
 )
 from netmapper import audit_export  # audit log CSV/JSONL/syslog export
+from netmapper.__version__ import __version__  # the one release version
 from netmapper import (
     anomaly as _anomaly_mod,
 )  # rule-based anomaly detection
@@ -255,7 +256,7 @@ _API_DOCS_ENABLED = security.api_docs_enabled()
 app = FastAPI(
     title="NETMapper",
     description="Network Device Scanner for Managed Switches",
-    version="0.4.0",
+    version=__version__,
     docs_url="/docs" if _API_DOCS_ENABLED else None,
     redoc_url="/redoc" if _API_DOCS_ENABLED else None,
     openapi_url="/openapi.json" if _API_DOCS_ENABLED else None,

@@ -67,6 +67,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Literal, Optional, Tuple
 
+from netmapper.__version__ import __version__
+
 logger = logging.getLogger(__name__)
 
 # Sentry: optional import - sentry-sdk==2.59.0 is now in requirements.in
@@ -93,7 +95,8 @@ except ImportError:
     _HTTPX_AVAILABLE = False
 
 
-_NETMAPPER_VERSION = "0.1.0"  # matches main.py; update at release
+# The release version, from netmapper/__version__.py (the single source).
+_NETMAPPER_VERSION = __version__
 
 _SYSTEM_SETTINGS_INSTALL_ID_KEY = "telemetry_install_id"
 _SYSTEM_SETTINGS_ENABLED_KEY = "telemetry_enabled"
