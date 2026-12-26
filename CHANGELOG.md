@@ -10,6 +10,15 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Changed
+- **Roadmap after 0.4.0.** 0.8.0 is now Speed. Stabilization moves to
+  0.9.x, a long phase with many tests that lasts until NETMapper is very
+  stable. A documented API for other tools joins 0.6.0, usage statistics
+  and error reports with a way to turn them off join 0.5.0, and the CLI,
+  MCP support, the SDK and the catalog become separate tools that can ship
+  before 1.0. See [ROADMAP.md](ROADMAP.md) and
+  [docs/release/versioning.md](docs/release/versioning.md).
+
 ## [0.4.0] - 2026-12-26
 
 0.4.0 widens discovery. SNMP switches can use SNMPv1, and their MAC tables
