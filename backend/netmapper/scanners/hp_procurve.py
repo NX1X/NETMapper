@@ -19,10 +19,11 @@ Ciphers and MACs follow the switch's SSH profile (``strict`` removes CBC
 and the MD5/SHA1 MACs; ``compat`` keeps paramiko's full default list; see
 ``netmapper.ssh_profiles``). ``telnet`` uses netmiko ``hp_procurve_telnet``.
 Old ProCurve images (2005-era code that only offers SHA1 key exchange,
-``ssh-rsa`` (SHA1) host keys or DSA keys) are not supported over SSH
-today. paramiko 5.0 removed SHA1 key exchange and ``ssh-rsa`` SHA1, and
-paramiko 4.0 removed DSA. netmiko's ``disabled_algorithms`` can only
-remove algorithms, not add them back.
+``ssh-rsa`` (SHA1) host keys or DSA keys) need the ``legacy`` profile:
+``open_netmiko`` then returns an asyncssh connection
+(``netmapper.ssh_legacy``) with the same ``send_command`` API. paramiko 5.0
+removed SHA1 key exchange and ``ssh-rsa`` SHA1, and paramiko 4.0 removed
+DSA, so netmiko cannot reach these switches.
 """
 
 import re
@@ -156,10 +157,10 @@ class HPProcurveScanner(BaseScanner):
 
         # Procurve MAC format: 001122-334455 (hyphen-separated, 6 groups of 2)
         # Pattern 1: MAC, Port (older switches)
-        mac_pattern1 = r"([0-9a-fA-F]{6}-[0-9a-fA-F]{6})\\s+(\\S+)"
+        mac_pattern1 = r"([0-9a-fA-F]{6}-[0-9a-fA-F]{6})\s+(\S+)"
 
         # Pattern 2: MAC, VLAN, Port (newer switches)
-        mac_pattern2 = r"([0-9a-fA-F]{6}-[0-9a-fA-F]{6})\\s+(\\d+)\\s+(\\S+)"
+        mac_pattern2 = r"([0-9a-fA-F]{6}-[0-9a-fA-F]{6})\s+(\d+)\s+(\S+)"
 
         for line in output.split("\n"):
             # Skip header lines
@@ -216,7 +217,7 @@ class HPProcurveScanner(BaseScanner):
 
         # Pattern to match ARP lines
         # Format: IP, MAC (hyphen-separated), Type, Port
-        arp_pattern = r"(\\d+\\.\\d+\\.\\d+\\.\\d+)\\s+([0-9a-fA-F]{6}-[0-9a-fA-F]{6})"
+        arp_pattern = r"(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA-F]{6}-[0-9a-fA-F]{6})"
 
         for line in output.split("\n"):
             if any(
