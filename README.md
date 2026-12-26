@@ -133,6 +133,7 @@ All scanners live under `backend/netmapper/scanners/` and register automatically
 | Extreme EXOS | `extreme_exos` | X440, X450, X460, X670, X870 | |
 | Nokia SR Linux | `nokia_srl` | SR Linux via containerlab | Verified in lab |
 | SONiC | `sonic` | SONiC VS via containerlab | Verified in lab |
+| Any SNMP agent | `snmpv1`, `snmp` (v2c), `snmpv3` | Switches with IF-MIB, BRIDGE-MIB and Q-BRIDGE-MIB | VLANs from Q-BRIDGE-MIB; v1 and v2c send the community in clear text. See [SNMP](docs/admin/snmp.md) |
 
 FRR/Linux acts as an LLDP peer in the containerlab topology but does not have
 a dedicated scanner module yet.
@@ -164,6 +165,7 @@ a dedicated scanner module yet.
 | Admin - credentials rotation | [docs/admin/credentials-rotation.md](docs/admin/credentials-rotation.md) |
 | Admin - restore from backup | [docs/admin/restore-from-backup.md](docs/admin/restore-from-backup.md) |
 | Admin - SSH host keys | [docs/admin/ssh-host-keys.md](docs/admin/ssh-host-keys.md) |
+| Admin - SNMP switches | [docs/admin/snmp.md](docs/admin/snmp.md) |
 | API - getting started | [docs/api/getting-started.md](docs/api/getting-started.md) |
 | API - reference | [docs/api/reference.md](docs/api/reference.md) |
 | Operations - HTTPS | [docs/operations/https.md](docs/operations/https.md) |

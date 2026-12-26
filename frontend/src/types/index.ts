@@ -743,6 +743,11 @@ export const DEVICE_TYPES = [
   { value: 'extreme_exos', label: 'Extreme Networks EXOS (X440, X450, X460)' },
   { value: 'nokia_srl', label: 'Nokia SR Linux' },
   { value: 'sonic', label: 'SONiC (open-source NOS)' },
+  // SNMP polling (UDP 161, no SSH). The Password field carries the
+  // community (v1, v2c) or the auth key (v3, with Username as the user).
+  { value: 'snmpv1', label: 'SNMP v1 (community, clear text)' },
+  { value: 'snmp', label: 'SNMP v2c (community, clear text)' },
+  { value: 'snmpv3', label: 'SNMP v3 (user and auth key)' },
   // Mock drivers - never open SSH. Generate 5-10 fake devices per scan
   // styled like the corresponding real vendor (Cisco-style ports, Aruba
   // 1/1/x, Juniper ge-0/0/x, etc). Useful for UI-feature smoke tests
@@ -756,7 +761,11 @@ export const DEVICE_TYPES = [
   { value: 'dell_mock', label: 'Mock - Dell-style (no real SSH)' },
   { value: 'extreme_mock', label: 'Mock - Extreme-style (no real SSH)' },
   { value: 'hp_procurve_mock', label: 'Mock - HP ProCurve-style (no real SSH)' },
+  { value: 'snmp_mock', label: 'Mock - SNMP with VLANs (no real SNMP)' },
 ];
+
+/** SNMP device types whose community travels in clear text. */
+export const SNMP_CLEAR_TEXT_DEVICE_TYPES = ['snmpv1', 'snmp'];
 
 // ============================================================
 // Admin console types
