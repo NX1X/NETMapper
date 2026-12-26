@@ -21,9 +21,9 @@ Design:
 Environment:
   - ``NETMAPPER_UPDATE_DOCKERHUB_REPO`` overrides the polled image repo
     (default ``nx1x/netmapper-backend``).
-  - The current version is imported from ``main.app.version`` (or the fallback
-    ``"0.1.0"`` constant if the import is unavailable - avoids circular import
-    at module-load time).
+  - The current version is read from ``netmapper/__version__.py``, the one
+    source of the release version (no import of ``main``, so no import
+    cycle).
 
 Plugins:
   - A plugin whose builds ship on another release channel can turn the check
@@ -504,15 +504,16 @@ async def fetch_release_details(current_version: str) -> dict[str, Any]:
 def _get_current_version() -> str:
     """Lazily resolve the running app version.
 
-    Reads ``metrics.APP_VERSION``, which ``scripts/check-version.sh`` keeps
-    equal to the FastAPI app version in ``main.py``. Importing ``main``
-    here would make an import cycle (``main`` imports this module).
+    Reads ``netmapper/__version__.py``, the one source of the release
+    version (the FastAPI app version in ``main.py`` comes from there too).
+    Importing ``main`` here would make an import cycle (``main`` imports
+    this module).
     """
     global _CURRENT_VERSION  # noqa: PLW0603
     if _CURRENT_VERSION is None:
-        from netmapper.metrics import APP_VERSION  # noqa: PLC0415
+        from netmapper.__version__ import __version__  # noqa: PLC0415
 
-        _CURRENT_VERSION = APP_VERSION
+        _CURRENT_VERSION = __version__
     return _CURRENT_VERSION
 
 

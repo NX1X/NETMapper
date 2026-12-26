@@ -70,13 +70,22 @@ The running backend reports its version in `GET /capabilities`:
 This endpoint needs no login. `plugin_versions` maps the name of each
 loaded plugin to its own version. Without plugins it is empty.
 
+The backend reads its version from one file,
+`backend/netmapper/__version__.py`. The API, `/metrics`, the update check
+and telemetry all use that value. The frontend gets its version at build
+time: the release workflow passes the tag version to the image build.
+
 Before a release is built, the release workflow runs
 `scripts/check-version.sh` with the version from the tag. The check fails
 and names the file if one of these is not the tag version:
-`backend/pyproject.toml`, `frontend/package.json`, `appVersion` in
-`helm/netmapper/Chart.yaml`, and the `version=` of the app in
-`backend/netmapper/main.py`. Run it yourself before you tag, for example
-`scripts/check-version.sh 0.1.0`.
+`backend/netmapper/__version__.py`, `backend/pyproject.toml`,
+`frontend/package.json`, `frontend/package-lock.json` (both copies) and
+`appVersion` in `helm/netmapper/Chart.yaml`. It also fails on any other
+hard-coded version in `backend/netmapper` or `frontend/src`. Run it
+yourself before you tag, for example `scripts/check-version.sh 0.1.0`.
+A backend test runs it with the current version on every pull request.
+
+To bump the version, change these five files in one commit.
 
 ### Git tags
 

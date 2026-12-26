@@ -29,6 +29,7 @@ import {
 import { authApi, adminApi } from '../services/api';
 import { useOrganization } from '../hooks/useOrganization';
 import { ISSUES_URL, supportHref } from '../branding';
+import { APP_VERSION } from '../appVersion';
 
 interface SendDiagnosticsDialogProps {
   open: boolean;
@@ -73,14 +74,14 @@ function dialogReducer(state: DialogState, action: DialogAction): DialogState {
 }
 
 async function fetchDiagInfo(): Promise<DiagInfo> {
-  let version = '0.1.0';
+  let version = APP_VERSION;
   let userRole = 'unknown';
 
   try {
     const sys = await adminApi.getSystem();
     version = sys.version;
   } catch {
-    // Non-admin or backend unavailable - use the known default version.
+    // Non-admin or backend unavailable - use the version of this UI build.
   }
 
   try {
@@ -144,7 +145,7 @@ export const SendDiagnosticsDialog: React.FC<SendDiagnosticsDialogProps> = ({
         dispatch({
           type: 'loaded',
           payload: {
-            version: '0.1.0',
+            version: APP_VERSION,
             userAgent: navigator.userAgent,
             currentUrl: window.location.href,
             userRole: 'unknown',

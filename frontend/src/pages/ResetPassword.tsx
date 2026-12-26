@@ -38,8 +38,7 @@ import { useOrganization } from '../hooks/useOrganization';
 import { BrandMark } from '../components/BrandMark';
 import { OrgLogo } from '../components/OrgLogo';
 import { signInCardSx, signInHeroColors, signInHeroSx } from '../components/signInHero';
-
-const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || 'dev';
+import { APP_VERSION } from '../appVersion';
 
 /** Extract `token` from the current hash query string. */
 function extractToken(): string | null {
