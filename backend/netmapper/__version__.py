@@ -14,4 +14,4 @@ works in the image, in a source checkout and in the tests.
 hard-coded copy.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
