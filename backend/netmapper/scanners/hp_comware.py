@@ -19,16 +19,66 @@ them back.
 
 import re
 import logging
-from typing import List, Dict
+from typing import List, Dict, Optional
 from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoTimeoutException, NetmikoAuthenticationException
 
 from netmapper.exceptions import SshAlgorithmError
+from netmapper.firmware import clean, parse_sys_descr
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
 
 logger = logging.getLogger(__name__)
+
+# "LLDP neighbor-information of port 1[GigabitEthernet1/0/1]:"
+_LLDP_BLOCK_RE = re.compile(r"LLDP neighbor-information of port\s+\d+\s*\[([^\]]+)\]")
+# " System name         : Switch-02" (Comware pads every key before the colon)
+_LLDP_FIELD_RE = re.compile(r"^\s*([A-Za-z][^:]*?)\s+:\s?(.*)$")
+# Subtype suffixes of the Comware 7 "ChassisID/subtype" and "PortID/subtype"
+# values, e.g. "GigabitEthernet1/0/2/Interface name".
+_LLDP_SUBTYPES = {
+    "mac address",
+    "interface name",
+    "interface alias",
+    "locally assigned",
+    "network address",
+    "port component",
+    "chassis component",
+    "agent circuit id",
+}
+
+
+def _strip_subtype(value: str) -> str:
+    """Drop a trailing "/<subtype>" from a Comware 7 ID value."""
+    head, sep, tail = value.rpartition("/")
+    if sep and tail.strip().lower() in _LLDP_SUBTYPES:
+        return head.strip()
+    return value.strip()
+
+
+def _comware_neighbor(port: str, fields: Dict[str, str]) -> Optional[Dict]:
+    """One neighbour dict from the key/value lines of a detail block."""
+    chassis = fields.get("chassis id") or _strip_subtype(
+        fields.get("chassisid/subtype", "")
+    )
+    remote_port = fields.get("port id") or _strip_subtype(
+        fields.get("portid/subtype", "")
+    )
+    name = clean(fields.get("system name"))
+    if not (name or chassis or remote_port):
+        return None
+    descr = fields.get("system description")
+    model, version = parse_sys_descr(descr)
+    return {
+        "local_port": port,
+        "neighbor_device": name or clean(chassis),
+        "neighbor_port": clean(remote_port),
+        "neighbor_platform": model or clean(descr),
+        "neighbor_software_version": version,
+        "neighbor_ip": clean(fields.get("management address")),
+        "neighbor_capabilities": clean(fields.get("system capabilities enabled")),
+    }
 
 
 class HPComwareScanner(BaseScanner):
@@ -391,7 +441,10 @@ class HPComwareScanner(BaseScanner):
         """
         Parse LLDP neighbor information from HP Comware.
 
-        Example output:
+        ``display lldp neighbor-information`` prints one detail block per
+        neighbour (see ``_parse_lldp_detail``). Output without those blocks
+        is read as the one-line-per-neighbour table:
+
         Local Interface  Neighbor Device       Neighbor Port         TTL
         GE1/0/1          Switch-02             GigabitEthernet1/0/2  120
 
@@ -401,6 +454,10 @@ class HPComwareScanner(BaseScanner):
         Returns:
             List of neighbor dictionaries
         """
+        output = output or ""
+        if _LLDP_BLOCK_RE.search(output):
+            return self._parse_lldp_detail(output)
+
         neighbors = []
 
         for line in output.split("\n"):
@@ -429,6 +486,68 @@ class HPComwareScanner(BaseScanner):
                     f"  📌 {local_port} -> {neighbor_device} ({neighbor_port})"
                 )
 
+        return neighbors
+
+    def _parse_lldp_detail(self, output: str) -> List[Dict]:
+        """
+        Parse the detail blocks of ``display lldp neighbor-information``.
+
+        Comware 7 shape (Comware 5 uses "Neighbor index", "Chassis ID" and
+        "Port ID" lines instead of the "/subtype" forms):
+
+        LLDP neighbor-information of port 1[GigabitEthernet1/0/1]:
+        LLDP agent nearest-bridge:
+         LLDP neighbor index : 1
+         ChassisID/subtype   : 70f9-6d3a-1b00/MAC address
+         PortID/subtype      : GigabitEthernet1/0/2/Interface name
+         System name         : Switch-02
+         System description  : HPE Comware Platform Software, Software Version 7.1.070, Release 3208P08
+                               HPE 5130 24G 4SFP+ EI Switch
+         System capabilities enabled   : Bridge,Router
+         Management address            : 192.168.1.2
+
+        The system description may span several lines. Platform and
+        software version come from a best-effort parse of it; when no model
+        can be read, the platform keeps the description text itself.
+        """
+        neighbors: List[Dict] = []
+        port = None
+        fields: Dict[str, str] = {}
+        last_key = None
+
+        def flush() -> None:
+            if port and fields:
+                entry = _comware_neighbor(port, fields)
+                if entry:
+                    neighbors.append(entry)
+
+        for raw in output.splitlines():
+            block = _LLDP_BLOCK_RE.search(raw)
+            if block:
+                flush()
+                port, fields, last_key = block.group(1).strip(), {}, None
+                continue
+            if port is None:
+                continue
+            kv = _LLDP_FIELD_RE.match(raw)
+            if kv:
+                key = " ".join(kv.group(1).lower().split())
+                value = kv.group(2).strip()
+                if key in ("lldp neighbor index", "neighbor index") and fields:
+                    # A second neighbour on the same port.
+                    flush()
+                    fields = {}
+                fields[key] = value
+                last_key = key
+                continue
+            text = raw.strip()
+            if not text or text.endswith(":"):
+                # Blank line or a section header such as "LLDP agent ...:".
+                last_key = None
+                continue
+            if last_key == "system description":
+                fields[last_key] = f"{fields[last_key]}\n{text}".strip()
+        flush()
         return neighbors
 
     def _parse_interface_brief(self, output: str) -> Dict[str, Dict]:

@@ -10,6 +10,21 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Added
+- **Neighbor platform and software version from SNMP and Comware scans.**
+  SNMP scans now read the LLDP system description of each neighbor
+  (LLDP-MIB `lldpRemSysDesc`, lldpRemTable column 10, part of the table walk
+  the scan already does). HPE Comware scans now read the detail blocks of
+  `display lldp neighbor-information`, including the system description,
+  the management address and the enabled capabilities. Before this, the
+  Comware parser only read the one-line table form and turned detail lines
+  into wrong neighbor rows. For both, the platform (model) and software
+  version are parsed from the description on a best-effort basis; when no
+  model can be read, the platform shows the description text. The SNMP
+  mock reports a neighbor description, so demo mode shows a version. Other
+  SSH scanners do not collect LLDP neighbors yet. No migration, no
+  credential rotation and no re-deploy are needed.
+
 ## [0.4.0] - 2026-12-26
 
 0.4.0 widens discovery. SNMP switches can use SNMPv1, and their MAC tables
