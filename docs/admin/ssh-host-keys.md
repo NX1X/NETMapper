@@ -30,7 +30,9 @@ These connections check the host key:
 
 A switch with the SSH profile `telnet` connects over Telnet, which has no
 host key, so it has no host key check (see
-[SSH settings per switch](switch-ssh-settings.md)).
+[SSH settings per switch](switch-ssh-settings.md)). A switch with the SSH
+profile `legacy` connects with a second SSH library (asyncssh). Its host
+key goes through the same check, with the same policy, before login.
 
 Firewall scanners, SNMP and the network tools do not use SSH, so they do
 not check a host key.

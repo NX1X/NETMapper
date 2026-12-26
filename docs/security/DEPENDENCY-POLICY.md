@@ -188,6 +188,19 @@ If a candidate looks like it fits one of these categories but is
 uniquely necessary, open a discussion issue and get maintainer
 approval **before** adding to `requirements.in` / `package.json`.
 
+### Section 4D: license elections for dual-licensed dependencies
+
+A dependency offered under a choice of licenses is used under the one
+named here. Each entry needs maintainer approval.
+
+| Dependency | Offered under | NETMapper uses it under | Approved | Why it is here |
+|---|---|---|---|---|
+| `asyncssh` 2.24.2 (Python, backend) | `EPL-2.0 OR GPL-2.0-or-later` | `GPL-2.0-or-later` | 2026-12-26 | The opt-in `legacy` SSH profile for old switches (`backend/netmapper/ssh_legacy.py`). Used unmodified, installed from PyPI, hash-pinned. |
+
+`GPL-2.0-or-later` is not on the allowlist in section 4B. This entry is the
+documented exception for `asyncssh`; it does not allow other GPL
+dependencies.
+
 ---
 
 ## 5. Cooldown schedule

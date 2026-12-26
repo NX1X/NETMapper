@@ -20,6 +20,8 @@ your rights under those upstream licenses. Notable runtime dependencies:
   - FastAPI, Starlette, Uvicorn (MIT / BSD)
   - SQLAlchemy, Alembic (MIT)
   - Netmiko (MIT), Paramiko (LGPL-2.1)
+  - AsyncSSH (offered under EPL-2.0 OR GPL-2.0-or-later; NETMapper uses it
+    under GPL-2.0-or-later), only for the opt-in legacy SSH profile
   - psycopg (LGPL-3.0)
   - Pydantic (MIT)
   - aiohttp, requests, cryptography (Apache-2.0 / BSD)
