@@ -23,6 +23,12 @@ NETMapper is pre-1.0. Until `1.0.0`, the rules are:
 If a patch release must break something (for example, to close a security
 hole), the CHANGELOG marks it as breaking. Read it before you upgrade.
 
+The 0.9.x line is the last step before 1.0. It brings no new features: the
+API and the configuration are frozen, and 0.9.x releases bring fixes from
+testing. NETMapper stays on 0.9.x for a long time, until enough users have
+tested it on real networks. Separate tools (the CLI, MCP support, the SDK
+and the catalog) have their own version numbers and can ship before 1.0.
+
 ### From 1.0.0 on
 
 Standard SemVer applies. Breaking changes come only in a MAJOR release.
