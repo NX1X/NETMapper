@@ -11,6 +11,24 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **SSH settings per switch (SSH profile).** Each switch has an SSH
+  profile: `strict` (default), `compat` or `telnet`. `strict` offers only
+  AES-CTR/GCM ciphers and SHA2 MACs. `compat` offers the full default list
+  of the SSH library, for older switches that only do CBC or `hmac-sha1`.
+  `telnet` uses the netmiko Telnet driver for HP Comware, HP ProCurve,
+  Aruba AOS, Cisco IOS, Cisco NX-OS, Juniper JunOS and Extreme EXOS; other
+  device types get HTTP 422. Telnet sends the password and all data in
+  clear text and has no host key check, and the port defaults to 23. The
+  Add/Edit switch form has an **SSH profile** select, and the switch list
+  shows a warning chip for `compat` and `telnet`. `POST /switches`,
+  `PUT /switches/{id}` and `GET /switches` carry `ssh_profile`. A change to
+  `compat` or `telnet` writes the audit action `switch.ssh_profile_change`
+  with the old and new value. A user who is not an admin must enter the
+  password again to switch to `telnet`. When the strict profile fails on
+  algorithm negotiation, the scan error says to try `compat`. Switches that
+  need SHA1 key exchange, `ssh-rsa` (SHA1) or DSA host keys are not
+  supported yet. See
+  [docs/admin/switch-ssh-settings.md](docs/admin/switch-ssh-settings.md).
 - **Updates page for admins (Settings > Updates, `#/updates`).** It shows
   the running and the latest version, the status (up to date, update
   available, check off, or check failed with the reason), the release date,
@@ -113,6 +131,18 @@ version number means and how deprecations work.
   keys or values must use the new ones.
 - Cross-origin clients can read the `X-Next-Cursor` and `Retry-After`
   response headers (CORS `expose_headers`).
+
+### Security
+- **The strict SSH profile removes CBC ciphers and MD5/SHA1 MACs by
+  default.** Every existing switch gets `strict` (migration
+  `0062_switch_ssh_profile`; `scripts/upgrade.sh` runs it). `strict` no
+  longer offers `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, `3des-cbc`,
+  `hmac-md5`, `hmac-md5-96`, `hmac-sha1` or `hmac-sha1-96`. User impact: a
+  switch that offers only these fails its next scan, and the switch error
+  says to try `compat`. If a switch fails after the upgrade, set its SSH
+  profile to `compat`. No credential rotation or forced re-deploy is
+  needed. See
+  [docs/operations/upgrade.md](docs/operations/upgrade.md#040-strict-ssh-profile-for-every-switch).
 
 ## [0.3.0] - 2026-12-25
 

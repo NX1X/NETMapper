@@ -164,6 +164,7 @@ a dedicated scanner module yet.
 | Admin - credentials rotation | [docs/admin/credentials-rotation.md](docs/admin/credentials-rotation.md) |
 | Admin - restore from backup | [docs/admin/restore-from-backup.md](docs/admin/restore-from-backup.md) |
 | Admin - SSH host keys | [docs/admin/ssh-host-keys.md](docs/admin/ssh-host-keys.md) |
+| Admin - SSH settings per switch | [docs/admin/switch-ssh-settings.md](docs/admin/switch-ssh-settings.md) |
 | API - getting started | [docs/api/getting-started.md](docs/api/getting-started.md) |
 | API - reference | [docs/api/reference.md](docs/api/reference.md) |
 | Operations - HTTPS | [docs/operations/https.md](docs/operations/https.md) |

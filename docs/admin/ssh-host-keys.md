@@ -28,6 +28,10 @@ These connections check the host key:
 - The SSH DHCP sources (all DHCP source types that connect over SSH, and a
   Windows source with transport `ssh`).
 
+A switch with the SSH profile `telnet` connects over Telnet, which has no
+host key, so it has no host key check (see
+[SSH settings per switch](switch-ssh-settings.md)).
+
 Firewall scanners, SNMP and the network tools do not use SSH, so they do
 not check a host key.
 
