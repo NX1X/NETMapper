@@ -102,13 +102,68 @@ in the UI.
   `90`. Edit it in **Settings > Logs**, where a saved value wins over the
   `.env` value. **Settings > Advanced** shows the current value and links
   there.
-- `NETMAPPER_OUI_CACHE_DIR` - where the IEEE OUI vendor database is cached.
-  Defaults to the `data` directory inside the installed package. Point it at a
-  writable volume when that directory is read-only. NETMapper downloads the
-  database on a background thread 30 seconds after startup and then weekly;
-  with no outbound access, vendor shows "Unknown" and you can drop
-  `oui.txt` from <https://standards-oui.ieee.org/oui/oui.txt> into that
-  directory by hand instead.
+- `NETMAPPER_OUI_CACHE_DIR` - where the downloaded and uploaded IEEE vendor
+  tables are kept. Defaults to the `data` directory inside the installed
+  package. Point it at a writable volume when that directory is read-only.
+  The Docker image sets `/var/lib/netmapper/oui`. See
+  [Vendor lookup](#vendor-lookup-ieee-oui-tables).
+- `NETMAPPER_OUI_BUNDLED_DIR` - where the vendor snapshot that ships with
+  NETMapper is read from. Defaults to `oui_data` inside the installed
+  package. You do not normally set it.
+
+## Vendor lookup (IEEE OUI tables)
+
+NETMapper names the vendor of each MAC address from the three IEEE
+registries:
+
+| Registry | Prefix | IEEE file | CSV version |
+|---|---|---|---|
+| MA-L | 24 bits | <https://standards-oui.ieee.org/oui/oui.txt> | `oui/oui.csv` |
+| MA-M | 28 bits | <https://standards-oui.ieee.org/oui28/mam.txt> | `oui28/mam.csv` |
+| MA-S | 36 bits | <https://standards-oui.ieee.org/oui36/oui36.txt> | `oui36/oui36.csv` |
+
+The longest match wins: MA-S first, then MA-M, then MA-L. Many camera and
+IoT makers have only an MA-M or MA-S block. Without those two tables, their
+devices show "IEEE Registration Authority" (the MA-L owner of the block) or
+"Unknown".
+
+Each table comes from the first of these sources that has data:
+
+1. **Uploaded**: a file an admin uploaded in **Settings > Advanced**.
+2. **Downloaded**: the IEEE file. NETMapper downloads the three files on a
+   background thread 15 seconds after startup when a file is missing or
+   older than 30 days, and also each Sunday at 04:30 when the scheduler runs.
+3. **Bundled**: the snapshot that ships with NETMapper. Its date is shown in
+   **Settings > Advanced** and recorded in the CHANGELOG.
+
+The downloads go only to `standards-oui.ieee.org` over HTTPS, with a
+30-second timeout and a 32 MB limit for each file. A download that does not
+parse as the expected registry, or has far fewer entries than a complete
+table, does not replace the current table.
+
+### Hosts with no internet
+
+Vendor lookup works without internet access from the bundled snapshot. To
+get newer tables:
+
+1. Download `oui.txt`, `mam.txt` and `oui36.txt` (or the CSV versions) on a
+   machine with internet access.
+2. Open **Settings > Advanced > Vendor lookup tables** as an admin.
+3. Select **Upload IEEE file** and pick one file. Repeat for each file.
+
+NETMapper reads the registry from the file content. The check is strict:
+one malformed record, a mix of registries, or fewer entries than a complete
+IEEE file rejects the whole file. The limit is 10 MB for each file. Each
+upload writes the audit action `oui_table.upload`.
+
+An uploaded table wins over later downloads. Select **Remove upload** to go
+back to the downloaded table or the snapshot (audit action
+`oui_table.upload_remove`). **Refresh from IEEE** downloads all three files
+now (audit action `oui_table.refresh`).
+
+The uploaded tables are stored in `NETMAPPER_OUI_CACHE_DIR/uploaded/`. In
+the Docker stack that is the `oui_cache` volume, so they stay after a
+restart or an upgrade.
 
 ## SSH host keys
 
