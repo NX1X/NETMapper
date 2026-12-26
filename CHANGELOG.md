@@ -10,6 +10,28 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Added
+- **Scan selected switches.** The selection bar of the Switches grid has
+  **Scan selected**: it sends the selected active switches as `switch_ids`
+  to `POST /scan`, and the progress chip in the top bar shows the scan.
+  Disabled switches in the selection are skipped. The button needs
+  `scan:trigger`, and the grid check boxes need `switches:write`.
+  `GET /scans/{a}/diff/{b}` returns `switch_ids` for each scan and a new
+  `out_of_scope_count`.
+
+### Fixed
+- **A scan of some switches no longer counts as news about the others.**
+  A scan with `switch_ids` set devices with no switch (old rows) offline,
+  because they were not in the scanned MAC tables. Now only a scan of all
+  active switches with no failed switch judges them. The
+  `consecutive_missed_scans` anomaly check counted every failed scan for
+  every switch, so two failed scans of one switch flagged all switches. It
+  now counts only scans that included the switch. Compare Scans
+  (`GET /scans/{a}/diff/{b}`) listed devices on switches outside a partial
+  scan as removed or added. They are now left out and counted in
+  `out_of_scope_count`. Devices on scanned switches still go offline as
+  before. No credential rotation or re-deploy is needed.
+
 ## [0.4.0] - 2026-12-26
 
 0.4.0 widens discovery. SNMP switches can use SNMPv1, and their MAC tables
@@ -196,13 +218,6 @@ first.
   instead (`session`), or nothing (`none`).
 - Tests that fail when a GET route depends on the CSRF check or writes an
   audit row, and when a route is missing from the permissions map.
-- **Scan selected switches.** The selection bar of the Switches grid has
-  **Scan selected**: it sends the selected active switches as `switch_ids`
-  to `POST /scan`, and the progress chip in the top bar shows the scan.
-  Disabled switches in the selection are skipped. The button needs
-  `scan:trigger`, and the grid check boxes need `switches:write`.
-  `GET /scans/{a}/diff/{b}` returns `switch_ids` for each scan and a new
-  `out_of_scope_count`.
 
 ### Changed
 - **CI: the frontend test files are type-checked.** The "Frontend tests"
@@ -233,17 +248,6 @@ first.
   refreshed with the new Dashboard legend and Topology layout.
 
 ### Fixed
-- **A scan of some switches no longer counts as news about the others.**
-  A scan with `switch_ids` set devices with no switch (old rows) offline,
-  because they were not in the scanned MAC tables. Now only a scan of all
-  active switches with no failed switch judges them. The
-  `consecutive_missed_scans` anomaly check counted every failed scan for
-  every switch, so two failed scans of one switch flagged all switches. It
-  now counts only scans that included the switch. Compare Scans
-  (`GET /scans/{a}/diff/{b}`) listed devices on switches outside a partial
-  scan as removed or added. They are now left out and counted in
-  `out_of_scope_count`. Devices on scanned switches still go offline as
-  before. No credential rotation or re-deploy is needed.
 - **Scans of SNMP switches use the stored credentials.** The scan
   ignored the SNMP settings of the switch: it always polled with SNMPv2c,
   community `public`, on the stored port (22 by default). It now uses the
