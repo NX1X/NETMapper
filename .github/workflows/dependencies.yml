@@ -43,8 +43,8 @@ jobs:
           # Block a PR that introduces a vulnerable or disallowed-license dep.
           fail-on-severity: high
           deny-licenses: GPL-3.0, AGPL-3.0
-          # asyncssh is "EPL-2.0 OR GPL-2.0-or-later"; the license choice is
-          # recorded in docs/security/DEPENDENCY-POLICY.md section 4D.
+          # asyncssh is "EPL-2.0 OR GPL-2.0-or-later"; how NETMapper relies
+          # on it is recorded in docs/security/DEPENDENCY-POLICY.md section 4D.
           # This exception covers asyncssh only.
           allow-dependencies-licenses: pkg:pypi/asyncssh
 

@@ -254,8 +254,8 @@ version number means and how deprecations work.
   connection has connect, login and command timeouts. No credential
   rotation or forced re-deploy is needed. The new dependency `asyncssh`
   2.24.2 (never below 2.24.0, CVE-2026-62949) is offered under
-  `EPL-2.0 OR GPL-2.0-or-later`; NETMapper uses it under
-  `GPL-2.0-or-later` (see
+  `EPL-2.0 OR GPL-2.0-or-later` and passed on under that dual license;
+  the AGPL-3.0-only release relies on `GPL-2.0-or-later` (see
   [docs/security/DEPENDENCY-POLICY.md](docs/security/DEPENDENCY-POLICY.md)
   and `NOTICE`).
 

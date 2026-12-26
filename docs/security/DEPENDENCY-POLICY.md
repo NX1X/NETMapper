@@ -190,16 +190,16 @@ approval **before** adding to `requirements.in` / `package.json`.
 
 ### Section 4D: license elections for dual-licensed dependencies
 
-A dependency offered under a choice of licenses is used under the one
-named here. Each entry needs maintainer approval.
+A dependency offered under a choice of licenses is listed here with the
+choice NETMapper relies on. Each entry needs maintainer approval.
 
-| Dependency | Offered under | NETMapper uses it under | Approved | Why it is here |
+| Dependency | Offered under | How NETMapper relies on it | Approved | Why it is here |
 |---|---|---|---|---|
-| `asyncssh` 2.24.2 (Python, backend) | `EPL-2.0 OR GPL-2.0-or-later` | `GPL-2.0-or-later` | 2026-12-26 | The opt-in `legacy` SSH profile for old switches (`backend/netmapper/ssh_legacy.py`). Used unmodified, installed from PyPI, hash-pinned. |
+| `asyncssh` 2.24.2 (Python, backend) | `EPL-2.0 OR GPL-2.0-or-later` | No single election. It is passed on under its own dual license. The AGPL-3.0-only release relies on the `GPL-2.0-or-later` option. A release of Core under other terms would rely on the `EPL-2.0` option. | 2026-12-26 | The opt-in `legacy` SSH profile for old switches (`backend/netmapper/ssh_legacy.py`). Used unmodified, installed from PyPI, hash-pinned. |
 
-`GPL-2.0-or-later` is not on the allowlist in section 4B. This entry is the
-documented exception for `asyncssh`; it does not allow other GPL
-dependencies.
+Neither option of this dual license is on the allowlist in section 4B. This
+entry is the documented exception for `asyncssh` only. It does not allow
+other GPL or EPL dependencies. This is a license reading, not legal advice.
 
 ---
 
