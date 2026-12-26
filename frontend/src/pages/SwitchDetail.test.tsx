@@ -286,6 +286,53 @@ describe('<SwitchDetail />', () => {
     expect(screen.getByText('cisco_ios')).toBeDefined();
   });
 
+  it('shows model, firmware and the raw sysDescr when the scan read them', async () => {
+    setupPollingMock({
+      switchOverrides: {
+        model: 'JL256A 2930F-48G-PoE+-4SFP+ Switch',
+        version: 'WC.16.10.0009',
+        sys_descr: 'Aruba JL256A 2930F-48G-PoE+-4SFP+ Switch, revision WC.16.10.0009',
+      },
+    });
+    render(
+      <SwitchDetail
+        switchId={42}
+        onBack={noopSync}
+        onNavigate={noopSync}
+        onEdit={noopSync}
+        handleScan={noop}
+        scanning={false}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('switch-model').textContent).toBe(
+        'JL256A 2930F-48G-PoE+-4SFP+ Switch',
+      );
+    });
+    expect(screen.getByTestId('switch-firmware').textContent).toBe('WC.16.10.0009');
+    expect(screen.getByTestId('switch-sys-descr').textContent).toContain('revision WC.16.10.0009');
+  });
+
+  it('says "Not read yet" before a scan read the model and firmware', async () => {
+    setupPollingMock();
+    render(
+      <SwitchDetail
+        switchId={42}
+        onBack={noopSync}
+        onNavigate={noopSync}
+        onEdit={noopSync}
+        handleScan={noop}
+        scanning={false}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('switch-firmware').textContent).toBe('Not read yet');
+    });
+    expect(screen.queryByTestId('switch-sys-descr')).toBeNull();
+  });
+
   it('renders ports DataGrid with port names', async () => {
     setupPollingMock();
     render(

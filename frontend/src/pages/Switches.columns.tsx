@@ -114,6 +114,45 @@ function buildSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
       },
     },
     {
+      // Model and firmware from the last successful scan, in one column so
+      // the grid still fits a 1600 px window. Sorts and filters on
+      // "model firmware".
+      field: 'version',
+      headerName: 'Model / Firmware',
+      width: 190,
+      filterable: true,
+      valueGetter: (_value: unknown, row: Switch) =>
+        [row.model, row.version].filter(Boolean).join(' '),
+      renderCell: (params) => {
+        const row = params.row as Switch;
+        if (!row.model && !row.version) {
+          return (
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+              Not read yet
+            </Typography>
+          );
+        }
+        return (
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              height: '100%',
+              minWidth: 0,
+              lineHeight: 1.3,
+            }}
+            data-testid={`switch-firmware-${row.id}`}
+          >
+            <TruncatedCell value={row.model ?? '-'} />
+            <Typography variant="caption" sx={{ color: 'text.secondary' }} noWrap>
+              {row.version ?? '-'}
+            </Typography>
+          </Box>
+        );
+      },
+    },
+    {
       // SSH key indicator
       field: 'has_ssh_key',
       headerName: 'Auth',

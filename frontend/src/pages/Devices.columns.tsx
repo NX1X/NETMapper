@@ -42,6 +42,9 @@ import { MONO_CLASS } from '../theme/tokens';
 
 export type TagMap = Record<string, string[]>;
 
+/** Columns the Devices grid starts with hidden (the column menu shows them). */
+export const DEVICE_HIDDEN_COLUMNS: Record<string, boolean> = { os_version: false };
+
 /** Return a small icon element for the device os_family value.
  * Implemented as a plain function (not a named component) so the column
  * factory file does not mix named component exports with non-component
@@ -292,6 +295,20 @@ function buildDeviceColumns(cb: DeviceColumnCallbacks): GridColDef<Device>[] {
       field: 'hostname',
       headerName: 'Hostname',
       width: 180,
+      filterable: true,
+      renderCell: (params) =>
+        params.value ? (
+          <TruncatedCell value={params.value as string} />
+        ) : (
+          <Typography color="textSecondary">-</Typography>
+        ),
+    },
+    {
+      // Passive only: the LLDP-MED software revision the device advertised
+      // to its switch. Hidden by default (see DEVICE_HIDDEN_COLUMNS).
+      field: 'os_version',
+      headerName: 'OS Version',
+      width: 150,
       filterable: true,
       renderCell: (params) =>
         params.value ? (
