@@ -70,7 +70,7 @@ describe('Switches grid firmware line', () => {
     const col = column(cols, 'device_type');
     const renderCell = col.renderCell as unknown as (p: {
       row: Switch;
-      value: string;
+      value: Switch['device_type'];
     }) => React.ReactNode;
     const { unmount } = render(<>{renderCell({ row: SWITCH, value: SWITCH.device_type })}</>);
     expect(screen.getByTestId('switch-firmware-7').textContent).toBe(
