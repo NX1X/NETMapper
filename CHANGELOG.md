@@ -10,6 +10,43 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
+0.4.0 widens discovery. SNMP switches can use SNMPv1, and their MAC tables
+now carry VLANs (Q-BRIDGE-MIB). Each switch has an SSH profile: `strict` by
+default, `compat` for older switches, `legacy` for switches that need SHA-1
+key exchange or DSA host keys, and `telnet`. Admins can set one default
+profile for all switches. Scans read firmware and OS versions, and vendor
+lookup uses all three IEEE tables, also offline. Admins see new releases in
+**Settings > Updates**. To upgrade, run `scripts/upgrade.sh` with the four
+values of this release. No credential rotation is needed.
+
+NETMapper is experimental. The new discovery code (SNMPv1, Q-BRIDGE, the
+firmware parsers, `telnet` and `legacy`) is tested with mocks and test
+servers only, not on real switches yet. Try it on a lab or a small network
+first.
+
+**Upgrade notes (Breaking):**
+
+- Every switch now follows the new **Default SSH profile for switches**,
+  which is `strict`. `strict` no longer offers CBC ciphers or the MD5 and
+  SHA-1 MACs, so a switch that offers only these fails its next scan. Set
+  `compat` on that switch, on many switches at once with **Set SSH
+  profile**, or as the default. See
+  [docs/operations/upgrade.md](docs/operations/upgrade.md).
+- Scans of SNMP switches now use the community, SNMPv3 user and port
+  stored on the switch. Before, they always used v2c, the community
+  `public` and port 22. Check the SNMP settings of your SNMP switches.
+- `GET /admin/permissions` now lists every route, and its
+  `route_permissions` keys use the real path templates (for example
+  `PUT /switches/{switch_id}`).
+- Error responses carry `{"detail": ..., "code": ...}`, and an unexpected
+  server error answers with JSON instead of plain text.
+- Migrations `0062_switch_ssh_profile`, `0063_firmware_versions` and
+  `0064_ssh_profile_default` change the `switches` and `neighbors` tables,
+  and `scripts/upgrade.sh` runs them for you. A downgrade of 0064 sets
+  `legacy` switches to `compat`.
+
 ### Added
 - **Firmware and OS versions for switches, neighbors and devices.** Switches
   show their model and firmware under the device type in the switch list and
