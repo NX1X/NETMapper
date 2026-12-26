@@ -62,6 +62,8 @@ import { makeSwitchColumns } from './Switches.columns';
 import { ImportDialog } from './Switches.dialog';
 import { StatusChip } from '../components/StatusChip';
 import { SshHostKeyStatusChip } from '../components/SshHostKeyStatusChip';
+import { SshProfileChip, SshProfileSelect } from '../components/SshProfileField';
+import { portForProfileChange, supportsTelnet } from '../utils/sshProfile';
 import { STATUS_FILTER_OPTIONS } from '../components/statusChipOptions';
 import { hostKeyActionError, hostKeyErrorText } from '../utils/sshHostKey';
 import { MONO_CLASS } from '../theme/tokens';
@@ -105,6 +107,7 @@ export const Switches: React.FC<SwitchesProps> = ({
     device_type: null,
     port: 22,
     auth_method: 'password',
+    ssh_profile: 'strict',
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   // SSH key auth state
@@ -175,6 +178,7 @@ export const Switches: React.FC<SwitchesProps> = ({
         device_type: switchToEdit.device_type ?? null,
         port: switchToEdit.port ?? undefined,
         auth_method: method,
+        ssh_profile: switchToEdit.ssh_profile ?? 'strict',
       });
     } else {
       setEditingSwitch(null);
@@ -190,6 +194,7 @@ export const Switches: React.FC<SwitchesProps> = ({
         device_type: null,
         port: 22,
         auth_method: 'password',
+        ssh_profile: 'strict',
       });
     }
     setFormErrors({});
@@ -266,6 +271,11 @@ export const Switches: React.FC<SwitchesProps> = ({
       errors.port = 'Port must be between 1 and 65535';
     }
 
+    // The select shows why; the server would answer 422.
+    if (formData.ssh_profile === 'telnet' && !supportsTelnet(formData.device_type)) {
+      errors.ssh_profile = 'Telnet is not available for this device type';
+    }
+
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -285,6 +295,10 @@ export const Switches: React.FC<SwitchesProps> = ({
         };
         if (formData.username.trim()) updateData.username = formData.username;
         if (formData.port) updateData.port = formData.port;
+        // Sent only when changed: the server audits a move to compat/telnet.
+        if (formData.ssh_profile && formData.ssh_profile !== (editingSwitch.ssh_profile ?? 'strict')) {
+          updateData.ssh_profile = formData.ssh_profile;
+        }
         if (authMethod === 'password') {
           if (formData.password) updateData.password = formData.password;
         } else {
@@ -495,6 +509,11 @@ export const Switches: React.FC<SwitchesProps> = ({
                   onOpen={onNavigateToDetail ? () => onNavigateToDetail(sw.id) : undefined}
                 />
               </Box>
+              {sw.ssh_profile && sw.ssh_profile !== 'strict' && (
+                <Box sx={{ alignSelf: 'flex-start' }}>
+                  <SshProfileChip profile={sw.ssh_profile} />
+                </Box>
+              )}
               {(sw.has_ssh_key || sw.auth_method === 'ssh_key') ? (
                 <Chip icon={<KeyIcon />} label="SSH key" size="small" color="info" variant="outlined" sx={{ alignSelf: 'flex-start' }} />
               ) : (
@@ -877,6 +896,17 @@ export const Switches: React.FC<SwitchesProps> = ({
                 </MenuItem>
               ))}
             </TextField>
+            <SshProfileSelect
+              value={formData.ssh_profile ?? 'strict'}
+              deviceType={formData.device_type}
+              onChange={(next) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  ssh_profile: next,
+                  port: portForProfileChange(prev.port, prev.ssh_profile ?? 'strict', next),
+                }))
+              }
+            />
             <TextField
               fullWidth
               label="Username"
