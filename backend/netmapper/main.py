@@ -35,7 +35,14 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 from sqlalchemy import ColumnElement, CursorResult, delete, or_, text, true
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from pydantic import ConfigDict, Field, HttpUrl, computed_field, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    HttpUrl,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 # ApiModel is a BaseModel whose datetime fields always serialise as UTC with a
 # "Z" suffix (the DB holds naive UTC). Aliased so every model below inherits it.
@@ -894,6 +901,13 @@ class SwitchResponse(BaseModel):
     has_ssh_key: bool = False
     # SSH profile: strict, compat or telnet (netmapper/ssh_profiles.py).
     ssh_profile: str = "strict"
+
+    @field_validator("ssh_profile", mode="before")
+    @classmethod
+    def _ssh_profile_default(cls, value: Any) -> Any:
+        # An ORM row built in memory (not flushed) has no column default yet.
+        return value or "strict"
+
     # Credential rotation tracking. NULL = never confirmed rotated.
     # Surfaced here so the frontend can compute "X days ago" / ">90 day" chip
     # without an extra round-trip.
