@@ -319,6 +319,19 @@ def new_mac_oui_in_restricted_vlan(
     return findings
 
 
+def _scan_covers_switch(scope: Any, switch_id: int) -> bool:
+    """True when a scan with this ``switch_ids`` scope included the switch.
+
+    None (or an empty value) is a scan of all active switches.
+    """
+    if not scope:
+        return True
+    try:
+        return switch_id in {int(i) for i in scope}
+    except (TypeError, ValueError):
+        return True
+
+
 def consecutive_missed_scans(
     db,
     switch,
@@ -340,20 +353,25 @@ def consecutive_missed_scans(
     """
     from netmapper.database import ScanHistory  # local import
 
-    recent = (
+    recent_rows = (
         db.query(ScanHistory)
         .filter(
             ScanHistory.switch_count.isnot(None)
         )  # only multi-switch scans would confuse; filter for relevant rows
         .order_by(ScanHistory.started_at.desc())
-        .limit(n * 5)  # fetch more; we'll filter by switch below
+        .limit(n * 20)  # fetch more; we'll filter by switch below
         .all()
     )
 
-    # ScanHistory does not have a switch_id FK (scan covers all switches at
-    # once).  We instead look at error_message to see if this switch's IP
-    # appears in failures.  A more precise heuristic: look at the n most
-    # recent global scan records with status='failure'.
+    # ScanHistory has no switch_id FK. ``switch_ids`` holds the scope of a
+    # partial scan (None = all active switches). A scan that did not
+    # include this switch says nothing about it, so only scans whose scope
+    # covers the switch count. Without this, two failed scans of one other
+    # switch would flag every switch.
+    recent = [r for r in recent_rows if _scan_covers_switch(r.switch_ids, switch.id)]
+
+    # A failed scan here means every switch in its scope failed. Look at
+    # the n most recent scans that covered this switch.
     failures = [r for r in recent if r.status == "failure"]
     if len(failures) < n:
         return []
