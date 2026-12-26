@@ -498,12 +498,15 @@ database port 5432 are never published.
 | What | Container | Volume / path |
 |------|-----------|---------------|
 | Postgres data | `db` | named volume `pg18_data` at `/var/lib/postgresql`; the data directory is `/var/lib/postgresql/18/docker` |
-| IEEE vendor (OUI) database cache | `backend` | named volume `oui_cache` at `/var/lib/netmapper` |
+| IEEE vendor (OUI) tables: downloaded and uploaded | `backend` | named volume `oui_cache` at `/var/lib/netmapper` |
 | Application logs | `backend` | stdout (captured by Docker log driver) |
 | Frontend static files | `frontend` | built at image-build time; no persistent volume |
 
-The named volume `pg18_data` holds all application state. `oui_cache` only
-saves a re-download of the vendor database after a restart.
+The named volume `pg18_data` holds all application state. `oui_cache` saves
+a re-download of the vendor tables after a restart, and keeps the tables an
+admin uploaded (see
+[Vendor lookup](../configuration.md#vendor-lookup-ieee-oui-tables)). Without
+it, NETMapper falls back to the snapshot in the image.
 
 The volume has this layout from 0.2.0 (PostgreSQL 18), the same as the
 official `postgres:18` image. Releases 0.1.x ran PostgreSQL 16 in the volume

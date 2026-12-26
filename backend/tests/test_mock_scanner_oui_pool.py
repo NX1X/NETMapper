@@ -13,6 +13,7 @@ startup. These tests load a committed subset of real IEEE lines instead, so
 they pass on a fresh checkout with no network.
 """
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -25,9 +26,11 @@ _OUI_SUBSET = Path(__file__).parent / "fixtures" / "oui" / "oui-subset.txt"
 
 
 @pytest.fixture(autouse=True)
-def _oui_subset_table(monkeypatch):
-    monkeypatch.setattr(oui_lookup, "OUI_CACHE_FILE", _OUI_SUBSET)
-    monkeypatch.setattr(oui_lookup, "_oui_cache", {})
+def _oui_subset_table(monkeypatch, tmp_path):
+    shutil.copyfile(_OUI_SUBSET, tmp_path / "oui.txt")
+    monkeypatch.setattr(oui_lookup, "OUI_CACHE_DIR", tmp_path)
+    monkeypatch.setattr(oui_lookup, "OUI_BUNDLED_DIR", tmp_path / "no-bundle")
+    monkeypatch.setattr(oui_lookup, "_tables", {})
     monkeypatch.setattr(oui_lookup, "_cache_loaded", False)
 
 

@@ -136,6 +136,14 @@ os.environ["NETMAPPER_TESTING"] = "1"
 # need the flag on or unset change it with monkeypatch.
 os.environ["NETMAPPER_SCHEDULER_ENABLED"] = "false"
 
+# No bundled IEEE vendor snapshot in the test run. With it, every test MAC
+# would get a real vendor name, and tests written against an empty vendor
+# table would change meaning. A directory without snapshot files turns the
+# snapshot off; test_oui_tables.py points the module at its own small files.
+os.environ["NETMAPPER_OUI_BUNDLED_DIR"] = str(
+    Path(__file__).parent / "fixtures" / "oui" / "no-bundled-snapshot"
+)
+
 if _SQLITE_MODE:
     # Set the bypass flag and the in-memory URL BEFORE database.py is
     # imported anywhere (either by this module or by test files).

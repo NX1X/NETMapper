@@ -29,6 +29,26 @@ version number means and how deprecations work.
   need SHA1 key exchange, `ssh-rsa` (SHA1) or DSA host keys are not
   supported yet. See
   [docs/admin/switch-ssh-settings.md](docs/admin/switch-ssh-settings.md).
+- **More complete vendor lookup, also offline.** Vendor lookup now uses all
+  three IEEE registries: MA-L (24-bit), MA-M (28-bit) and MA-S (36-bit),
+  with the longest match first. Devices from makers that have only an MA-M
+  or MA-S block (many cameras and IoT devices) showed "IEEE Registration
+  Authority" or "Unknown" before. Each table comes from an uploaded file,
+  else the IEEE download, else a snapshot that now ships in the image
+  (IEEE data of 2026-12-26: 40,787 MA-L, 6,761 MA-M and 7,371 MA-S entries,
+  about 560 KB gzip). A host with no internet gets vendor names from the
+  snapshot. Admins can upload `oui.txt`, `mam.txt`, `oui36.txt` or their
+  CSV versions in **Settings > Advanced > Vendor lookup tables**
+  (`POST /system/oui/upload`, max 10 MB, strict parse), remove an upload
+  (`DELETE /system/oui/upload/{registry}`) and download all three now
+  (**Refresh from IEEE**, `POST /system/oui/refresh`). The card shows the
+  source, date and size of each table. The three routes are admin only,
+  CSRF protected and write the audit actions `oui_table.upload`,
+  `oui_table.upload_remove` and `oui_table.refresh`. Downloads go only to
+  `standards-oui.ieee.org`, now with a 32 MB limit for each file.
+  `GET /system/oui-stats` adds a `tables` list. See
+  [docs/configuration.md](docs/configuration.md#vendor-lookup-ieee-oui-tables).
+  No migration, credential rotation or re-deploy is needed.
 - **SNMPv1 and VLAN-aware MAC tables for SNMP switches.** The new device
   type `snmpv1` polls with SNMPv1 (GETNEXT walks, since v1 has no GETBULK),
   next to `snmp` (v2c) and `snmpv3`. The Add Switch form now lists SNMP v1,

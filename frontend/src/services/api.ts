@@ -17,6 +17,9 @@ import type {
   Switch,
   SwitchInput,
   OUIStats,
+  OuiRefreshResponse,
+  OuiUploadResponse,
+  OuiTableStatus,
   DashboardStats,
   Neighbor,
   AppAlert,
@@ -353,6 +356,47 @@ export const scanApi = {
 // System APIs
 export const systemApi = {
   getOUIStats: (): Promise<OUIStats> => request<OUIStats>('/system/oui-stats'),
+
+  /** POST /system/oui/refresh - download the three IEEE tables now. Admin + CSRF. */
+  refreshOuiTables: (): Promise<OuiRefreshResponse> =>
+    request<OuiRefreshResponse>('/system/oui/refresh', { method: 'POST' }),
+
+  /** DELETE /system/oui/upload/{registry} - drop an uploaded table. Admin + CSRF. */
+  removeOuiUpload: (registry: string): Promise<{ tables: OuiTableStatus[] }> =>
+    request<{ tables: OuiTableStatus[] }>(
+      `/system/oui/upload/${encodeURIComponent(registry)}`,
+      { method: 'DELETE' }
+    ),
+
+  /** POST /system/oui/upload - multipart IEEE file (max 10 MB). Admin + CSRF. */
+  uploadOuiTable: async (file: File): Promise<OuiUploadResponse> => {
+    const csrf = getCsrfToken();
+    const formData = new FormData();
+    formData.append('file', file);
+    const headers: Record<string, string> = {};
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+
+    const response = await fetch(`${API_BASE_URL}/system/oui/upload`, {
+      method: 'POST',
+      headers,
+      body: formData,
+      credentials: 'include',
+    });
+    let parsed: unknown = null;
+    try {
+      parsed = await response.json();
+    } catch {
+      /* no JSON body */
+    }
+    if (!response.ok) {
+      const msg =
+        parsed && typeof parsed === 'object' && 'detail' in parsed
+          ? String((parsed as { detail: unknown }).detail)
+          : `Upload failed (${response.status})`;
+      throw new ApiError(msg, response.status, parsed);
+    }
+    return parsed as OuiUploadResponse;
+  },
 
   getHealth: (): Promise<{ status: string }> =>
     request<{ status: string }>('/health'),

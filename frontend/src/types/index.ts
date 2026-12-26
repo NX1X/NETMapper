@@ -322,10 +322,41 @@ export interface SwitchInput {
   ssh_profile?: SshProfile;
 }
 
+// One IEEE vendor table (GET /system/oui-stats, the oui upload routes).
+// source is where the table in use came from: an admin upload, the IEEE
+// download, the snapshot that ships with NETMapper, or none.
+export interface OuiTableStatus {
+  registry: 'MA-L' | 'MA-M' | 'MA-S';
+  prefix_bits: number;
+  source: 'uploaded' | 'downloaded' | 'bundled' | 'none';
+  entries: number;
+  updated_at: string | null;
+  file_name: string | null;
+  has_upload: boolean;
+  downloaded_at: string | null;
+  bundled_date: string | null;
+  ieee_url: string;
+}
+
 export interface OUIStats {
-  total_entries: number;
-  last_updated: string | null;
-  cache_status: string;
+  oui_database: {
+    total_vendors: number;
+    cache_loaded: boolean;
+    refresh_available: boolean;
+    tables: OuiTableStatus[];
+  };
+  description: string;
+}
+
+export interface OuiRefreshResponse {
+  results: { registry: string; ok: boolean; message: string }[];
+  tables: OuiTableStatus[];
+}
+
+export interface OuiUploadResponse {
+  registry: string;
+  entries: number;
+  tables: OuiTableStatus[];
 }
 
 export interface DashboardStats {
