@@ -11,6 +11,28 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **Firmware and OS versions for switches, neighbors and devices.** Switches
+  show their model and firmware in a new **Model / Firmware** column and on
+  the switch detail page. SSH scans read them with the vendor's version
+  command: new parsers for Cisco IOS and IOS-XE, NX-OS, Junos, AOS-S,
+  ProCurve, AOS-CX, EXOS and Dell OS10; better Comware (newer models, release
+  number kept) and SR Linux (`show version`) parsers. Before this, the scan
+  asked for these values before it opened the SSH session, so SSH switches
+  never got a model or a version. SNMP scans read sysDescr and parse model
+  and firmware from it on a best-effort basis; the raw text is kept in the
+  new `sys_descr` field (`SwitchResponse.sys_descr`). A value the scan cannot
+  read keeps the stored value. LLDP neighbors keep the software version they
+  advertise (`NeighborResponse.neighbor_software_version`), shown in a new
+  **Software** column on the Neighbors page, in the topology side panel and
+  in the node tooltip. Today the SONiC scanner fills it (from the LLDP
+  system description or LLDP-MED); the other scanners do not read these
+  LLDP fields yet. The end-device `os_version` field is now filled from the
+  LLDP-MED software revision that a device sends to its switch (SONiC
+  switches for now); the Devices grid has an **OS Version** column, hidden
+  by default. All of this is passive: no SNMP, nmap or other probes go to
+  end devices. Migration `0063_firmware_versions` adds `switches.sys_descr`
+  and `neighbors.neighbor_software_version` (both NULL until the next scan).
+  No credential rotation or re-deploy is needed.
 - **Updates page for admins (Settings > Updates, `#/updates`).** It shows
   the running and the latest version, the status (up to date, update
   available, check off, or check failed with the reason), the release date,
