@@ -1984,6 +1984,59 @@
         "title": "BulkMarkRotatedResponse",
         "type": "object"
       },
+      "BulkSshProfileRequest": {
+        "description": "Body for POST /switches/ssh-profile.",
+        "properties": {
+          "ssh_profile": {
+            "enum": [
+              "default",
+              "strict",
+              "compat",
+              "legacy",
+              "telnet"
+            ],
+            "title": "Ssh Profile",
+            "type": "string"
+          },
+          "switch_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Switch Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "switch_ids",
+          "ssh_profile"
+        ],
+        "title": "BulkSshProfileRequest",
+        "type": "object"
+      },
+      "BulkSshProfileResponse": {
+        "description": "Response for POST /switches/ssh-profile.",
+        "properties": {
+          "not_found": {
+            "title": "Not Found"
+          },
+          "ssh_profile": {
+            "title": "Ssh Profile"
+          },
+          "unchanged": {
+            "title": "Unchanged"
+          },
+          "updated": {
+            "title": "Updated"
+          }
+        },
+        "required": [
+          "ssh_profile"
+        ],
+        "title": "BulkSshProfileResponse",
+        "type": "object"
+      },
       "BulkTagRequest": {
         "description": "Body for POST /devices/bulk-tag.",
         "properties": {
@@ -4789,8 +4842,29 @@
         "title": "SshHostKeyTrustRequest",
         "type": "object"
       },
+      "SshProfileDefaultsResponse": {
+        "description": "Response for GET /switches/ssh-profile.",
+        "properties": {
+          "default": {
+            "title": "Default"
+          },
+          "legacy_device_types": {
+            "title": "Legacy Device Types"
+          },
+          "telnet_device_types": {
+            "title": "Telnet Device Types"
+          }
+        },
+        "required": [
+          "default",
+          "legacy_device_types",
+          "telnet_device_types"
+        ],
+        "title": "SshProfileDefaultsResponse",
+        "type": "object"
+      },
       "SwitchCreate": {
-        "description": "Request model for adding a switch.\n\n``device_type`` is optional. When omitted (or set to ``null``), the\nbackend will attempt SSH banner auto-detection via netmiko's SSHDetect\nand populate the field automatically. If auto-detection also fails the\nrequest is rejected with HTTP 400 and the list of supported types.\n\nSSH key auth (experimental):\nSet ``auth_method='ssh_key'`` and provide ``ssh_key_private`` (PEM string).\n``password`` is then optional (used only when auth_method='password').\n\nSSH profile (``ssh_profile``): ``strict`` (default) removes CBC ciphers\nand the MD5/SHA1 MACs; ``compat`` keeps paramiko's full default list\nfor older switches; ``telnet`` connects over Telnet (clear text, no\nhost key check). ``telnet`` needs a ``device_type`` with a Telnet\ndriver (422 otherwise), and ``port`` defaults to 23 when omitted.",
+        "description": "Request model for adding a switch.\n\n``device_type`` is optional. When omitted (or set to ``null``), the\nbackend will attempt SSH banner auto-detection via netmiko's SSHDetect\nand populate the field automatically. If auto-detection also fails the\nrequest is rejected with HTTP 400 and the list of supported types.\n\nSSH key auth (experimental):\nSet ``auth_method='ssh_key'`` and provide ``ssh_key_private`` (PEM string).\n``password`` is then optional (used only when auth_method='password').\n\nSSH profile (``ssh_profile``): ``default`` (the default) follows the\nglobal setting ``ssh_profile_default`` (strict unless an admin changed\nit); ``strict`` removes CBC ciphers and the MD5/SHA1 MACs; ``compat``\nkeeps paramiko's full default list for older switches; ``legacy`` uses\nasyncssh with SHA-1 key exchange, ssh-rsa (SHA-1) and DSA host keys\nallowed; ``telnet`` connects over Telnet (clear text, no host key\ncheck). ``legacy`` and ``telnet`` need a ``device_type`` that supports\nthem (422 otherwise), and with ``telnet`` ``port`` defaults to 23 when\nomitted.",
         "example": {
           "device_type": "hp_comware",
           "ip_address": "192.168.1.1",
@@ -4863,10 +4937,12 @@
             "title": "Ssh Key Private"
           },
           "ssh_profile": {
-            "default": "strict",
+            "default": "default",
             "enum": [
+              "default",
               "strict",
               "compat",
+              "legacy",
               "telnet"
             ],
             "title": "Ssh Profile",
@@ -4981,6 +5057,9 @@
           "ssh_profile": {
             "title": "Ssh Profile"
           },
+          "ssh_profile_effective": {
+            "title": "Ssh Profile Effective"
+          },
           "status": {
             "title": "Status"
           },
@@ -5005,7 +5084,7 @@
         "type": "object"
       },
       "SwitchUpdate": {
-        "description": "Request model for editing a switch (PUT /switches/{id}).\n\nThe API never returns stored secrets, so an edit form cannot echo them\nback. GET /switches returns ``username`` and ``port``, so a form can\nprefill those. Every field is optional and an omitted value keeps what\nis stored:\n\n* ``name``, ``ip_address``, ``username``, ``port``, ``auth_method``:\n  omitted or null keeps the stored value.\n* ``password``, ``ssh_key_private``, ``ssh_key_passphrase``: omitted,\n  null or an empty string keeps the stored secret.\n* ``device_type``: omitted or null keeps the stored value. An update\n  never re-runs SSH auto-detection.\n* ``ssh_profile``: omitted or null keeps the stored value. A change to\n  ``compat`` or ``telnet`` writes a ``switch.ssh_profile_change`` audit\n  row. A change to or from ``telnet`` without a ``port`` moves a\n  default port (22 to 23, or 23 to 22). A caller who is not an admin\n  must send the password (or SSH key) again to switch to ``telnet``,\n  because Telnet sends it in clear text.",
+        "description": "Request model for editing a switch (PUT /switches/{id}).\n\nThe API never returns stored secrets, so an edit form cannot echo them\nback. GET /switches returns ``username`` and ``port``, so a form can\nprefill those. Every field is optional and an omitted value keeps what\nis stored:\n\n* ``name``, ``ip_address``, ``username``, ``port``, ``auth_method``:\n  omitted or null keeps the stored value.\n* ``password``, ``ssh_key_private``, ``ssh_key_passphrase``: omitted,\n  null or an empty string keeps the stored secret.\n* ``device_type``: omitted or null keeps the stored value. An update\n  never re-runs SSH auto-detection.\n* ``ssh_profile``: omitted or null keeps the stored value. A change to\n  ``compat``, ``legacy`` or ``telnet`` writes a\n  ``switch.ssh_profile_change`` audit row. ``legacy`` needs a device\n  type the legacy adapter supports (422 otherwise). A change to or\n  from ``telnet`` without a ``port`` moves a\n  default port (22 to 23, or 23 to 22). A caller who is not an admin\n  must send the password (or SSH key) again to switch to ``telnet``,\n  because Telnet sends it in clear text.",
         "example": {
           "device_type": "hp_comware",
           "ip_address": "192.168.1.1",
@@ -5106,8 +5185,10 @@
             "anyOf": [
               {
                 "enum": [
+                  "default",
                   "strict",
                   "compat",
+                  "legacy",
                   "telnet"
                 ],
                 "type": "string"
@@ -20673,6 +20754,156 @@
         "summary": "Import Switches Template"
       }
     },
+    "/switches/ssh-profile": {
+      "get": {
+        "description": "The global default SSH profile that switches with the profile\n``default`` use, for the switch form's \"Default (strict)\" label. The\nsetting itself is changed with PUT /admin/settings\n(``ssh_profile_default``, admin only).",
+        "operationId": "get_switch_ssh_profile_defaults_switches_ssh_profile_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SshProfileDefaultsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Global default SSH profile and which device types allow legacy or Telnet",
+        "tags": [
+          "switches"
+        ]
+      },
+      "post": {
+        "description": "Set ``ssh_profile`` on every switch in ``switch_ids``.\n\nAll or nothing: 422 when ``ssh_profile`` is ``telnet`` (Telnet is set\nper switch in the edit form, because it moves the port and a caller who\nis not an admin must enter the password again), or when ``legacy`` is\nasked for a switch whose device type the legacy adapter does not\nsupport (the detail lists those switches). Unknown ids are reported in\n``not_found`` and skipped.\n\nA switch that leaves ``telnet`` on port 23 moves back to port 22, as in\nthe edit form. Writes one ``switch.ssh_profile_change`` audit row per\nswitch whose profile changed (context ``bulk: true``), in the same\ntransaction. Requires ``switches:write`` + CSRF.",
+        "operationId": "bulk_set_switch_ssh_profile_switches_ssh_profile_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkSshProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkSshProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Set the SSH profile of several switches in one step",
+        "tags": [
+          "switches"
+        ]
+      }
+    },
     "/switches/{switch_id}": {
       "delete": {
         "description": "Delete a switch from the database. Requires switches:write permission.",
@@ -21477,7 +21708,7 @@
     },
     "/switches/{switch_id}/ssh-host-key/probe": {
       "post": {
-        "description": "Run the SSH key exchange with the switch (no login, no credentials\nsent). A key that is not trusted is stored as pending. 422 for a switch\npolled without SSH, 504 on a timeout, 502 when the connection fails.",
+        "description": "Run the SSH key exchange with the switch (no login, no credentials\nsent). A key that is not trusted is stored as pending. 422 for a switch\npolled without SSH, 504 on a timeout, 502 when the connection fails.\nA switch whose effective SSH profile is legacy is probed with the\nlegacy algorithms (asyncssh).",
         "operationId": "probe_switch_host_key_switches__switch_id__ssh_host_key_probe_post",
         "parameters": [
           {

@@ -1,7 +1,8 @@
 """SSH host key checking for every SSH connection NETMapper opens.
 
-Switch scans (netmiko), switch auto-detect and the SSH DHCP sources
-(paramiko) check the device's SSH host key against one store in the
+Switch scans (netmiko, or asyncssh for the legacy SSH profile, see
+``ssh_legacy``), switch auto-detect and the SSH DHCP sources (paramiko)
+check the device's SSH host key against one store in the
 database, the ``ssh_host_keys`` table (one row per ``(host, port)``, like a
 line of an OpenSSH known_hosts file).
 
@@ -796,13 +797,21 @@ def open_netmiko(
     :class:`DbHostKeyPolicy` as ``key_policy``, and is then opened with
     ``_open()``. ``kwargs`` is not modified.
 
-    ``ssh_profile`` (``strict`` when None) is applied here, for every
-    scanner, by :func:`netmapper.ssh_profiles.apply_profile`. With
-    ``telnet`` netmiko opens a Telnet session: there is no host key, so
-    the policy is never called. A failed algorithm negotiation raises
-    :class:`SshAlgorithmError` with a hint for the admin.
+    ``ssh_profile`` (the switch's stored value; None or ``default`` means
+    the global default) is resolved here, for every scanner, by
+    :func:`netmapper.ssh_profiles.effective_profile` and applied by
+    :func:`netmapper.ssh_profiles.apply_profile`. With ``telnet`` netmiko
+    opens a Telnet session: there is no host key, so the policy is never
+    called. With ``legacy`` the connection is an asyncssh
+    :class:`netmapper.ssh_legacy.LegacySshConnection` (same host key store
+    and policy; ``connect_handler`` is not used). A failed algorithm
+    negotiation raises :class:`SshAlgorithmError` with a hint for the admin.
     """
-    profile = ssh_profiles.normalize_profile(ssh_profile)
+    profile = ssh_profiles.effective_profile(ssh_profile, kwargs.get("device_type"))
+    if profile == ssh_profiles.PROFILE_LEGACY:
+        from netmapper import ssh_legacy  # noqa: PLC0415
+
+        return ssh_legacy.open_legacy(kwargs, store=store)
     params = ssh_profiles.apply_profile(kwargs, profile)
     params["auto_connect"] = False
     # No key files: every key must go through the policy.
@@ -846,9 +855,18 @@ class GuardedSSHDetect(SSHDetect):
             raise ValueError("The connection device_type must be 'autodetect'")
         kwargs["global_cmd_verify"] = False
         store = kwargs.pop("host_key_store", None)
-        profile = kwargs.pop("ssh_profile", None)
-        if ssh_profiles.normalize_profile(profile) == ssh_profiles.PROFILE_TELNET:
+        # "default" resolves to the global default; a global legacy becomes
+        # compat here, because auto-detect needs netmiko.
+        profile = ssh_profiles.effective_profile(
+            kwargs.pop("ssh_profile", None), "autodetect"
+        )
+        if profile == ssh_profiles.PROFILE_TELNET:
             raise ValueError("Auto-detect works over SSH only, not Telnet")
+        if profile == ssh_profiles.PROFILE_LEGACY:
+            raise ValueError(
+                "Auto-detect does not work with the legacy SSH profile; "
+                "choose a device type"
+            )
         self.connection = open_netmiko(
             ConnectHandler, kwargs, store=store, ssh_profile=profile
         )

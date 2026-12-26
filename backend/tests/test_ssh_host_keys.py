@@ -948,7 +948,8 @@ class TestNetmikoContract:
         assert det.initial_buffer == "banner"
         assert calls["kwargs"]["global_cmd_verify"] is False
         assert calls["store"] is store
-        assert calls["ssh_profile"] is None  # strict
+        # None means "default": resolved to the global default (strict).
+        assert calls["ssh_profile"] == "strict"
         assert "ssh_profile" not in calls["kwargs"]
         hk.GuardedSSHDetect(
             device_type="autodetect", host="10.0.0.1", ssh_profile="compat"

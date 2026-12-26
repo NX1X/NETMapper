@@ -32,15 +32,19 @@ class BaseScanner(ABC):
     EncryptedString TypeDecorator before reaching this constructor).  The
     ``ssh_key_passphrase`` is optional.
 
-    SSH profile: ``ssh_profile`` is ``strict``, ``compat`` or ``telnet``
-    (see ``netmapper.ssh_profiles``). ``ScannerFactory.create`` sets it on
-    the instance after construction, so scanner classes with their own
+    SSH profile: ``ssh_profile`` is the switch's stored value: ``default``,
+    ``strict``, ``compat``, ``legacy`` or ``telnet`` (see
+    ``netmapper.ssh_profiles``). ``ScannerFactory.create`` sets it on the
+    instance after construction, so scanner classes with their own
     ``__init__`` signature keep working. SSH scanners pass it to
-    ``open_netmiko``, which applies it.
+    ``open_netmiko``, which resolves ``default`` to the global default and
+    applies it. With ``legacy`` the connection is an asyncssh adapter with
+    the same ``send_command`` API.
     """
 
-    # Class default; ScannerFactory.create sets the switch's value.
-    ssh_profile: str = "strict"
+    # Class default (follow the global default); ScannerFactory.create sets
+    # the switch's value.
+    ssh_profile: str = "default"
 
     def __init__(
         self,
