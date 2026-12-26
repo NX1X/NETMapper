@@ -32,7 +32,7 @@ repos:
       - id: ruff
         args: ["--fix"]
   - repo: https://github.com/psf/black
-    rev: 26.5.1
+    rev: 26.10.1
     hooks:
       # No files filter: every Python file in the repository, not just
       # backend/. Files outside backend/ drifted while it was limited to
