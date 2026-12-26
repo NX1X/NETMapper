@@ -2735,12 +2735,13 @@ def _run_scan_inner(
     # credentials, management VLAN down) or was left out of a partial scan
     # would make all of its devices "offline", and if every switch failed,
     # seen_macs would be empty and the whole inventory would go offline at
-    # once. Devices with no switch_id (legacy rows) are judged only when no
-    # switch failed.
+    # once. Devices with no switch_id (legacy rows) are judged only by a
+    # scan of all active switches in which no switch failed: a partial scan
+    # cannot tell where such a device was.
     db.flush()
 
     judged: ColumnElement[bool] = Device.switch_id.in_(scanned_ok_switch_ids)
-    if not any_switch_failed:
+    if not any_switch_failed and not history.switch_ids:
         judged = or_(judged, Device.switch_id.is_(None))
     missing_actives = (
         db.query(Device)
@@ -15558,6 +15559,11 @@ async def reset_password(
 # considered "in scan X" if there is a DeviceObservation with scan_id == X.
 # Added = in B not A; Removed = in A not B; Moved = in both but
 # (switch_id, port) differs.  No side-effects; requires devices:read.
+#
+# A scan with a scope (``scan_history.switch_ids``) only looked at those
+# switches. A device seen on a switch outside the other scan's scope is
+# neither added nor removed: the other scan did not look there. Such rows
+# are counted in ``out_of_scope_count``.
 # ---------------------------------------------------------------------------
 
 
@@ -15593,6 +15599,8 @@ class ScanDiffSummary(BaseModel):
     id: int
     started_at: Optional[datetime] = None
     switch_count: Optional[int] = None
+    # The switches in scope (sorted ids), or None for all active switches.
+    switch_ids: Optional[List[int]] = None
 
 
 class ScanDiffResponse(BaseModel):
@@ -15604,6 +15612,9 @@ class ScanDiffResponse(BaseModel):
     removed: List[ScanDiffDeviceEntry] = []
     moved: List[ScanDiffMovedEntry] = []
     unchanged_count: int = 0
+    # Devices seen in one scan on a switch outside the other scan's scope.
+    # They are not listed as added or removed.
+    out_of_scope_count: int = 0
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -15682,8 +15693,21 @@ def get_scan_diff(
     macs_a = set(map_a.keys())
     macs_b = set(map_b.keys())
 
-    added_macs = macs_b - macs_a
-    removed_macs = macs_a - macs_b
+    scope_a = _scan_scope(hist_a.switch_ids)
+    scope_b = _scan_scope(hist_b.switch_ids)
+
+    def _in_scope(obs, scope: Optional[List[int]]) -> bool:
+        # No scope = all switches. A row without a switch (an offline
+        # event) is kept: the offline pass judged it in its own scan.
+        return scope is None or obs.switch_id is None or obs.switch_id in scope
+
+    candidates_added = macs_b - macs_a
+    candidates_removed = macs_a - macs_b
+    added_macs = {m for m in candidates_added if _in_scope(map_b[m], scope_a)}
+    removed_macs = {m for m in candidates_removed if _in_scope(map_a[m], scope_b)}
+    out_of_scope_count = (len(candidates_added) - len(added_macs)) + (
+        len(candidates_removed) - len(removed_macs)
+    )
     common_macs = macs_a & macs_b
 
     added: List[ScanDiffDeviceEntry] = []
@@ -15738,16 +15762,19 @@ def get_scan_diff(
             id=hist_a.scan_id,
             started_at=hist_a.started_at,
             switch_count=hist_a.switch_count,
+            switch_ids=scope_a,
         ),
         scan_b=ScanDiffSummary(
             id=hist_b.scan_id,
             started_at=hist_b.started_at,
             switch_count=hist_b.switch_count,
+            switch_ids=scope_b,
         ),
         added=added,
         removed=removed,
         moved=moved,
         unchanged_count=unchanged_count,
+        out_of_scope_count=out_of_scope_count,
     )
 
 
