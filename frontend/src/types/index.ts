@@ -268,10 +268,35 @@ export type DeviceKind =
 
 /**
  * Per-switch SSH profile (backend netmapper/ssh_profiles.py):
- * strict (default) removes CBC ciphers and MD5/SHA1 MACs; compat keeps
- * the full default list for older switches; telnet connects in clear text.
+ * default (the default) follows the global setting ssh_profile_default;
+ * strict removes CBC ciphers and MD5/SHA1 MACs; compat keeps the full
+ * default list for older switches; legacy (asyncssh) also allows SHA-1 key
+ * exchange, ssh-rsa and DSA host keys; telnet connects in clear text.
  */
-export type SshProfile = 'strict' | 'compat' | 'telnet';
+export type SshProfile = 'default' | 'strict' | 'compat' | 'legacy' | 'telnet';
+
+/** Values the global default SSH profile may take (no telnet). */
+export type GlobalSshProfile = 'strict' | 'compat' | 'legacy';
+
+/** GET /switches/ssh-profile. */
+export interface SshProfileDefaults {
+  default: GlobalSshProfile;
+  legacy_device_types: string[];
+  telnet_device_types: string[];
+}
+
+/** POST /switches/ssh-profile. Telnet is set per switch only. */
+export interface BulkSshProfileInput {
+  switch_ids: number[];
+  ssh_profile: Exclude<SshProfile, 'telnet'>;
+}
+
+export interface BulkSshProfileResponse {
+  ssh_profile: SshProfile;
+  updated: number[];
+  unchanged: number[];
+  not_found: number[];
+}
 
 export interface Switch {
   id: number;
@@ -291,8 +316,13 @@ export interface Switch {
   // SSH key auth
   auth_method: 'password' | 'ssh_key';
   has_ssh_key: boolean;
-  /** SSH profile. Missing on servers older than 0.4.0 (treat as strict). */
+  /** SSH profile as stored. Missing on servers older than 0.4.0 (treat as strict). */
   ssh_profile?: SshProfile;
+  /**
+   * The profile a scan uses now: "default" resolved to the global default.
+   * Missing on servers older than 0.4.0.
+   */
+  ssh_profile_effective?: Exclude<SshProfile, 'default'>;
   // Credential rotation tracking
   credentials_rotated_at?: string | null;
   // VLAN heatmap (per-switch device counts grouped by VLAN id)

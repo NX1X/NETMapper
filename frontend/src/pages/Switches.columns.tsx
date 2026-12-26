@@ -155,10 +155,14 @@ function buildSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
             </Typography>
           );
         }
-        // A non-strict SSH profile shows a warning chip next to the auth hint.
+        // A non-strict effective SSH profile ("default" resolved by the
+        // server) shows a warning chip next to the auth hint.
+        const profile =
+          params.row.ssh_profile_effective ??
+          (params.row.ssh_profile === 'default' ? undefined : params.row.ssh_profile);
         return (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, height: '100%' }}>
-            <SshProfileChip profile={params.row.ssh_profile} />
+            <SshProfileChip profile={profile} />
             {auth}
           </Box>
         );
