@@ -41,6 +41,11 @@ export interface SwitchColumnCallbacks {
   canWrite?: boolean;
 }
 
+/** "model, firmware" from the last successful scan, or '' when neither is known. */
+export function switchFirmwareText(row: Pick<Switch, 'model' | 'version'>): string {
+  return [row.model, row.version].filter(Boolean).join(', ');
+}
+
 export function makeSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
   const columns = buildSwitchColumns(cb);
   return cb.canWrite === false ? columns.filter((c) => c.field !== 'actions') : columns;
@@ -108,30 +113,13 @@ function buildSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
       minWidth: 180,
       filterable: true,
       renderCell: (params) => {
+        // Model and firmware from the last successful scan show as a second
+        // line in this cell, not as an extra column, so the grid keeps its
+        // width and the Actions column stays in view.
+        const row = params.row as Switch;
         const deviceType = DEVICE_TYPES.find((dt) => dt.value === params.value);
         const label = deviceType?.label || (params.value as string) || '-';
-        return <TruncatedCell value={label} />;
-      },
-    },
-    {
-      // Model and firmware from the last successful scan, in one column so
-      // the grid still fits a 1600 px window. Sorts and filters on
-      // "model firmware".
-      field: 'version',
-      headerName: 'Model / Firmware',
-      width: 190,
-      filterable: true,
-      valueGetter: (_value: unknown, row: Switch) =>
-        [row.model, row.version].filter(Boolean).join(' '),
-      renderCell: (params) => {
-        const row = params.row as Switch;
-        if (!row.model && !row.version) {
-          return (
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              Not read yet
-            </Typography>
-          );
-        }
+        const firmware = switchFirmwareText(row);
         return (
           <Box
             sx={{
@@ -142,11 +130,16 @@ function buildSwitchColumns(cb: SwitchColumnCallbacks): GridColDef<Switch>[] {
               minWidth: 0,
               lineHeight: 1.3,
             }}
-            data-testid={`switch-firmware-${row.id}`}
           >
-            <TruncatedCell value={row.model ?? '-'} />
-            <Typography variant="caption" sx={{ color: 'text.secondary' }} noWrap>
-              {row.version ?? '-'}
+            <TruncatedCell value={label} />
+            <Typography
+              variant="caption"
+              sx={{ color: 'text.secondary' }}
+              noWrap
+              title={firmware || undefined}
+              data-testid={`switch-firmware-${row.id}`}
+            >
+              {firmware || 'Model and firmware not read yet'}
             </Typography>
           </Box>
         );

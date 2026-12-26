@@ -12,8 +12,8 @@ version number means and how deprecations work.
 
 ### Added
 - **Firmware and OS versions for switches, neighbors and devices.** Switches
-  show their model and firmware in a new **Model / Firmware** column and on
-  the switch detail page. SSH scans read them with the vendor's version
+  show their model and firmware under the device type in the switch list and
+  on the switch detail page. SSH scans read them with the vendor's version
   command: new parsers for Cisco IOS and IOS-XE, NX-OS, Junos, AOS-S,
   ProCurve, AOS-CX, EXOS and Dell OS10; better Comware (newer models, release
   number kept) and SR Linux (`show version`) parsers. Before this, the scan

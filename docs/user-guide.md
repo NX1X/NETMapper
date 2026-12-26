@@ -42,8 +42,9 @@ Credentials are stored encrypted. The first switch is also part of
 
 ### Model and firmware
 
-The **Model / Firmware** column shows what the last successful scan read
-from the switch. "Not read yet" means no scan has read it so far.
+The second line of the **Device Type** cell shows the model and firmware
+that the last successful scan read from the switch. "Model and firmware not
+read yet" means no scan has read them so far.
 
 - SSH switches: the scan runs the vendor's version command, for example
   `show version` (Cisco IOS and IOS-XE, NX-OS, Junos, Dell OS10, SR Linux,
