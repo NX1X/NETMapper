@@ -21,9 +21,8 @@ version number means and how deprecations work.
   into wrong neighbor rows. For both, the platform (model) and software
   version are parsed from the description on a best-effort basis; when no
   model can be read, the platform shows the description text. The SNMP
-  mock reports a neighbor description, so demo mode shows a version. Other
-  SSH scanners do not collect LLDP neighbors yet. No migration, no
-  credential rotation and no re-deploy are needed.
+  mock reports a neighbor description, so demo mode shows a version. No
+  migration, no credential rotation and no re-deploy are needed.
 - **LLDP neighbors from seven more SSH scanners.** Cisco IOS / IOS-XE,
   Cisco NX-OS, Juniper Junos, Aruba AOS-CX, Aruba AOS-Switch and HP
   ProCurve (one shared parser), Dell OS10 and Extreme EXOS scans now read
@@ -38,9 +37,66 @@ version number means and how deprecations work.
   same form as in the MAC table. LLDP reads wait up to 60 seconds, also
   over the `legacy` and `telnet` profiles. The parsers are tested with
   sample output in the documented vendor formats, not on real switches
-  yet. This replaces the "Other SSH scanners do not collect LLDP neighbors
-  yet" note above. No migration, no credential rotation and no re-deploy
-  are needed.
+  yet. No migration, no credential rotation and no re-deploy are needed.
+- **Scan selected switches.** The selection bar of the Switches grid has
+  **Scan selected**: it sends the selected active switches as `switch_ids`
+  to `POST /scan`, and the progress chip in the top bar shows the scan.
+  Disabled switches in the selection are skipped. The button needs
+  `scan:trigger`, and the grid check boxes need `switches:write`.
+  `GET /scans/{a}/diff/{b}` returns `switch_ids` for each scan and a new
+  `out_of_scope_count`.
+- **Compare Scans shows the switches of each scan.** A **Switches covered**
+  line names the switches that Scan A and Scan B looked at, or shows **All
+  switches** for a full scan. A note counts the devices on switches outside
+  one of the scans, which the comparison leaves out (`out_of_scope_count`).
+
+### Changed
+- **Roadmap after 0.4.0.** 0.8.0 is now Speed. Stabilization moves to
+  0.9.x, a long phase with many tests that lasts until NETMapper is very
+  stable. A documented API for other tools joins 0.6.0, usage statistics
+  and error reports with a way to turn them off join 0.5.0, and the CLI,
+  MCP support, the SDK and the catalog become separate tools that can ship
+  before 1.0. See [ROADMAP.md](ROADMAP.md) and
+  [docs/release/versioning.md](docs/release/versioning.md).
+- **One source for the app version.** The backend reads its version from
+  `backend/netmapper/__version__.py`: the API (`/capabilities`,
+  `/admin/system`), `/metrics`, the update check, telemetry and the
+  extension loader no longer keep their own copy. The frontend reads the
+  build version from one module. `scripts/check-version.sh` now also checks
+  `__version__.py` and `frontend/package-lock.json`, and fails on any other
+  hard-coded version in `backend/netmapper` or `frontend/src`. A backend
+  test runs the check on every pull request.
+- **Topology: the mini-map moved to the top-right corner.** In the
+  bottom-right corner it covered the last node of the bottom row and the
+  heatmap legend. Fitting the view (first load, Reset layout, the Fit view
+  button) leaves more space around the graph.
+
+### Fixed
+- **No `device.new` flood after a scoped first scan or a new switch.** The
+  rule skipped only the very first successful scan. When that scan covered
+  some switches, or when a switch was added later, the next scan of the
+  other switch reported every device on it as new (up to 50 alerts per rule
+  plus a summary). Now the first successful scan that covers a switch is
+  its baseline, and devices found on it in that scan do not fire. A new
+  device on a switch with an earlier successful scan still fires. No
+  credential rotation or re-deploy is needed.
+- **A scan of some switches no longer counts as news about the others.**
+  A scan with `switch_ids` set devices with no switch (old rows) offline,
+  because they were not in the scanned MAC tables. Now only a scan of all
+  active switches with no failed switch judges them. The
+  `consecutive_missed_scans` anomaly check counted every failed scan for
+  every switch, so two failed scans of one switch flagged all switches. It
+  now counts only scans that included the switch. Compare Scans
+  (`GET /scans/{a}/diff/{b}`) listed devices on switches outside a partial
+  scan as removed or added. They are now left out and counted in
+  `out_of_scope_count`. Devices on scanned switches still go offline as
+  before. No credential rotation or re-deploy is needed.
+- **Telemetry and the diagnostics report show the real version.**
+  Telemetry and error reports sent version 0.1.0, whatever the installed
+  release. The "Send diagnostics" report also showed 0.1.0 when it could
+  not read the server version; it now shows the version of the UI build.
+- **Topology: the canvas fits the window.** At 1600 x 1000 the bottom of the
+  canvas, with the zoom controls, was below the window edge.
 
 ## [0.4.0] - 2026-12-26
 

@@ -479,6 +479,21 @@ Each scan writes audit rows with the same `scan_id` and `switch_ids`:
   and the result.
 - `scheduled_scan.run`: written when a scheduled scan ends.
 
+A scan of some switches tells NETMapper nothing about the other switches:
+
+- Only devices last seen on a switch that was scanned successfully can go
+  offline. Devices on the other switches keep their state, and no
+  `device.offline` alert fires for them.
+- A device with no switch (an old row) can go offline only in a scan of
+  all active switches in which no switch failed.
+- `arp.growth` compares only with an earlier scan of the same switches.
+- The `consecutive_missed_scans` anomaly check counts only scans that
+  included the switch.
+- `GET /scans/{a}/diff/{b}` does not list a device as added or removed
+  when it was seen on a switch outside the scope of the other scan.
+  `out_of_scope_count` counts these devices, and `scan_a.switch_ids` and
+  `scan_b.switch_ids` show each scope (`null` means all active switches).
+
 ## Tokens and rate limits
 
 Core API tokens act with the permissions of their owner: the admin who

@@ -32,6 +32,9 @@ Safety limits
   failed) are not compared.
 * ``device.new`` does not fire on the first successful scan: on that scan
   every device is new, and the user would get one alert per device.
+  The same holds per switch: the first successful scan that covers a
+  switch is its baseline (a scoped first scan, or a switch added later),
+  so the devices found on it in that scan do not fire ``device.new``.
 * ``switch.unreachable`` fires when a switch changes to failed, not on every
   failed scan of the same switch.
 * ``scan.failed`` and ``credential.decrypt_failed`` fire again only after
@@ -764,6 +767,42 @@ def _is_first_scan(db: Session, history: ScanHistory) -> bool:
     return earlier is None
 
 
+def _baseline_switch_ids(
+    db: Session,
+    scan_id: int,
+    events: Iterable["_Event"],
+    previously_ok_switch_ids: Iterable[int],
+) -> Set[int]:
+    """Switches for which this scan is their first successful covered scan.
+
+    A switch is already baselined when its last scan before this one
+    succeeded (``previously_ok_switch_ids``), or when an earlier scan left a
+    change event on it (it succeeded once, then failed). Only switches with
+    a ``device.new`` event in this scan are checked.
+    """
+    known_ok = set(previously_ok_switch_ids)
+    candidates = {
+        ev.switch_id
+        for ev in events
+        if ev.kind == "device.new"
+        and ev.switch_id is not None
+        and ev.switch_id not in known_ok
+    }
+    if not candidates:
+        return set()
+    seen_before = {
+        sid
+        for (sid,) in db.query(DeviceObservation.switch_id)
+        .filter(
+            DeviceObservation.switch_id.in_(candidates),
+            DeviceObservation.scan_id != scan_id,
+        )
+        .distinct()
+        .all()
+    }
+    return candidates - seen_before
+
+
 # ---------------------------------------------------------------------------
 # Entry points
 # ---------------------------------------------------------------------------
@@ -832,12 +871,17 @@ def evaluate_scan(
     history: ScanHistory,
     failed_switches: Optional[List[FailedSwitch]] = None,
     previous_state: Optional[Mapping[int, Mapping[str, Any]]] = None,
+    previously_ok_switch_ids: Optional[Iterable[int]] = None,
 ) -> int:
     """Check the active rules against a finished scan.
 
     Call after the scan's commit. Creates the alerts, commits, then sends
     them. Returns the number of alerts created. Raises on database errors;
     use ``run_after_scan`` for the never-raises wrapper.
+
+    ``previously_ok_switch_ids`` lists the switches whose last scan before
+    this one succeeded. When given, ``device.new`` also skips the switches
+    that this scan covers for the first time (see ``_baseline_switch_ids``).
     """
     rules = _active_rules(db)
     if not rules:
@@ -859,6 +903,22 @@ def evaluate_scan(
             "device.new rules do not fire on it",
             scan_id,
         )
+    baseline_switches: Set[int] = set()
+    if (
+        not first_scan
+        and previously_ok_switch_ids is not None
+        and any(c == "device.new" for _r, c in rules)
+    ):
+        baseline_switches = _baseline_switch_ids(
+            db, scan_id, events, previously_ok_switch_ids
+        )
+        if baseline_switches:
+            logger.info(
+                "alert_rules: scan_id=%s is the first successful scan of "
+                "switch ids %s; device.new rules do not fire for them",
+                scan_id,
+                sorted(baseline_switches),
+            )
 
     pairs: List[tuple] = []
     for rule, canonical in rules:
@@ -872,6 +932,8 @@ def evaluate_scan(
                 continue  # handled by check_offline_rules
             for ev in events:
                 if ev.kind != canonical:
+                    continue
+                if canonical == "device.new" and ev.switch_id in baseline_switches:
                     continue
                 if not _matches(
                     conds, vlan=ev.vlan, switch_id=ev.switch_id, vendor=ev.vendor

@@ -7,6 +7,8 @@
 //   4. Unchanged count footer is rendered.
 //   5. Error state with retry button.
 //   6. Retry button re-calls the diff API.
+//   7. Scope line: "All switches", switch names, ids as fallback, and the
+//      out-of-scope note.
 //
 // Uses a global fetch mock for /scan-history and vi.mock for services/api.
 
@@ -17,13 +19,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // ---------------------------------------------------------------------------
 // Hoist mocks before vi.mock() so we can reference them inside factory fns.
 // ---------------------------------------------------------------------------
-const { mockDiff } = vi.hoisted(() => ({
+const { mockDiff, mockSwitches } = vi.hoisted(() => ({
   mockDiff: vi.fn(),
+  mockSwitches: vi.fn(),
 }));
 
 vi.mock('../services/api', () => ({
   scanDiffApi: {
     diff: mockDiff,
+  },
+  switchApi: {
+    getAll: mockSwitches,
   },
 }));
 
@@ -111,6 +117,55 @@ afterEach(() => {
 describe('<ScanDiff />', () => {
   beforeEach(() => {
     setupFetchMock();
+    mockSwitches.mockResolvedValue([
+      { id: 1, name: 'sw-core', ip_address: '10.0.0.1' },
+      { id: 2, name: 'sw-access', ip_address: '10.0.0.2' },
+    ]);
+  });
+
+  it('shows "All switches" for full scans and no out-of-scope note', async () => {
+    mockDiff.mockResolvedValue(DIFF_RESULT);
+    render(<ScanDiff initialAId={10} initialBId={11} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('scan-scope-a').textContent).toContain('All switches');
+    });
+    expect(screen.getByTestId('scan-scope-b').textContent).toContain('All switches');
+    expect(screen.queryByTestId('out-of-scope-note')).toBeNull();
+  });
+
+  it('shows the covered switch names and the out-of-scope count', async () => {
+    mockDiff.mockResolvedValue({
+      ...DIFF_RESULT,
+      scan_a: { ...DIFF_RESULT.scan_a, switch_ids: [1, 7] },
+      scan_b: { ...DIFF_RESULT.scan_b, switch_ids: null },
+      out_of_scope_count: 4,
+    });
+    render(<ScanDiff initialAId={10} initialBId={11} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('scan-scope-a').textContent).toContain('sw-core');
+    });
+    // An unknown id falls back to "Switch #id".
+    expect(screen.getByTestId('scan-scope-a').textContent).toContain('Switch #7');
+    expect(screen.getByTestId('scan-scope-b').textContent).toContain('All switches');
+    expect(screen.getByTestId('out-of-scope-note').textContent).toContain(
+      '4 devices on switches outside one of the scans are left out.',
+    );
+  });
+
+  it('shows switch ids when the switch list fails to load', async () => {
+    mockSwitches.mockRejectedValue(new Error('forbidden'));
+    mockDiff.mockResolvedValue({
+      ...DIFF_RESULT,
+      scan_a: { ...DIFF_RESULT.scan_a, switch_ids: [2] },
+      out_of_scope_count: 1,
+    });
+    render(<ScanDiff initialAId={10} initialBId={11} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('scan-scope-a').textContent).toContain('Switch #2');
+    });
+    expect(screen.getByTestId('out-of-scope-note').textContent).toContain(
+      '1 device on a switch outside one of the scans is left out.',
+    );
   });
 
   it('shows empty state when no ids are selected', async () => {

@@ -4231,6 +4231,9 @@
           "moved": {
             "title": "Moved"
           },
+          "out_of_scope_count": {
+            "title": "Out Of Scope Count"
+          },
           "removed": {
             "title": "Removed"
           },
@@ -4258,6 +4261,9 @@
           },
           "switch_count": {
             "title": "Switch Count"
+          },
+          "switch_ids": {
+            "title": "Switch Ids"
           }
         },
         "required": [
