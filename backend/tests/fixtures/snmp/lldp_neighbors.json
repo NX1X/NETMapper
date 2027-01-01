@@ -4,13 +4,15 @@
     "remote_index": 1,
     "chassis_id": "00:1a:6d:01:02:03",
     "port_id": "GigabitEthernet1/0/1",
-    "system_name": "core-switch-01"
+    "system_name": "core-switch-01",
+    "system_description": "Cisco IOS Software, C2960X Software (C2960X-UNIVERSALK9-M), Version 15.2(7)E2, RELEASE SOFTWARE (fc3)"
   },
   {
     "local_port_num": 4,
     "remote_index": 1,
     "chassis_id": "00:23:5d:aa:bb:cc",
     "port_id": "TenGigabitEthernet1/0/1",
-    "system_name": "server-rack-switch"
+    "system_name": "server-rack-switch",
+    "system_description": "Aruba JL658A 6300M 24SR5 CL6 PoE 4SFP56 Swch FL.10.06.0001"
   }
 ]
