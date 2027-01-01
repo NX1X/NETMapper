@@ -131,6 +131,19 @@ them from the live database and updates every 30 seconds.
 - **Alerts**: alerts per day, by severity and by type, and the mean time to
   acknowledge.
 
+## Compare Scans
+
+The Compare Scans page (`#/scan-diff`) shows what changed between two scans.
+Pick **Scan A** and **Scan B**. The page then lists the added, removed and
+moved devices, and counts the unchanged devices.
+
+- **Switches covered** shows which switches each scan looked at. A full scan
+  shows **All switches**. A scan of some switches shows their names.
+- A scan of some switches does not look at the other switches. A device on a
+  switch outside one of the two scans is not listed as added or removed. A
+  note counts these devices, for example "4 devices on switches outside one
+  of the scans are left out".
+
 ## Alerts
 
 The Alerts page lists the alerts that the alert rules raised, for example a
@@ -171,6 +184,11 @@ alert goes.
 - Supported types: new device, device offline, device back online, device
   moved to another switch, device moved to another port, IP address changed,
   scan failed, switch unreachable and stored credentials that do not decrypt.
+- A new device rule does not fire on the first successful scan of a switch.
+  On that scan every device on the switch is new. This also holds for a
+  switch that a scan covers for the first time: a switch added later, or a
+  switch left out of the first scan. A device that is new on a switch with
+  an earlier successful scan still fires.
 - Conditions narrow a rule: `vlans`, `switch_ids`, `vendor` and, for offline
   devices, `minutes_offline`. See [Alert rules](alerts.md#alert-rules).
 - A rule with a type that NETMapper does not support never fires. The rules

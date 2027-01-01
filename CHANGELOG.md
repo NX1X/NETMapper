@@ -18,8 +18,20 @@ version number means and how deprecations work.
   `scan:trigger`, and the grid check boxes need `switches:write`.
   `GET /scans/{a}/diff/{b}` returns `switch_ids` for each scan and a new
   `out_of_scope_count`.
+- **Compare Scans shows the switches of each scan.** A **Switches covered**
+  line names the switches that Scan A and Scan B looked at, or shows **All
+  switches** for a full scan. A note counts the devices on switches outside
+  one of the scans, which the comparison leaves out (`out_of_scope_count`).
 
 ### Fixed
+- **No `device.new` flood after a scoped first scan or a new switch.** The
+  rule skipped only the very first successful scan. When that scan covered
+  some switches, or when a switch was added later, the next scan of the
+  other switch reported every device on it as new (up to 50 alerts per rule
+  plus a summary). Now the first successful scan that covers a switch is
+  its baseline, and devices found on it in that scan do not fire. A new
+  device on a switch with an earlier successful scan still fires. No
+  credential rotation or re-deploy is needed.
 - **A scan of some switches no longer counts as news about the others.**
   A scan with `switch_ids` set devices with no switch (old rows) offline,
   because they were not in the scanned MAC tables. Now only a scan of all
