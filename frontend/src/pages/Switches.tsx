@@ -88,12 +88,16 @@ import { MONO_CLASS } from '../theme/tokens';
 import { PrintButton } from '../components/print/PrintButton';
 import { PrintTable } from '../components/print/PrintTable';
 import { SWITCH_PRINT_COLUMNS } from '../components/print/printColumns';
+import type { StartScanOptions } from '../hooks/useStartScan';
 
 interface SwitchesProps {
   /** Whether a scan is currently in-flight (controls button disabled state). */
   scanning: boolean;
-  /** Start a network scan. Provided by App.tsx from the global useStartScan instance. */
-  handleScan: () => Promise<void>;
+  /**
+   * Start a network scan, or a scan of options.switchIds only. Provided by
+   * App.tsx from the global useStartScan instance (AppBar progress chip).
+   */
+  handleScan: (options?: StartScanOptions) => Promise<void>;
   /** Optional callback to open the per-switch detail page. */
   onNavigateToDetail?: (switchId: number) => void;
   /** Offers "Trust and retry" when adding a switch is refused by its host key. */
@@ -170,6 +174,16 @@ export const Switches: React.FC<SwitchesProps> = ({
   const selectedRowIds: number[] = selectionModel.type === 'include'
     ? Array.from(selectionModel.ids).filter((id): id is number => typeof id === 'number')
     : [];
+  // "Scan selected" sends only active switches: POST /scan refuses a
+  // disabled switch with 400.
+  const selectedActiveIds: number[] = (switches ?? [])
+    .filter((sw) => sw.is_active && selectedRowIds.includes(sw.id))
+    .map((sw) => sw.id);
+  const selectedDisabledCount = selectedRowIds.length - selectedActiveIds.length;
+  const handleScanSelected = () => {
+    if (selectedActiveIds.length === 0) return;
+    void handleScan({ switchIds: selectedActiveIds });
+  };
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [tourActive, setTourActive] = useState(false);
@@ -650,7 +664,7 @@ export const Switches: React.FC<SwitchesProps> = ({
                   variant="contained"
                   color="primary"
                   startIcon={scanning ? <CircularProgress size={20} color="inherit" /> : <ScanIcon />}
-                  onClick={handleScan}
+                  onClick={() => void handleScan()}
                   disabled={scanning}
                 >
                   {scanning ? 'Scanning...' : 'Start Scan'}
@@ -738,6 +752,31 @@ export const Switches: React.FC<SwitchesProps> = ({
             }}>
             {selectedRowIds.length} switch{selectedRowIds.length !== 1 ? 'es' : ''} selected
           </Typography>
+          {canScan && (
+            <Tooltip
+              title={
+                selectedActiveIds.length === 0
+                  ? 'Disabled switches cannot be scanned'
+                  : selectedDisabledCount > 0
+                    ? `Scan the ${selectedActiveIds.length} active selected switch${selectedActiveIds.length !== 1 ? 'es' : ''} now. Disabled switches are skipped.`
+                    : 'Scan only the selected switches now'
+              }
+            >
+              <span>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="primary"
+                  startIcon={scanning ? <CircularProgress size={16} color="inherit" /> : <ScanIcon />}
+                  onClick={handleScanSelected}
+                  disabled={scanning || rotating || selectedActiveIds.length === 0}
+                  aria-label="Scan selected switches"
+                >
+                  Scan selected
+                </Button>
+              </span>
+            </Tooltip>
+          )}
           <Tooltip title="Record that credentials were rotated on the selected switches now">
             <Button
               size="small"

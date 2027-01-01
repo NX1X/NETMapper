@@ -46,6 +46,8 @@ import { signInCardSx, signInHeroColors, signInHeroSx } from '../components/sign
 import { WEBSITE_URL, supportHref, supportLabel } from '../branding';
 import { WELCOME_GUIDE_LINKS } from '../data/page-help';
 import type { TotpRequiredResponse } from '../types';
+// Footer build identity ('dev' for a local build without a release version).
+import { APP_VERSION } from '../appVersion';
 
 interface LoginProps {
   onAuthenticated: () => void;
@@ -69,10 +71,6 @@ const FEATURE_BULLETS: string[] = [
   'Change-event history per device with LLDP/CDP topology',
   'Built-in alerting with email / Slack / Teams / webhooks',
 ];
-
-// Footer build identity: VITE_APP_VERSION is injected at build time when
-// set; we fall back to a sensible label so dev builds don't show "undefined".
-const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || 'dev';
 
 // Type guard: a successful login vs a "totp_required" challenge response.
 // The backend sets login_state="totp_required" when the account has 2FA

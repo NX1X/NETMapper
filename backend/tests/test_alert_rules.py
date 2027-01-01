@@ -214,6 +214,61 @@ class TestDeviceRules:
         _scan(test_db, {"10.0.0.1": [_dev("aa:00:00:00:00:01")]})
         assert _alerts(test_db, rid) == []
 
+    def test_scoped_first_scan_then_full_scan_does_not_flood(self, test_db):
+        a = _switch(test_db, "SW-A", "10.0.0.1")
+        _switch(test_db, "SW-B", "10.0.0.2")
+        rid = _rule(test_db, "device.new")
+        on_a = [_dev("aa:00:00:00:00:01")]
+        on_b = [_dev(f"bb:00:00:00:00:{i:02x}") for i in range(1, 6)]
+
+        # First scan ever covers SW-A only.
+        _scan(test_db, {"10.0.0.1": on_a}, switch_ids=[a])
+        assert _alerts(test_db, rid) == []
+
+        # The first full scan is SW-B's baseline: its devices do not fire.
+        _scan(test_db, {"10.0.0.1": on_a, "10.0.0.2": on_b})
+        assert _alerts(test_db, rid) == []
+
+        # Later, a really new device on SW-B fires.
+        _scan(
+            test_db,
+            {"10.0.0.1": on_a, "10.0.0.2": on_b + [_dev("bb:00:00:00:00:99")]},
+        )
+        alerts = _alerts(test_db, rid)
+        assert [x.context["mac_address"] for x in alerts] == ["bb:00:00:00:00:99"]
+
+    def test_switch_added_later_is_baselined_on_its_first_scan(self, test_db):
+        _switch(test_db, "SW-A", "10.0.0.1")
+        _seed(test_db, [_dev("aa:00:00:00:00:01")])
+        rid = _rule(test_db, "device.new")
+
+        _switch(test_db, "SW-B", "10.0.0.2")
+        on_b = [_dev(f"bb:00:00:00:00:{i:02x}") for i in range(1, 4)]
+        _scan(
+            test_db,
+            {
+                "10.0.0.1": [_dev("aa:00:00:00:00:01"), _dev("aa:00:00:00:00:02")],
+                "10.0.0.2": on_b,
+            },
+        )
+        # Only the new device on the baselined SW-A fires.
+        alerts = _alerts(test_db, rid)
+        assert [x.context["mac_address"] for x in alerts] == ["aa:00:00:00:00:02"]
+
+    def test_switch_that_failed_after_its_baseline_still_fires(self, test_db):
+        _switch(test_db, "SW-A", "10.0.0.1")
+        _switch(test_db, "SW-B", "10.0.0.2")
+        rid = _rule(test_db, "device.new")
+        on_b = [_dev("bb:00:00:00:00:01")]
+        _scan(test_db, {"10.0.0.1": [], "10.0.0.2": on_b})
+        _scan(test_db, {"10.0.0.2": ScannerError("Could not connect")})
+        assert _alerts(test_db, rid) == []
+
+        # SW-B's last scan failed, but it had a baseline scan before.
+        _scan(test_db, {"10.0.0.2": on_b + [_dev("bb:00:00:00:00:02")]})
+        alerts = _alerts(test_db, rid)
+        assert [x.context["mac_address"] for x in alerts] == ["bb:00:00:00:00:02"]
+
     def test_new_device_fires_and_dispatches_to_rule_channels(
         self, test_db, dispatch_mock
     ):

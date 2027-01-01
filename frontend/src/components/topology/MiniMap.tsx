@@ -1,6 +1,9 @@
 // MiniMap - thin wrapper around react-flow's built-in MiniMap component.
 //
-// Default-visible in the bottom-right corner of the canvas.
+// Default-visible in the top-right corner of the canvas. The tree layout
+// puts the root alone at the top and the widest row at the bottom, so the
+// top-right corner is the one least likely to hold a node. It also keeps
+// clear of the heatmap legend (bottom-right).
 // Toggleable via a settings icon button (stored in local component state).
 // The wrapper exists so Topology.tsx can replace its inline MiniMap usage
 // with this component and easily extend the toggle behaviour in the future.
@@ -55,8 +58,9 @@ export const TopologyMiniMap: React.FC<TopologyMiniMapProps> = ({ nodeColor }) =
           maskColor={nm.mode === 'dark' ? 'rgba(20, 24, 30, 0.6)' : 'rgba(247, 244, 238, 0.6)'}
           pannable
           zoomable
+          position="top-right"
           style={{
-            bottom: 48,
+            top: 10,
             right: 10,
             background: nm.surfaceRaised,
             border: `1px solid ${nm.border}`,

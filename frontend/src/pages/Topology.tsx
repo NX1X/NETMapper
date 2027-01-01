@@ -140,6 +140,12 @@ const edgeTypes: EdgeTypes = {
   portEdge: PortEdge,
 };
 
+// Space around the graph when the view fits it (first render, first links,
+// Reset layout and the Fit view button). React Flow adds this fraction of
+// the graph size, so the outer nodes keep clear of the zoom controls and
+// the canvas edge.
+const FIT_VIEW_PADDING = 0.25;
+
 // ---------------------------------------------------------------------------
 // Search/filter helpers
 // ---------------------------------------------------------------------------
@@ -367,7 +373,7 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
     if (!hadLinksRef.current && e.length > 0) {
       hadLinksRef.current = true;
       if (pinnedRef.current.size === 0) {
-        window.requestAnimationFrame(() => fitView({ padding: 0.15, duration: 300 }));
+        window.requestAnimationFrame(() => fitView({ padding: FIT_VIEW_PADDING, duration: 300 }));
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -381,7 +387,7 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
       const selected = new Set(prev.filter((p) => p.selected).map((p) => p.id));
       return n.map((node) => (selected.has(node.id) ? { ...node, selected: true } : node));
     });
-    window.requestAnimationFrame(() => fitView({ padding: 0.15, duration: 300 }));
+    window.requestAnimationFrame(() => fitView({ padding: FIT_VIEW_PADDING, duration: 300 }));
   }, [switches, neighbors, setNodes, fitView]);
 
   // ---------------------------------------------------------------------------
@@ -694,7 +700,7 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
   }, [followingMac, nodes, setCenter]);
 
   const handleFitView = useCallback(() => {
-    fitView({ padding: 0.1, duration: 400 });
+    fitView({ padding: FIT_VIEW_PADDING, duration: 400 });
   }, [fitView]);
 
   const handlePathFound = useCallback((path: PathHop[] | null) => {
@@ -882,7 +888,11 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
       </p>
       <Box
         sx={{
-          height: 'calc(100vh - 290px)',
+          // The toolbar, legend and filters above take about 330 px at
+          // 1600 x 1000; 290 px pushed the bottom edge (and the zoom
+          // controls) below the window.
+          height: 'calc(100vh - 340px)',
+          minHeight: 420,
           width: '100%',
           position: 'relative',
           background: nm.surface,
@@ -910,7 +920,7 @@ const TopologyInner: React.FC<TopologyInnerProps> = ({
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           fitView
-          fitViewOptions={{ padding: 0.15 }}
+          fitViewOptions={{ padding: FIT_VIEW_PADDING }}
           minZoom={0.2}
           maxZoom={2}
           deleteKeyCode={null}
