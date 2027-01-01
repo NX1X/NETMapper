@@ -15,8 +15,40 @@ from netmapper.exceptions import SshAlgorithmError
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
+from .lldp_text import neighbors_from_blocks, parse_key_value_blocks, run_lldp_command
 
 logger = logging.getLogger(__name__)
+
+# ``show lldp neighbors detail`` keys (lower case) -> neighbour field. The
+# OS10 system description goes on over several "Key: value" looking lines
+# ("OS Version: 10.5.1.0."), so every key that may follow it is listed here.
+_LLDP_KEYS = {
+    "local port id": "local_port",
+    "remote chassis id": "chassis_id",
+    "remote port id": "port_id",
+    "remote port description": "port_descr",
+    "remote system name": "system_name",
+    "remote system desc": "system_descr",
+    "remote system description": "system_descr",
+    "remote management address (ipv4)": "mgmt_address",
+    "remote management address": "mgmt_address",
+    "remote system capabilities": "caps_supported",
+    "remote enabled capabilities": "caps_enabled",
+    "enabled system capabilities": "caps_enabled",
+    "remote chassis id subtype": None,
+    "remote port subtype": None,
+    "locally assigned remote neighbor index": None,
+    "remote ttl": None,
+    "information valid for next": None,
+    "time since last information change of this neighbor": None,
+    "remote max frame size": None,
+    "remote port vlan id": None,
+    "remote management address (ipv6)": None,
+    "remote aggregation status": None,
+    "remote mtu": None,
+    "auto-negotiation supported": None,
+    "auto-negotiation enabled": None,
+}
 
 
 class DellOS10Scanner(BaseScanner):
@@ -98,6 +130,52 @@ class DellOS10Scanner(BaseScanner):
         except Exception as e:
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
+
+    def get_lldp_neighbors(self) -> List[Dict]:
+        """LLDP neighbours from ``show lldp neighbors detail`` (one command)."""
+        if not self.connection:
+            logger.error("❌ Not connected to switch")
+            return []
+        try:
+            output = run_lldp_command(self.connection, "show lldp neighbors detail")
+            neighbors = self._parse_lldp_detail(output)
+            logger.info(f"✅ Found {len(neighbors)} LLDP neighbours")
+            return neighbors
+        except Exception as e:  # noqa: BLE001 - neighbours are best-effort
+            logger.error(f"❌ Failed to get LLDP neighbours: {str(e)}")
+            return []
+
+    def _parse_lldp_detail(self, output: str) -> List[Dict]:
+        """Parse Dell OS10 ``show lldp neighbors detail``.
+
+        Sample (Dell OS10 documentation format). Blocks end with a row of
+        dashes; the system description spans several lines:
+
+            Remote Chassis ID Subtype: Mac address (4)
+            Remote Chassis ID: 90:b1:1c:f4:a5:23
+            Remote Port Subtype: Interface name (5)
+            Remote Port ID: ethernet1/1/3
+            Remote Port Description: ethernet1/1/3
+            Local Port ID: ethernet1/1/1
+            Locally assigned remote Neighbor Index: 1
+            Remote TTL: 120
+            Remote System Name: os10-leaf-02
+            Remote System Desc: Dell EMC Networking OS10-Enterprise.
+            Copyright (c) 1999-2020 by Dell Inc. All Rights Reserved.
+            System Description: OS10 Enterprise.
+            OS Version: 10.5.1.0.
+            System Type: S4148F-ON
+            Remote System Capabilities: Router, Bridge
+            Remote Management Address (IPv4): 10.11.69.22
+            --------------------------------------------------------------------
+
+        The local port ("ethernet1/1/1") has the same form as in the MAC
+        table.
+        """
+        blocks = parse_key_value_blocks(
+            output, _LLDP_KEYS, record_keys=("local_port", "chassis_id")
+        )
+        return neighbors_from_blocks(blocks)
 
     def get_device_info(self) -> Dict:
         """System type and OS10 version from ``show version``.

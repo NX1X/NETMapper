@@ -15,8 +15,31 @@ from netmapper.exceptions import SshAlgorithmError
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
+from .lldp_text import neighbors_from_blocks, parse_key_value_blocks, run_lldp_command
 
 logger = logging.getLogger(__name__)
+
+# ``show lldp neighbor-info detail`` keys (lower case) -> neighbour field.
+# AOS-CX releases name the system fields "System-*" or "Chassis-*".
+_LLDP_KEYS = {
+    "port": "local_port",
+    "neighbor chassis-id": "chassis_id",
+    "neighbor port-id": "port_id",
+    "neighbor port-desc": "port_descr",
+    "neighbor system-name": "system_name",
+    "neighbor chassis-name": "system_name",
+    "neighbor system-description": "system_descr",
+    "neighbor chassis-description": "system_descr",
+    "neighbor management-address": "mgmt_address",
+    "chassis capabilities enabled": "caps_enabled",
+    "chassis capabilities available": "caps_supported",
+    "neighbor entries": None,
+    "neighbor entries deleted": None,
+    "neighbor entries dropped": None,
+    "neighbor entries aged-out": None,
+    "neighbor port vlan id": None,
+    "ttl": None,
+}
 
 
 class ArubaAOSCXScanner(BaseScanner):
@@ -126,6 +149,49 @@ class ArubaAOSCXScanner(BaseScanner):
         except Exception as e:
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
+
+    def get_lldp_neighbors(self) -> List[Dict]:
+        """LLDP neighbours from ``show lldp neighbor-info detail`` (one command)."""
+        if not self.connection:
+            logger.error("❌ Not connected to switch")
+            return []
+        try:
+            output = run_lldp_command(self.connection, "show lldp neighbor-info detail")
+            neighbors = self._parse_lldp_detail(output)
+            logger.info(f"✅ Found {len(neighbors)} LLDP neighbours")
+            return neighbors
+        except Exception as e:  # noqa: BLE001 - neighbours are best-effort
+            logger.error(f"❌ Failed to get LLDP neighbours: {str(e)}")
+            return []
+
+    def _parse_lldp_detail(self, output: str) -> List[Dict]:
+        """Parse AOS-CX ``show lldp neighbor-info detail``.
+
+        Sample (Aruba AOS-CX documentation format). One section per port;
+        a port with several neighbours repeats the neighbour lines:
+
+            Port                           : 1/1/1
+            Neighbor Entries               : 1
+            Neighbor System-Name           : sw-core
+            Neighbor System-Description    : Aruba JL658A 6300M 24SR5 CL6 PoE 4SFP56 Swch FL.10.06.0001
+            Neighbor Chassis-ID            : 88:3a:30:aa:bb:cc
+            Neighbor Management-Address    : 10.0.0.2
+            Chassis Capabilities Available : Bridge, Router
+            Chassis Capabilities Enabled   : Bridge, Router
+            Neighbor Port-ID               : 1/1/49
+            Neighbor Port-Desc             : 1/1/49
+            TTL                            : 120
+            --------------------------------------------------------------
+
+        The local port ("1/1/1") has the same form as in the MAC table.
+        """
+        blocks = parse_key_value_blocks(
+            output,
+            _LLDP_KEYS,
+            record_keys=("chassis_id", "system_name", "port_id"),
+            context_keys=("local_port",),
+        )
+        return neighbors_from_blocks(blocks)
 
     def get_device_info(self) -> Dict:
         """Hostname, product name and AOS-CX version from ``show system``."""

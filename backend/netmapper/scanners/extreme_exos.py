@@ -15,8 +15,36 @@ from netmapper.exceptions import SshAlgorithmError
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
+from .lldp_text import neighbors_from_blocks, parse_key_value_blocks, run_lldp_command
 
 logger = logging.getLogger(__name__)
+
+# "LLDP Port 1:1 detected 2 neighbors"
+_EXOS_PORT_RE = re.compile(r"^\s*LLDP Port\s+(\S+)\s+detected\b", re.IGNORECASE)
+
+# ``show lldp neighbors detailed`` keys (lower case) -> neighbour field.
+_LLDP_KEYS = {
+    "lldp port": "local_port",
+    "neighbor": "_neighbor",
+    "chassis id": "chassis_id",
+    "port id": "port_id",
+    "port description": "port_descr",
+    "system name": "system_name",
+    "system description": "system_descr",
+    "system capabilities": "caps_supported",
+    "enabled capabilities": "caps_enabled",
+    "management address": "mgmt_address",
+    "chassis id type": None,
+    "port id type": None,
+    "time to live": None,
+    "management address subtype": None,
+    "interface number subtype": None,
+    "interface number": None,
+    "object id string": None,
+    "ieee802.1 port vlan id": None,
+    "ieee802.3 mac/phy configuration/status": None,
+    "ieee802.3 maximum frame size": None,
+}
 
 
 class ExtremeEXOSScanner(BaseScanner):
@@ -101,6 +129,64 @@ class ExtremeEXOSScanner(BaseScanner):
         except Exception as e:
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
+
+    def get_lldp_neighbors(self) -> List[Dict]:
+        """LLDP neighbours from ``show lldp neighbors detailed`` (one command)."""
+        if not self.connection:
+            logger.error("❌ Not connected to switch")
+            return []
+        try:
+            output = run_lldp_command(self.connection, "show lldp neighbors detailed")
+            neighbors = self._parse_lldp_detail(output)
+            logger.info(f"✅ Found {len(neighbors)} LLDP neighbours")
+            return neighbors
+        except Exception as e:  # noqa: BLE001 - neighbours are best-effort
+            logger.error(f"❌ Failed to get LLDP neighbours: {str(e)}")
+            return []
+
+    def _parse_lldp_detail(self, output: str) -> List[Dict]:
+        """Parse EXOS ``show lldp neighbors detailed``.
+
+        Sample (Extreme EXOS documentation format):
+
+            -----------------------------------------------------------------
+            LLDP Port 1 detected 1 neighbor
+              Neighbor: 00:04:96:51:EB:6E/1, age 21 seconds
+                - Chassis ID type: MAC address (4); Chassis ID: 00:04:96:51:EB:6E
+                - Port ID type: ifName (5); Port ID: "1:1"
+                - Time To Live: 120 seconds
+                - Port Description: "X460G2-48t Port 1"
+                - System Name: "exos-core"
+                - System Description: "ExtremeXOS (X460G2-48t-10G4) version 30.2.1.8 30.2.1.8 by release-manager"
+                - System Capabilities : "Bridge, Router"
+                  Enabled Capabilities: "Bridge, Router"
+                - Management Address Subtype: IPv4 (1)
+                  Management Address        : 10.0.0.1
+
+        The "LLDP Port" line names the local port for the neighbours under
+        it, in the same form as the MAC table ("1" or "1:1" on a stack).
+        Values lose their quotes.
+        """
+        lines: List[str] = []
+        for raw in (output or "").replace("\r", "").split("\n"):
+            port = _EXOS_PORT_RE.match(raw)
+            if port:
+                lines.append(f"LLDP Port: {port.group(1)}")
+            elif "ID type:" in raw:
+                # "Chassis ID type: ...; Chassis ID: ..." -> two lines.
+                lines.extend(raw.split(";"))
+            else:
+                lines.append(raw)
+        blocks = parse_key_value_blocks(
+            "\n".join(lines),
+            _LLDP_KEYS,
+            record_keys=("_neighbor", "chassis_id"),
+            context_keys=("local_port",),
+        )
+        for block in blocks:
+            for key, value in list(block.items()):
+                block[key] = " ".join(value.split()).strip('"').strip()
+        return neighbors_from_blocks(blocks)
 
     def get_device_info(self) -> Dict:
         """SysName, system type and booted EXOS version from ``show switch``."""

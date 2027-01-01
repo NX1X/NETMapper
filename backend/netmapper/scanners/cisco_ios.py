@@ -15,8 +15,31 @@ from netmapper.exceptions import SshAlgorithmError
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
+from .lldp_text import neighbors_from_blocks, parse_key_value_blocks, run_lldp_command
 
 logger = logging.getLogger(__name__)
+
+# ``show lldp neighbors detail`` keys (lower case) -> neighbour field.
+_LLDP_KEYS = {
+    "local intf": "local_port",
+    "chassis id": "chassis_id",
+    "port id": "port_id",
+    "port description": "port_descr",
+    "system name": "system_name",
+    "system description": "system_descr",
+    "system capabilities": "caps_supported",
+    "enabled capabilities": "caps_enabled",
+    "ip": "mgmt_address",
+    "ipv4": "mgmt_address",
+    "ipv6": None,
+    "management addresses": None,
+    "time remaining": None,
+    "physical media capabilities": None,
+    "media attachment unit type": None,
+    "vlan id": None,
+    "total entries displayed": None,
+    "capability codes": None,
+}
 
 
 class CiscoIOSScanner(BaseScanner):
@@ -128,6 +151,55 @@ class CiscoIOSScanner(BaseScanner):
         except Exception as e:
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
+
+    def get_lldp_neighbors(self) -> List[Dict]:
+        """LLDP neighbours from ``show lldp neighbors detail`` (one command).
+
+        Returns [] when LLDP is off (the switch prints an error line) or the
+        command fails, so the scan goes on without neighbours.
+        """
+        if not self.connection:
+            logger.error("❌ Not connected to switch")
+            return []
+        try:
+            output = run_lldp_command(self.connection, "show lldp neighbors detail")
+            neighbors = self._parse_lldp_detail(output)
+            logger.info(f"✅ Found {len(neighbors)} LLDP neighbours")
+            return neighbors
+        except Exception as e:  # noqa: BLE001 - neighbours are best-effort
+            logger.error(f"❌ Failed to get LLDP neighbours: {str(e)}")
+            return []
+
+    def _parse_lldp_detail(self, output: str) -> List[Dict]:
+        """Parse ``show lldp neighbors detail`` from IOS or IOS-XE.
+
+        Sample (Cisco IOS documentation format):
+
+            ------------------------------------------------
+            Local Intf: Gi1/0/1
+            Chassis id: 0012.3456.7890
+            Port id: Gi0/1
+            Port Description: GigabitEthernet0/1
+            System Name: sw-core-01
+
+            System Description:
+            Cisco IOS Software, C3750E Software (C3750E-UNIVERSALK9-M), Version 15.0(2)SE11, RELEASE SOFTWARE (fc3)
+            Technical Support: http://www.cisco.com/techsupport
+            Copyright (c) 1986-2017 by Cisco Systems, Inc.
+
+            Time remaining: 113 seconds
+            System Capabilities: B,R
+            Enabled Capabilities: B,R
+            Management Addresses:
+                IP: 10.0.0.1
+
+        The local port keeps the short form ("Gi1/0/1") that the MAC table
+        also uses, so topology links match.
+        """
+        blocks = parse_key_value_blocks(
+            output, _LLDP_KEYS, record_keys=("local_port", "chassis_id")
+        )
+        return neighbors_from_blocks(blocks)
 
     def get_device_info(self) -> Dict:
         """Hostname, model and IOS / IOS-XE version from ``show version``."""

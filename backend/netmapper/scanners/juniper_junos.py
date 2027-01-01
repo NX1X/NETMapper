@@ -15,8 +15,49 @@ from netmapper.exceptions import SshAlgorithmError
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
+from .lldp_text import (
+    SAFE_PORT_RE,
+    neighbors_from_blocks,
+    parse_key_value_blocks,
+    run_lldp_command,
+)
 
 logger = logging.getLogger(__name__)
+
+# ``show lldp neighbors interface <if>`` keys (lower case) -> neighbour field.
+# "Port ID" shows up again under "Management Info"; the first one (the
+# neighbour's port) wins.
+_LLDP_KEYS = {
+    "local interface": "local_port",
+    "chassis id": "chassis_id",
+    "port id": "port_id",
+    "port description": "port_descr",
+    "system name": "system_name",
+    "system description": "system_descr",
+    "enabled": "caps_enabled",
+    "supported": "caps_supported",
+    "address": "mgmt_address",
+    "index": None,
+    "parent interface": None,
+    "local port id": None,
+    "ageout count": None,
+    "chassis type": None,
+    "port type": None,
+    "type": None,
+    "subtype": None,
+    "interface subtype": None,
+    "oid": None,
+}
+
+# At most this many ``show lldp neighbors interface`` reads per scan. Ports
+# past the limit keep the values of the summary table (no system
+# description and no management address).
+MAX_LLDP_DETAIL_INTERFACES = 64
+
+
+def _junos_port(name: str) -> str:
+    """Drop the ``.0`` unit (ge-0/0/1.0 -> ge-0/0/1), as the MAC table does."""
+    return name.replace(".0", "")
 
 
 class JuniperJunosScanner(BaseScanner):
@@ -127,6 +168,142 @@ class JuniperJunosScanner(BaseScanner):
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
 
+    def get_lldp_neighbors(self) -> List[Dict]:
+        """LLDP neighbours from ``show lldp neighbors`` plus per-port detail.
+
+        Junos has no single command with the detail of every neighbour, and
+        the summary table has no system description and no management
+        address (the address is what links a neighbour to a managed switch
+        on the Topology page). So:
+
+        1. ``show lldp neighbors`` lists the ports with a neighbour.
+        2. ``show lldp neighbors interface <port>`` reads the detail, only
+           for those ports, at most :data:`MAX_LLDP_DETAIL_INTERFACES`.
+
+        A port whose detail read fails or gives nothing keeps its table row.
+        """
+        if not self.connection:
+            logger.error("❌ Not connected to switch")
+            return []
+        try:
+            table = run_lldp_command(self.connection, "show lldp neighbors")
+        except Exception as e:  # noqa: BLE001 - neighbours are best-effort
+            logger.error(f"❌ Failed to get LLDP neighbours: {str(e)}")
+            return []
+        rows = self._parse_lldp_table(table)
+        interfaces: List[str] = []
+        for row in rows:
+            name = row["local_port"]
+            if name not in interfaces:
+                interfaces.append(name)
+        neighbors: List[Dict] = []
+        for index, name in enumerate(interfaces):
+            detail: List[Dict] = []
+            if index < MAX_LLDP_DETAIL_INTERFACES and SAFE_PORT_RE.match(name):
+                try:
+                    output = run_lldp_command(
+                        self.connection, f"show lldp neighbors interface {name}"
+                    )
+                    detail = self._parse_lldp_detail(output)
+                except Exception as e:  # noqa: BLE001 - keep the table row
+                    logger.warning(f"⚠️ LLDP detail failed for {name}: {e}")
+            if not detail:
+                detail = neighbors_from_blocks(
+                    {**r, "local_port": _junos_port(r["local_port"])}
+                    for r in rows
+                    if r["local_port"] == name
+                )
+            neighbors.extend(detail)
+        if len(interfaces) > MAX_LLDP_DETAIL_INTERFACES:
+            logger.info(
+                f"LLDP detail read for the first {MAX_LLDP_DETAIL_INTERFACES} of "
+                f"{len(interfaces)} ports; the rest use the summary table"
+            )
+        logger.info(f"✅ Found {len(neighbors)} LLDP neighbours")
+        return neighbors
+
+    def _parse_lldp_table(self, output: str) -> List[Dict[str, str]]:
+        """Parse the Junos ``show lldp neighbors`` summary table.
+
+        Sample (Juniper documentation format; older releases have no
+        "Parent Interface" column):
+
+            Local Interface    Parent Interface    Chassis Id          Port info          System Name
+            ge-0/0/0           -                   00:05:86:71:e1:c0   ge-0/0/1           ex-sw2
+            xe-0/1/0           ae0                 00:05:86:71:e1:c0   xe-0/1/0           ex-sw2
+
+        Returns rows with the raw local interface name (as the device wants
+        it in ``show lldp neighbors interface``).
+        """
+        rows: List[Dict[str, str]] = []
+        has_parent = None
+        for raw in (output or "").splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line.lower().startswith("local interface"):
+                has_parent = "parent" in line.lower()
+                continue
+            if has_parent is None:
+                continue
+            tokens = line.split()
+            col = 2 if has_parent else 1
+            if len(tokens) < col + 1:
+                continue
+            rows.append(
+                {
+                    "local_port": tokens[0],
+                    "chassis_id": tokens[col],
+                    "port_id": tokens[col + 1] if len(tokens) > col + 1 else "",
+                    "system_name": " ".join(tokens[col + 2 :]),
+                }
+            )
+        return rows
+
+    def _parse_lldp_detail(self, output: str) -> List[Dict]:
+        """Parse Junos ``show lldp neighbors interface <port>``.
+
+        Sample (Juniper documentation format):
+
+            LLDP Neighbor Information:
+            Local Information:
+            Index: 2 Time to live: 120 Time mark: Fri Oct  9 10:00:00 2020 Age: 21 secs
+            Local Interface    : ge-0/0/0
+            Parent Interface   : -
+            Local Port ID      : 513
+            Ageout Count       : 0
+
+            Neighbour Information:
+            Chassis type       : Mac address
+            Chassis ID         : 00:05:86:71:e1:c0
+            Port type          : Locally assigned
+            Port ID            : 514
+            Port description   : ge-0/0/1
+            System name        : ex-sw2
+
+            System Description : Juniper Networks, Inc. ex2300-24p Ethernet Switch, kernel JUNOS 20.4R3-S2.6, Build date: 2021-11-02 20:24:23 UTC Copyright (c) 1996-2021 Juniper Networks, Inc.
+
+            System capabilities
+                    Supported: Bridge Router
+                    Enabled  : Bridge Router
+
+            Management Info
+                    Type              : IPv4
+                    Address           : 10.0.0.2
+                    Port ID           : 1
+
+        A numeric (locally assigned) port ID is replaced by the port
+        description. The local port loses its ``.0`` unit, as in the MAC
+        table.
+        """
+        blocks = parse_key_value_blocks(
+            output, _LLDP_KEYS, separator=None, record_keys=("local_port", "chassis_id")
+        )
+        for block in blocks:
+            if block.get("local_port"):
+                block["local_port"] = _junos_port(block["local_port"])
+        return neighbors_from_blocks(blocks)
+
     def get_device_info(self) -> Dict:
         """Hostname, model and Junos version from ``show version``."""
         return self._device_info_from(["show version"], self._parse_show_version)
@@ -201,7 +378,7 @@ class JuniperJunosScanner(BaseScanner):
                 port = match.group(3)
 
                 # Remove .0 from port if present (ge-0/0/1.0 -> ge-0/0/1)
-                port = port.replace(".0", "")
+                port = _junos_port(port)
 
                 # Normalize MAC address
                 mac_standard = self.normalize_mac(mac)
