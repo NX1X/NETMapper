@@ -36,6 +36,20 @@ version number means and how deprecations work.
   switches** for a full scan. A note counts the devices on switches outside
   one of the scans, which the comparison leaves out (`out_of_scope_count`).
 
+### Changed
+- **One source for the app version.** The backend reads its version from
+  `backend/netmapper/__version__.py`: the API (`/capabilities`,
+  `/admin/system`), `/metrics`, the update check, telemetry and the
+  extension loader no longer keep their own copy. The frontend reads the
+  build version from one module. `scripts/check-version.sh` now also checks
+  `__version__.py` and `frontend/package-lock.json`, and fails on any other
+  hard-coded version in `backend/netmapper` or `frontend/src`. A backend
+  test runs the check on every pull request.
+- **Topology: the mini-map moved to the top-right corner.** In the
+  bottom-right corner it covered the last node of the bottom row and the
+  heatmap legend. Fitting the view (first load, Reset layout, the Fit view
+  button) leaves more space around the graph.
+
 ### Fixed
 - **No `device.new` flood after a scoped first scan or a new switch.** The
   rule skipped only the very first successful scan. When that scan covered
@@ -56,22 +70,6 @@ version number means and how deprecations work.
   scan as removed or added. They are now left out and counted in
   `out_of_scope_count`. Devices on scanned switches still go offline as
   before. No credential rotation or re-deploy is needed.
-
-### Changed
-- **One source for the app version.** The backend reads its version from
-  `backend/netmapper/__version__.py`: the API (`/capabilities`,
-  `/admin/system`), `/metrics`, the update check, telemetry and the
-  extension loader no longer keep their own copy. The frontend reads the
-  build version from one module. `scripts/check-version.sh` now also checks
-  `__version__.py` and `frontend/package-lock.json`, and fails on any other
-  hard-coded version in `backend/netmapper` or `frontend/src`. A backend
-  test runs the check on every pull request.
-- **Topology: the mini-map moved to the top-right corner.** In the
-  bottom-right corner it covered the last node of the bottom row and the
-  heatmap legend. Fitting the view (first load, Reset layout, the Fit view
-  button) leaves more space around the graph.
-
-### Fixed
 - **Telemetry and the diagnostics report show the real version.**
   Telemetry and error reports sent version 0.1.0, whatever the installed
   release. The "Send diagnostics" report also showed 0.1.0 when it could
