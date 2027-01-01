@@ -16,6 +16,7 @@ from netmapper.firmware import parse_aos_switch_info
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
+from .lldp_text import aos_switch_lldp_neighbors
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +137,21 @@ class ArubaAOSScanner(BaseScanner):
         return self._device_info_from(
             ["show system", "show modules"], parse_aos_switch_info
         )
+
+    def get_lldp_neighbors(self) -> List[Dict]:
+        """LLDP neighbours (``show lldp info remote-device``, then the detail
+        of the ports with a neighbour). Same CLI and parser as ProCurve, see
+        ``lldp_text.aos_switch_lldp_neighbors``."""
+        if not self.connection:
+            logger.error("❌ Not connected to switch")
+            return []
+        try:
+            neighbors = aos_switch_lldp_neighbors(self.connection, self.host)
+            logger.info(f"✅ Found {len(neighbors)} LLDP neighbours")
+            return neighbors
+        except Exception as e:  # noqa: BLE001 - neighbours are best-effort
+            logger.error(f"❌ Failed to get LLDP neighbours: {str(e)}")
+            return []
 
     def _parse_mac_table(self, output: str) -> List[Dict]:
         """

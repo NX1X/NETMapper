@@ -100,7 +100,7 @@ Which scans fill these columns today:
 | SNMP (v1, v2c, v3) | LLDP-MIB `lldpRemSysDesc` of each remote entry |
 | SONiC | `lldpcli show neighbors` system description, or LLDP-MED |
 | HPE Comware | `display lldp neighbor-information` system description |
-| Other SSH types | Not filled yet |
+| Other SSH types | The system description in the LLDP command of the scanner, see [Which scanners collect LLDP](#which-scanners-collect-lldp) |
 
 ## Devices
 
@@ -136,6 +136,35 @@ two neighbors is an edge, with the port names.
 - A heatmap colors the links by use, errors, last seen time or VLAN.
 - **Trace path** finds the layer 2 path between two switches.
 - Export the graph as SVG, or copy it as a Mermaid diagram.
+
+A link to another managed switch is drawn when the neighbor sends a
+management IPv4 address that matches the address of that switch. Without
+it, the neighbor shows as an external node.
+
+### Which scanners collect LLDP
+
+Every scanner type reads LLDP neighbors. For each neighbor it keeps the local
+port, the remote name (or chassis ID), the remote port, the management
+address and the capabilities. The platform and software come from the
+system description. The SSH scanners send these commands:
+
+| Switch type | Command | Status |
+|---|---|---|
+| Cisco IOS / IOS-XE | `show lldp neighbors detail` | Expected to work with |
+| Cisco NX-OS | `show lldp neighbors detail` | Expected to work with |
+| Juniper Junos | `show lldp neighbors`, then `show lldp neighbors interface <port>` for each port with a neighbor (at most 64 ports) | Expected to work with |
+| Aruba AOS-CX | `show lldp neighbor-info detail` | Expected to work with |
+| Aruba AOS-Switch, HP ProCurve | `show lldp info remote-device`, then `show lldp info remote-device <ports>` (16 ports per command) | Expected to work with |
+| Dell OS10 | `show lldp neighbors detail` | Expected to work with |
+| Extreme EXOS | `show lldp neighbors detailed` | Expected to work with |
+| HPE Comware | `display lldp neighbor-information` | Expected to work with |
+| Nokia SR Linux | `show system lldp neighbor` | Verified in lab |
+| SONiC | `lldpcli show neighbors` | Verified in lab |
+
+"Expected to work with" means that the parser is tested with sample output
+in the documented vendor format, not on a real switch yet. LLDP must be on
+at the switch. If the command fails, the scan goes on without neighbors.
+CDP is not read.
 
 An empty graph: see
 [Topology page renders no nodes](troubleshooting/top-20.md#18-topology-page-renders-no-nodes).

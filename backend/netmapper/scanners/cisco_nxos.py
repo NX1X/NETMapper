@@ -15,8 +15,27 @@ from netmapper.exceptions import SshAlgorithmError
 from netmapper.ssh_host_keys import HostKeyError, open_netmiko
 
 from .base_scanner import BaseScanner
+from .lldp_text import neighbors_from_blocks, parse_key_value_blocks, run_lldp_command
 
 logger = logging.getLogger(__name__)
+
+# ``show lldp neighbors detail`` keys (lower case) -> neighbour field.
+_LLDP_KEYS = {
+    "local port id": "local_port",
+    "chassis id": "chassis_id",
+    "port id": "port_id",
+    "port description": "port_descr",
+    "system name": "system_name",
+    "system description": "system_descr",
+    "system capabilities": "caps_supported",
+    "enabled capabilities": "caps_enabled",
+    "management address": "mgmt_address",
+    "management address ipv6": None,
+    "time remaining": None,
+    "vlan id": None,
+    "total entries displayed": None,
+    "capability codes": None,
+}
 
 
 class CiscoNXOSScanner(BaseScanner):
@@ -127,6 +146,49 @@ class CiscoNXOSScanner(BaseScanner):
         except Exception as e:
             logger.error(f"❌ Failed to get ARP table: {str(e)}")
             return []
+
+    def get_lldp_neighbors(self) -> List[Dict]:
+        """LLDP neighbours from ``show lldp neighbors detail`` (one command)."""
+        if not self.connection:
+            logger.error("❌ Not connected to switch")
+            return []
+        try:
+            output = run_lldp_command(self.connection, "show lldp neighbors detail")
+            neighbors = self._parse_lldp_detail(output)
+            logger.info(f"✅ Found {len(neighbors)} LLDP neighbours")
+            return neighbors
+        except Exception as e:  # noqa: BLE001 - neighbours are best-effort
+            logger.error(f"❌ Failed to get LLDP neighbours: {str(e)}")
+            return []
+
+    def _parse_lldp_detail(self, output: str) -> List[Dict]:
+        """Parse NX-OS ``show lldp neighbors detail``.
+
+        Sample (Cisco NX-OS documentation format). Blocks have no separator
+        line; each neighbour starts with "Chassis id":
+
+            Chassis id: 5254.0012.3456
+            Port id: Ethernet1/49
+            Local Port id: Eth1/1
+            Port Description: Ethernet1/49
+            System Name: nx-spine-01
+            System Description: Cisco Nexus Operating System (NX-OS) Software 9.3(8)
+            TAC support: http://www.cisco.com/tac
+            Copyright (c) 2002-2021, Cisco Systems, Inc. All rights reserved.
+            Time remaining: 109 seconds
+            System Capabilities: B, R
+            Enabled Capabilities: B, R
+            Management Address: 10.1.1.2
+            Management Address IPV6: not advertised
+            Vlan ID: 1
+
+        The local port keeps the short form ("Eth1/1") that the MAC table
+        also uses, so topology links match.
+        """
+        blocks = parse_key_value_blocks(
+            output, _LLDP_KEYS, record_keys=("chassis_id", "local_port")
+        )
+        return neighbors_from_blocks(blocks)
 
     def get_device_info(self) -> Dict:
         """Hostname, model and NX-OS version from ``show version``."""

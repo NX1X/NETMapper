@@ -126,20 +126,25 @@ LibreNMS, Observium, NetBox and PRTG:
 All scanners live under `backend/netmapper/scanners/` and register automatically with
 `ScannerFactory`.
 
-| Vendor | Scanner module | Expected to work with | Notes |
-|---|---|---|---|
-| HPE Comware | `hp_comware` | A5120, 5900, 5130 | H3C silicon |
-| HPE ProCurve | `hp_procurve` | 2510, 2610, 2910, 3400, 5300 | Legacy ProCurve/Aruba |
-| Cisco IOS / IOS-XE | `cisco_ios` | Catalyst 2960, 3750, 3850, 9300 | |
-| Cisco NX-OS | `cisco_nxos` | Nexus 3k/5k/7k/9k | Data center |
-| Aruba AOS-CX | `aruba_aoscx` | CX 6xxx/8xxx/10xxx | Newer Aruba |
-| Aruba AOS-Switch | `aruba_aos` | 2530, 2920, 2930, 3810, 5400 | Legacy HP/Aruba |
-| Juniper Junos | `juniper_junos` | EX series, QFX series | |
-| Dell OS10 | `dell_os10` | S3000, S4100, S5200, Z9100 | |
-| Extreme EXOS | `extreme_exos` | X440, X450, X460, X670, X870 | |
-| Nokia SR Linux | `nokia_srl` | SR Linux via containerlab | Verified in lab |
-| SONiC | `sonic` | SONiC VS via containerlab | Verified in lab |
-| Any SNMP agent | `snmpv1`, `snmp` (v2c), `snmpv3` | Switches with IF-MIB, BRIDGE-MIB and Q-BRIDGE-MIB | VLANs from Q-BRIDGE-MIB; v1 and v2c send the community in clear text. See [SNMP](docs/admin/snmp.md) |
+| Vendor | Scanner module | Expected to work with | LLDP neighbors | Notes |
+|---|---|---|---|---|
+| HPE Comware | `hp_comware` | A5120, 5900, 5130 | `display lldp neighbor-information` | H3C silicon |
+| HPE ProCurve | `hp_procurve` | 2510, 2610, 2910, 3400, 5300 | `show lldp info remote-device` | Legacy ProCurve/Aruba |
+| Cisco IOS / IOS-XE | `cisco_ios` | Catalyst 2960, 3750, 3850, 9300 | `show lldp neighbors detail` | |
+| Cisco NX-OS | `cisco_nxos` | Nexus 3k/5k/7k/9k | `show lldp neighbors detail` | Data center |
+| Aruba AOS-CX | `aruba_aoscx` | CX 6xxx/8xxx/10xxx | `show lldp neighbor-info detail` | Newer Aruba |
+| Aruba AOS-Switch | `aruba_aos` | 2530, 2920, 2930, 3810, 5400 | `show lldp info remote-device` | Legacy HP/Aruba |
+| Juniper Junos | `juniper_junos` | EX series, QFX series | `show lldp neighbors` | |
+| Dell OS10 | `dell_os10` | S3000, S4100, S5200, Z9100 | `show lldp neighbors detail` | |
+| Extreme EXOS | `extreme_exos` | X440, X450, X460, X670, X870 | `show lldp neighbors detailed` | |
+| Nokia SR Linux | `nokia_srl` | SR Linux via containerlab | `show system lldp neighbor` | Verified in lab |
+| SONiC | `sonic` | SONiC VS via containerlab | `lldpcli show neighbors` | Verified in lab |
+| Any SNMP agent | `snmpv1`, `snmp` (v2c), `snmpv3` | Switches with IF-MIB, BRIDGE-MIB and Q-BRIDGE-MIB | LLDP-MIB | VLANs from Q-BRIDGE-MIB; v1 and v2c send the community in clear text. See [SNMP](docs/admin/snmp.md) |
+
+Every scanner above collects LLDP neighbors. The LLDP parsers of the SSH
+scanners without "Verified in lab" are expected to work with the listed
+models. They are tested with sample output in the documented vendor
+formats, not on real switches yet. CDP is not read.
 
 FRR/Linux acts as an LLDP peer in the containerlab topology but does not have
 a dedicated scanner module yet.
