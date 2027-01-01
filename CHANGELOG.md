@@ -24,6 +24,23 @@ version number means and how deprecations work.
   mock reports a neighbor description, so demo mode shows a version. Other
   SSH scanners do not collect LLDP neighbors yet. No migration, no
   credential rotation and no re-deploy are needed.
+- **LLDP neighbors from seven more SSH scanners.** Cisco IOS / IOS-XE,
+  Cisco NX-OS, Juniper Junos, Aruba AOS-CX, Aruba AOS-Switch and HP
+  ProCurve (one shared parser), Dell OS10 and Extreme EXOS scans now read
+  LLDP neighbors. Before this, these scanners collected no neighbors, so
+  the Topology page saw their links only from the far side. Each neighbor
+  gets the local port, the remote name (or chassis ID), the remote port,
+  the management IPv4 address, the capabilities, and the platform and
+  software version parsed from the system description (best effort, as for
+  SNMP and Comware). Most vendors need one command per scan. Junos reads the
+  detail of each port with a neighbor (at most 64 ports), and AOS-Switch and
+  ProCurve read the detail in groups of 16 ports. Local port names have the
+  same form as in the MAC table. LLDP reads wait up to 60 seconds, also
+  over the `legacy` and `telnet` profiles. The parsers are tested with
+  sample output in the documented vendor formats, not on real switches
+  yet. This replaces the "Other SSH scanners do not collect LLDP neighbors
+  yet" note above. No migration, no credential rotation and no re-deploy
+  are needed.
 
 ## [0.4.0] - 2026-12-26
 
