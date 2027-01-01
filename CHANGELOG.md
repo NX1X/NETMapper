@@ -26,6 +26,13 @@ version number means and how deprecations work.
   credential rotation and no re-deploy are needed.
 
 ### Changed
+- **Roadmap after 0.4.0.** 0.8.0 is now Speed. Stabilization moves to
+  0.9.x, a long phase with many tests that lasts until NETMapper is very
+  stable. A documented API for other tools joins 0.6.0, usage statistics
+  and error reports with a way to turn them off join 0.5.0, and the CLI,
+  MCP support, the SDK and the catalog become separate tools that can ship
+  before 1.0. See [ROADMAP.md](ROADMAP.md) and
+  [docs/release/versioning.md](docs/release/versioning.md).
 - **One source for the app version.** The backend reads its version from
   `backend/netmapper/__version__.py`: the API (`/capabilities`,
   `/admin/system`), `/metrics`, the update check, telemetry and the
