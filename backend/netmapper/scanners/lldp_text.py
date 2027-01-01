@@ -52,10 +52,10 @@ _IPV4_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
 # Chassis IDs in the notations switches print: aa:bb:cc:dd:ee:ff,
 # aabb.ccdd.eeff, aabbcc-ddeeff, "aa bb cc dd ee ff" and aa-bb-cc-dd-ee-ff.
 _MAC_LIKE_RE = re.compile(
-    r"^(?:[0-9a-fA-F]{2}[:\- ]){5}[0-9a-fA-F]{2}$"
-    r"|^[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}$"
-    r"|^[0-9a-fA-F]{6}-[0-9a-fA-F]{6}$"
-    r"|^[0-9a-fA-F]{12}$"
+    r"(?:(?:[0-9a-fA-F]{2}[:\- ]){5}[0-9a-fA-F]{2}"
+    r"|[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}"
+    r"|[0-9a-fA-F]{6}-[0-9a-fA-F]{6}"
+    r"|[0-9a-fA-F]{12})"
 )
 
 # Interface and port names that are safe to put into a follow-up command
@@ -81,7 +81,7 @@ def first_ipv4(value: Optional[str]) -> Optional[str]:
 
 def is_mac_like(value: Optional[str]) -> bool:
     """True when ``value`` is a MAC address in a common notation."""
-    return bool(value) and bool(_MAC_LIKE_RE.match(str(value).strip()))
+    return bool(value) and bool(_MAC_LIKE_RE.fullmatch(str(value).strip()))
 
 
 def chassis_text(value: Optional[str]) -> Optional[str]:
