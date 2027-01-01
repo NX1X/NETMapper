@@ -46,7 +46,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import sys
 import threading
 from dataclasses import dataclass
 from importlib import metadata
@@ -383,14 +382,9 @@ def _entry_point_dist(ep: Any) -> tuple:
 
 def _core_version() -> str:
     """Core's running version, for log lines. Never imports ``main``."""
-    main = sys.modules.get("netmapper.main")
-    version = getattr(getattr(main, "app", None), "version", None)
-    if isinstance(version, str) and version:
-        return version
-    try:
-        return metadata.version("netmapper")
-    except metadata.PackageNotFoundError:
-        return "unknown"
+    from netmapper.__version__ import __version__  # noqa: PLC0415
+
+    return __version__
 
 
 def _check_plugin_api(ep_name: str, plugin: Plugin) -> None:
