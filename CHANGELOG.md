@@ -10,6 +10,21 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+### Added
+- **Neighbor platform and software version from SNMP and Comware scans.**
+  SNMP scans now read the LLDP system description of each neighbor
+  (LLDP-MIB `lldpRemSysDesc`, lldpRemTable column 10, part of the table walk
+  the scan already does). HPE Comware scans now read the detail blocks of
+  `display lldp neighbor-information`, including the system description,
+  the management address and the enabled capabilities. Before this, the
+  Comware parser only read the one-line table form and turned detail lines
+  into wrong neighbor rows. For both, the platform (model) and software
+  version are parsed from the description on a best-effort basis; when no
+  model can be read, the platform shows the description text. The SNMP
+  mock reports a neighbor description, so demo mode shows a version. Other
+  SSH scanners do not collect LLDP neighbors yet. No migration, no
+  credential rotation and no re-deploy are needed.
+
 ### Changed
 - **Roadmap after 0.4.0.** 0.8.0 is now Speed. Stabilization moves to
   0.9.x, a long phase with many tests that lasts until NETMapper is very
@@ -18,6 +33,26 @@ version number means and how deprecations work.
   MCP support, the SDK and the catalog become separate tools that can ship
   before 1.0. See [ROADMAP.md](ROADMAP.md) and
   [docs/release/versioning.md](docs/release/versioning.md).
+- **One source for the app version.** The backend reads its version from
+  `backend/netmapper/__version__.py`: the API (`/capabilities`,
+  `/admin/system`), `/metrics`, the update check, telemetry and the
+  extension loader no longer keep their own copy. The frontend reads the
+  build version from one module. `scripts/check-version.sh` now also checks
+  `__version__.py` and `frontend/package-lock.json`, and fails on any other
+  hard-coded version in `backend/netmapper` or `frontend/src`. A backend
+  test runs the check on every pull request.
+- **Topology: the mini-map moved to the top-right corner.** In the
+  bottom-right corner it covered the last node of the bottom row and the
+  heatmap legend. Fitting the view (first load, Reset layout, the Fit view
+  button) leaves more space around the graph.
+
+### Fixed
+- **Telemetry and the diagnostics report show the real version.**
+  Telemetry and error reports sent version 0.1.0, whatever the installed
+  release. The "Send diagnostics" report also showed 0.1.0 when it could
+  not read the server version; it now shows the version of the UI build.
+- **Topology: the canvas fits the window.** At 1600 x 1000 the bottom of the
+  canvas, with the zoom controls, was below the window edge.
 
 ## [0.4.0] - 2026-12-26
 

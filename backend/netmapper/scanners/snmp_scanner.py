@@ -21,6 +21,7 @@ OIDs used (numeric to avoid the pysmi MIB compiler dependency):
   BRIDGE-MIB::dot1dTpFdbTable  1.3.6.1.2.1.17.4.3
   RFC1213-MIB::ipNetToMediaTable  1.3.6.1.2.1.4.22
   LLDP-MIB::lldpRemTable  1.0.8802.1.1.2.1.4.1
+    (columns 5 chassis ID, 7 port ID, 9 system name, 10 system description)
   BRIDGE-MIB::dot1dBasePortIfIndex  1.3.6.1.2.1.17.1.4.1.2
 """
 
@@ -33,7 +34,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from netmapper.exceptions import ScannerError
-from netmapper.firmware import parse_sys_descr
+from netmapper.firmware import clean, parse_sys_descr
 
 from .base_scanner import BaseScanner
 
@@ -111,6 +112,8 @@ class NeighborEntry:
     chassis_id: str
     port_id: str
     system_name: Optional[str] = None
+    # lldpRemSysDesc (column 10), the raw text the neighbour advertises.
+    system_description: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +155,41 @@ def _mac_hex(raw: Any) -> Optional[str]:
         if len(clean) == 12:
             return ":".join(clean[i : i + 2] for i in range(0, 12, 2))
     return None
+
+
+def _octets_text(raw: Any) -> Optional[str]:
+    """Text of an SNMP OctetString (UTF-8, bad bytes replaced), or None."""
+    if raw is None:
+        return None
+    try:
+        text = bytes(raw.asOctets()).decode("utf-8", errors="replace")
+    except Exception:  # noqa: BLE001 - not an OctetString (plain str in tests)
+        if isinstance(raw, (bytes, bytearray)):
+            text = bytes(raw).decode("utf-8", errors="replace")
+        else:
+            text = str(raw)
+    text = text.replace("\x00", "").strip()
+    return text or None
+
+
+def _neighbor_dict(entry: "NeighborEntry") -> Dict[str, Any]:
+    """BaseScanner neighbour dict for one lldpRemTable row.
+
+    Platform and software version come from a best-effort parse of the
+    neighbour's LLDP system description (lldpRemSysDesc). When no model can
+    be read, the platform keeps the description text itself, so the raw
+    value is not lost.
+    """
+    descr = entry.system_description
+    model, version = parse_sys_descr(descr)
+    return {
+        "local_port": str(entry.local_port_num),
+        "neighbor_device": entry.system_name or entry.chassis_id,
+        "neighbor_port": entry.port_id,
+        "neighbor_platform": model or clean(descr),
+        "neighbor_software_version": version,
+        "neighbor_ip": None,
+    }
 
 
 def _to_int(val: Any) -> int:
@@ -740,6 +778,8 @@ class SNMPScanner(BaseScanner):
                 entry["port_id"] = str(val)
             elif col == "9":
                 entry["sys_name"] = str(val)
+            elif col == "10":  # lldpRemSysDesc
+                entry["sys_desc"] = _octets_text(val)
 
         results: List[NeighborEntry] = []
         for key, entry in lldp_data.items():
@@ -759,6 +799,7 @@ class SNMPScanner(BaseScanner):
                     chassis_id=chassis,
                     port_id=port_id,
                     system_name=entry.get("sys_name"),
+                    system_description=entry.get("sys_desc"),
                 )
             )
 
@@ -898,16 +939,7 @@ class SNMPScanner(BaseScanner):
             return []
         entries = _run_async(self.scan_lldp_neighbors())
         self._neighbor_entries = entries
-        return [
-            {
-                "local_port": str(e.local_port_num),
-                "neighbor_device": e.system_name or e.chassis_id,
-                "neighbor_port": e.port_id,
-                "neighbor_platform": None,
-                "neighbor_ip": None,
-            }
-            for e in entries
-        ]
+        return [_neighbor_dict(e) for e in entries]
 
     def get_port_entries(self) -> List[PortEntry]:
         """Synchronous: poll IF-MIB for per-port PortEntry list."""
@@ -958,16 +990,7 @@ class SNMPScanner(BaseScanner):
         self._neighbor_entries = lldps
         self._reachable = True
 
-        self._last_neighbors = [
-            {
-                "local_port": str(e.local_port_num),
-                "neighbor_device": e.system_name or e.chassis_id,
-                "neighbor_port": e.port_id,
-                "neighbor_platform": None,
-                "neighbor_ip": None,
-            }
-            for e in lldps
-        ]
+        self._last_neighbors = [_neighbor_dict(e) for e in lldps]
 
         arp_by_mac = {e.mac_address: e.ip_address for e in arps}
         devices: List[Dict] = []
