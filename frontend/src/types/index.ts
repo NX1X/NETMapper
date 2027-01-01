@@ -1810,12 +1810,23 @@ export interface ScanDiffMoved {
 
 /** GET /scans/{a}/diff/{b} response. */
 export interface ScanDiffResponse {
-  scan_a: { id: number; started_at: string; switch_count: number };
-  scan_b: { id: number; started_at: string; switch_count: number };
+  scan_a: ScanDiffScan;
+  scan_b: ScanDiffScan;
   added: ScanDiffDevice[];
   removed: ScanDiffDevice[];
   moved: ScanDiffMoved[];
   unchanged_count: number;
+  /** Devices on a switch outside the other scan's scope; not listed. */
+  out_of_scope_count?: number;
+}
+
+/** One scan's metadata inside ScanDiffResponse. */
+export interface ScanDiffScan {
+  id: number;
+  started_at: string;
+  switch_count: number;
+  /** Switches the scan covered (sorted ids); null means all switches. */
+  switch_ids?: number[] | null;
 }
 
 /** POST /devices/bulk-tag request body. */
