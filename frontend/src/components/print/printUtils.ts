@@ -2,6 +2,8 @@
 // Kept apart from the components so those files export components only
 // (react-refresh/only-export-components).
 
+import { APP_VERSION } from '../../appVersion';
+
 /** Class of the print-only wrapper. styles/print.css styles it on paper. */
 export const PRINT_ONLY_CLASS = 'nm-print-only';
 
@@ -26,9 +28,6 @@ export function printCell(value: string | number | null | undefined): string {
   const text = String(value).trim();
   return text === '' ? '-' : text;
 }
-
-// Vite inlines VITE_APP_VERSION at build time (frontend/Dockerfile).
-const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || 'dev';
 
 /** Footer line: "NETMapper <version>, printed <date>[, <organisation>]". */
 export function printFooterText(
