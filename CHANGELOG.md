@@ -98,6 +98,16 @@ version number means and how deprecations work.
 - **Topology: the canvas fits the window.** At 1600 x 1000 the bottom of the
   canvas, with the zoom controls, was below the window edge.
 
+### Security
+- **minimatch 11.0.25 in the frontend dev tools.** Fixes GHSA-p9q2-3w37-w9wr
+  (medium, CPU denial of service on crafted patterns), GHSA-2mvf-44v5-7m6v
+  and GHSA-49wm-jrhm-7jr8 (low, cache poisoning). minimatch comes in through
+  ESLint and typescript-eslint, which run only in development and CI, so
+  the production images and running installs are not affected. Its
+  dependencies move to brace-expansion 5.1.6 and
+  @isaacs/nonrecursive-glob-match 1.1.13, the lowest versions that
+  minimatch 11.0.25 accepts. No credential rotation or re-deploy is needed.
+
 ## [0.4.0] - 2026-12-26
 
 0.4.0 widens discovery. SNMP switches can use SNMPv1, and their MAC tables
