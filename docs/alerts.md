@@ -87,6 +87,10 @@ before you created the rule does not fire.
 
 - `device.new` does not fire on the first successful scan. On that scan
   every device is new, so it would send one alert per device.
+- The same holds per switch. The first successful scan that covers a switch
+  is its baseline: a switch added later, or a switch left out of a scoped
+  first scan. Devices found on that switch in that scan do not fire
+  `device.new`.
 - A rule creates at most 50 alerts per scan. If it matches more, NETMapper
   adds one summary alert, for example "and 120 more".
 - The `minutes_offline` check also creates at most 50 alerts per rule per

@@ -9,6 +9,12 @@
 // newest-first). A thin local wrapper calls it via fetch with
 // credentials:'include' so we don't need to modify the shared api.ts file.
 //
+// Above the panels, a scope line shows which switches each scan covered
+// ("All switches" for a full scan), and a note counts the devices on
+// switches outside one of the scans (out_of_scope_count), which the diff
+// leaves out. Switch names come from GET /switches; when that call fails,
+// the ids are shown instead.
+//
 // Empty state: shown when no scan ids are selected.
 // Error state: shown when the diff API call fails (with Retry button).
 
@@ -28,8 +34,14 @@ import {
 } from '@mui/icons-material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { MONO_CLASS } from '../theme/tokens';
-import { scanDiffApi } from '../services/api';
-import type { ScanDiffDevice, ScanDiffMoved, ScanDiffResponse, ScanProgress } from '../types';
+import { scanDiffApi, switchApi } from '../services/api';
+import type {
+  ScanDiffDevice,
+  ScanDiffMoved,
+  ScanDiffResponse,
+  ScanDiffScan,
+  ScanProgress,
+} from '../types';
 import { ScanDiffPicker, type ScanPickerValue } from '../components/ScanDiffPicker';
 import { EmptyState } from '../components/EmptyState';
 import { useStartScanAction } from '../hooks/useScanAction';
@@ -178,6 +190,72 @@ function DiffPanel<R extends { id: number }>({
 }
 
 // ---------------------------------------------------------------------------
+// Scope summary - which switches each scan covered.
+// ---------------------------------------------------------------------------
+
+// At most this many switch names per scan; the rest become "and N more".
+const SCOPE_NAMES_MAX = 6;
+
+/** "All switches", or the covered switch names (ids when a name is unknown). */
+function scopeLabel(
+  switchIds: number[] | null | undefined,
+  names: ReadonlyMap<number, string>,
+): string {
+  if (switchIds == null) return 'All switches';
+  if (switchIds.length === 0) return 'No switches';
+  const shown = switchIds
+    .slice(0, SCOPE_NAMES_MAX)
+    .map((id) => names.get(id) ?? `Switch #${id}`);
+  const rest = switchIds.length - shown.length;
+  return rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', ');
+}
+
+interface ScopeSummaryProps {
+  scanA: ScanDiffScan;
+  scanB: ScanDiffScan;
+  outOfScope: number;
+  names: ReadonlyMap<number, string>;
+}
+
+function ScopeSummary({ scanA, scanB, outOfScope, names }: ScopeSummaryProps) {
+  const rows: Array<[string, ScanDiffScan]> = [
+    ['Scan A', scanA],
+    ['Scan B', scanB],
+  ];
+  return (
+    <Box sx={{ mb: 2 }}>
+      <Paper variant="outlined" sx={{ px: 2, py: 1.5 }} data-testid="scan-scope">
+        <Typography variant="subtitle2" component="h2" sx={{ mb: 0.5 }}>
+          Switches covered
+        </Typography>
+        {rows.map(([label, scan]) => (
+          <Typography
+            key={label}
+            variant="body2"
+            data-testid={`scan-scope-${label === 'Scan A' ? 'a' : 'b'}`}
+            sx={{ color: 'text.secondary' }}
+          >
+            <Box component="span" sx={{ color: 'text.primary', fontWeight: 500 }}>
+              {label}:
+            </Box>{' '}
+            {scopeLabel(scan.switch_ids, names)}
+          </Typography>
+        ))}
+      </Paper>
+      {outOfScope > 0 && (
+        <Alert severity="info" sx={{ mt: 1 }} data-testid="out-of-scope-note">
+          {outOfScope === 1
+            ? '1 device on a switch outside one of the scans is left out.'
+            : `${outOfScope} devices on switches outside one of the scans are left out.`}{' '}
+          The other scan did not look at that switch, so the device is not listed
+          as added or removed.
+        </Alert>
+      )}
+    </Box>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main page component.
 // ---------------------------------------------------------------------------
 interface ScanDiffProps {
@@ -206,6 +284,26 @@ export const ScanDiff: React.FC<ScanDiffProps> = ({
   const [diffResult, setDiffResult] = useState<ScanDiffResponse | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffError, setDiffError] = useState<string | null>(null);
+
+  // Switch names for the scope line. A failed load leaves the map empty;
+  // the scope line then shows switch ids.
+  const [switchNames, setSwitchNames] = useState<ReadonlyMap<number, string>>(
+    () => new Map(),
+  );
+  useEffect(() => {
+    let cancelled = false;
+    switchApi
+      .getAll()
+      .then((rows) => {
+        if (!cancelled) {
+          setSwitchNames(new Map(rows.map((s) => [s.id, s.name || s.ip_address])));
+        }
+      })
+      .catch(() => {
+        /* names are optional; ids are shown instead */
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   // Load scan history once on mount.
   useEffect(() => {
@@ -348,6 +446,12 @@ export const ScanDiff: React.FC<ScanDiffProps> = ({
       {/* Diff results */}
       {diffResult && !diffLoading && (
         <Box>
+          <ScopeSummary
+            scanA={diffResult.scan_a}
+            scanB={diffResult.scan_b}
+            outOfScope={diffResult.out_of_scope_count ?? 0}
+            names={switchNames}
+          />
           <Box
             sx={{
               display: 'flex',
