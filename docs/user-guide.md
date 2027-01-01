@@ -67,11 +67,31 @@ in the last scans.
   **Per-port traffic** show changes over time.
 - **Related views** opens the MAC table and the LLDP neighbors of this
   switch. The **Software** column of the Neighbors page shows the software
-  version a neighbor advertises over LLDP, when the switch reports it.
+  version a neighbor advertises over LLDP, when the switch reports it. See
+  [Neighbor platform and software](#neighbor-platform-and-software).
 - The SSH host key panel shows the trusted key. When a key changed, compare
   the fingerprint with the device before you trust it.
 - **Edit credentials** opens the switch settings on the Switches page.
   **Run port scan** starts a scan of this switch only.
+
+### Neighbor platform and software
+
+Most network devices send their system description in LLDP. NETMapper takes
+the **Platform** (model) and **Software** (version) of a neighbor from this
+text. This is best effort, because every vendor writes the text differently.
+
+- If no model can be read, **Platform** shows the system description itself.
+- If no version can be read, **Software** stays empty.
+- An LLDP-MED software revision wins over the system description (SONiC).
+
+Which scans fill these columns today:
+
+| Switch type | Source |
+|---|---|
+| SNMP (v1, v2c, v3) | LLDP-MIB `lldpRemSysDesc` of each remote entry |
+| SONiC | `lldpcli show neighbors` system description, or LLDP-MED |
+| HPE Comware | `display lldp neighbor-information` system description |
+| Other SSH types | Not filled yet |
 
 ## Devices
 

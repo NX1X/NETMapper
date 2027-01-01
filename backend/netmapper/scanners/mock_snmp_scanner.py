@@ -34,6 +34,13 @@ MOCK_SYS_DESCR = (
     "ROM WC.16.01.0008 (/ws/swbuildm/rel_tacoma_qaoff/code/build/btm)"
 )
 
+# LLDP system description of the mock core neighbour (Cisco IOS shape), so
+# the neighbour platform and software version are filled in demo mode.
+MOCK_CORE_NEIGHBOR_DESCR = (
+    "Cisco IOS Software, C2960X Software (C2960X-UNIVERSALK9-M), "
+    "Version 15.2(7)E2, RELEASE SOFTWARE (fc3)"
+)
+
 # Default fixture directory: backend/tests/fixtures/snmp/
 _DEFAULT_FIXTURE_DIR = (
     Path(__file__).parent.parent.parent / "tests" / "fixtures" / "snmp"
@@ -74,6 +81,7 @@ _BUILTIN_ROWS: Dict[str, List[Dict[str, Any]]] = {
             "chassis_id": "00:1a:6d:01:02:03",
             "port_id": "GigabitEthernet1/0/1",
             "system_name": "core-switch-01",
+            "system_description": MOCK_CORE_NEIGHBOR_DESCR,
         }
     ],
 }
@@ -203,6 +211,7 @@ class MockSNMPScanner(SNMPScanner):
                 chassis_id=str(row.get("chassis_id", "")),
                 port_id=str(row.get("port_id", "")),
                 system_name=row.get("system_name"),
+                system_description=row.get("system_description"),
             )
             for row in rows
         ]
