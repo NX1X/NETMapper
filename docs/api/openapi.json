@@ -4232,6 +4232,9 @@
           "description": {
             "title": "Description"
           },
+          "extension": {
+            "title": "Extension"
+          },
           "key": {
             "title": "Key"
           }
@@ -8836,7 +8839,7 @@
     },
     "/admin/permissions": {
       "get": {
-        "description": "Return the inverse permission map and route->permission lookup. Admin-only.\n\n- ``permission_to_roles``: permission -> built-in roles that hold it, from\n  the seed sets the RBAC check uses (``netmapper.permissions``). The\n  pseudo permissions of ``ROUTE_PERMISSIONS`` are included: ``admin``\n  (admin role only), ``user`` and ``public`` (every role).\n- ``route_permissions``: ``\"METHOD /path\"`` -> permission, for every route.\n- ``route_token_scopes``: ``\"METHOD /path\"`` -> what an API token needs:\n  ``read``, ``write``, ``session`` (no API token accepted) or ``none``\n  (public route).",
+        "description": "Return the inverse permission map and route->permission lookup. Admin-only.\n\n- ``permission_to_roles``: permission -> built-in roles that hold it, from\n  the seed sets the RBAC check uses (``netmapper.permissions``). The\n  pseudo permissions of ``ROUTE_PERMISSIONS`` are included: ``admin``\n  (admin role only), ``user`` and ``public`` (every role). An extension\n  permission is held by ``admin`` only.\n- ``route_permissions``: ``\"METHOD /path\"`` -> permission, for every route.\n- ``route_token_scopes``: ``\"METHOD /path\"`` -> what an API token needs:\n  ``read``, ``write``, ``session`` (no API token accepted) or ``none``\n  (public route).\n- ``permissions``: the permission catalog, as in\n  ``GET /admin/rbac/permissions``.\n- ``route_extensions``: ``\"METHOD /path\"`` -> extension id, for the routes\n  of extensions.\n\nRoutes and permissions of extensions are listed while the extension is on.",
         "operationId": "get_admin_permissions_admin_permissions_get",
         "parameters": [
           {
@@ -8889,7 +8892,7 @@
     },
     "/admin/rbac/permissions": {
       "get": {
-        "description": "Return the full permission catalog. Admin-only.",
+        "description": "Return the full permission catalog, with the permissions of the\nextensions that are on. Admin-only.",
         "operationId": "get_rbac_permissions_admin_rbac_permissions_get",
         "parameters": [
           {

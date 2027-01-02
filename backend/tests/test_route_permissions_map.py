@@ -1,18 +1,18 @@
 """``ROUTE_PERMISSIONS`` (GET /admin/permissions) lists every Core route.
 
 The map is written by hand so the admin page can show it without runtime
-introspection. This test walks the routes and their dependency trees and
-fails when a route is missing from the map, a listed route no longer
-exists, or the listed requirement differs from what the dependencies check.
-It does the same for the API-token scope sets (``ROUTE_SESSION_ONLY`` and
-``ROUTE_GET_NEEDS_WRITE_SCOPE``).
+introspection. This test walks the routes and their dependency trees
+(``netmapper.route_map``) and fails when a route is missing from the map, a
+listed route no longer exists, or the listed requirement differs from what the
+dependencies check. It does the same for the API-token scope sets
+(``ROUTE_SESSION_ONLY`` and ``ROUTE_GET_NEEDS_WRITE_SCOPE``).
 """
 
 from __future__ import annotations
 
-from typing import Dict, Set
+from typing import Dict
 
-from netmapper import auth
+from netmapper import route_map
 from netmapper.main import (
     ROUTE_GET_NEEDS_WRITE_SCOPE,
     ROUTE_PERMISSIONS,
@@ -21,58 +21,24 @@ from netmapper.main import (
     route_token_scope,
 )
 from netmapper.permissions import ALL_PERMISSION_KEYS
-from tests.test_route_auth_coverage import (
-    _dependency_calls,
-    _iter_routes,
-    plugin_module_prefixes,
-)
+from tests.test_route_auth_coverage import plugin_module_prefixes
 
 PSEUDO_PERMISSIONS = {"admin", "user", "public"}
 
 
-def _permission_keys(call) -> Set[str]:
-    keys: Set[str] = set()
-    if getattr(call, "__qualname__", "").startswith("require_permission"):
-        for cell in call.__closure__ or ():
-            if isinstance(cell.cell_contents, str):
-                keys.add(cell.cell_contents)
-    return keys
-
-
-def _derived() -> Dict[str, dict]:
-    """``"METHOD /path"`` -> requirement, from each Core route's dependencies."""
+def _derived() -> Dict[str, route_map.RouteRequirement]:
+    """The requirement of each Core route, from its dependencies."""
     prefixes = plugin_module_prefixes()
-    out: Dict[str, dict] = {}
-    for path, methods, dependant, endpoint in _iter_routes(app.routes):
-        if dependant is None:
-            # The API docs routes (/docs, /redoc, /openapi.json) are not
-            # API routes and are off in production.
-            continue
-        module = getattr(endpoint, "__module__", "") or ""
-        if prefixes and module.startswith(prefixes):
-            continue
-        perms: Set[str] = set()
-        calls = list(_dependency_calls(dependant))
-        for call in calls:
-            perms |= _permission_keys(call)
-        assert len(perms) <= 1, (path, perms)
-        if perms:
-            need = next(iter(perms))
-        elif auth.require_admin in calls:
-            need = "admin"
-        elif auth.get_current_user in calls:
-            need = "user"
-        else:
-            need = "public"
-        for method in methods:
-            if method == "HEAD":
-                continue
-            out[f"{method} {path}"] = {
-                "need": need,
-                "session_only": auth.require_cookie_session in calls,
-                "token_write_get": auth.require_token_write_scope in calls,
-            }
-    return out
+    return {
+        key: info
+        for key, info in route_map.route_requirements(app.routes).items()
+        if not (prefixes and info.module.startswith(prefixes))
+    }
+
+
+def test_no_route_checks_two_permissions():
+    double = {k: v.permissions for k, v in _derived().items() if len(v.permissions) > 1}
+    assert not double, double
 
 
 def test_every_route_is_listed():
@@ -91,9 +57,9 @@ def test_no_stale_entries():
 def test_listed_requirement_matches_dependencies():
     derived = _derived()
     wrong = {
-        key: (ROUTE_PERMISSIONS[key], info["need"])
+        key: (ROUTE_PERMISSIONS[key], info.need)
         for key, info in derived.items()
-        if key in ROUTE_PERMISSIONS and ROUTE_PERMISSIONS[key] != info["need"]
+        if key in ROUTE_PERMISSIONS and ROUTE_PERMISSIONS[key] != info.need
     }
     assert not wrong, f"(listed, real) requirement differs: {wrong}"
 
@@ -106,15 +72,13 @@ def test_values_are_known_permissions():
 
 
 def test_session_only_set_matches_dependencies():
-    real = {k for k, info in _derived().items() if info["session_only"]}
+    real = {k for k, info in _derived().items() if info.session_only}
     assert set(ROUTE_SESSION_ONLY) == real
 
 
 def test_get_write_scope_set_matches_dependencies():
     real = {
-        k
-        for k, info in _derived().items()
-        if info["token_write_get"] and k.startswith("GET ")
+        k for k, info in _derived().items() if info.token_write and k.startswith("GET ")
     }
     assert set(ROUTE_GET_NEEDS_WRITE_SCOPE) == real
 
@@ -136,6 +100,10 @@ def test_endpoint_serves_map_and_scopes(client, auth_headers):
     scopes = data["route_token_scopes"]
     assert set(scopes) == set(ROUTE_PERMISSIONS)
     assert set(scopes.values()) <= {"read", "write", "session", "none"}
+    # Without an extension, the catalog is Core's.
+    assert [p["key"] for p in data["permissions"]] == ALL_PERMISSION_KEYS
+    assert {p["extension"] for p in data["permissions"]} == {None}
+    assert data["route_extensions"] == {}
     # Routes added after the first version of the map are listed.
     for key in (
         "GET /search",

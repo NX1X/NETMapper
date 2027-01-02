@@ -6,8 +6,8 @@
 > state is in `backend/netmapper/extension_state.py`. The admin routes and
 > `GET /extensions` are in `backend/netmapper/extension_admin.py`. The
 > "off" guards are in `extensions.py`, `notifications.py`, `scheduler.py`
-> and `api_tokens.py`. Not implemented yet: the admin page, and the merge
-> of extension permissions into the role editor and `GET /admin/permissions`.
+> and `api_tokens.py`. Extension permissions are in the permission catalog
+> and in `GET /admin/permissions`. Not implemented yet: the admin page.
 > Names, fields and behaviour can still change before the 0.5.0 release.
 
 This page is for people who write first-party extensions for NETMapper
@@ -330,10 +330,34 @@ Core still owns scan scheduling.
   extensions.
 - Every `POST`, `PUT`, `PATCH` and `DELETE` route needs
   `Depends(require_csrf)`, as Core routes do.
-- `GET /admin/permissions` lists extension routes next to Core routes,
-  tagged with the extension id.
+- `GET /admin/permissions` lists the routes of extensions that are on next
+  to Core routes. `route_extensions` gives the extension id of each.
 - The web frontend's reverse proxy forwards `/ext/` to the backend.
   `/admin/ext/` is covered by `/admin`.
+
+### Testing your routes
+
+Call `netmapper.testing.assert_extension_routes` from your own test suite.
+It applies the route rules above. It also reports a `route_permissions`
+entry that has no route. It needs no database.
+
+```python
+from pathlib import Path
+
+from netmapper.extension_manifest import parse_manifest
+from netmapper.testing import assert_extension_routes
+
+from demo_export.extension import extension
+
+
+def test_routes():
+    manifest = Path("demo_export/netmapper-extension.toml").read_bytes()
+    assert_extension_routes(extension, parse_manifest(manifest))
+```
+
+The function calls `setup_app()` on a copy of the object and collects the
+routers. It does not call `register()`. It raises `AssertionError` with a
+list of all problems.
 
 ### Core routes for extensions
 
@@ -355,8 +379,11 @@ The fields and refusals are in the
 Permissions and the audit log stay in Core.
 
 - An extension registers its permissions with `ctx.register_permissions`.
-  Each key starts with `<id>:`. Core adds the keys to the catalog that the
-  role editor reads. Admin has every key, as for Core keys.
+  Each key starts with `<id>:`. While the extension is on, Core adds the
+  keys to the catalog that the role editor reads
+  (`GET /admin/rbac/permissions`). Admin has every key, as for Core keys.
+- A role keeps the keys of an extension that is off or removed. Code that
+  saves a role cannot add such a key.
 - An extension writes audit rows through `ctx.audit`. The action is
   `ext.<id>.<verb>`. The row lands in the caller's transaction, as with
   Core's `write_audit`.

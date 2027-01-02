@@ -7,15 +7,41 @@ still being imported.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
 from fastapi import HTTPException
 from pydantic import ConfigDict
 
+from netmapper import extensions
 from netmapper.api_datetime import ApiModel as BaseModel
 
 from netmapper.database import Role
 from netmapper.permissions import PERMISSIONS as PERMISSION_CATALOG
+
+
+class RbacPermissionResponse(BaseModel):
+    """One entry from the permission catalog."""
+
+    key: str
+    description: str
+    category: str
+    #: Id of the extension that adds the key. Null for a Core key.
+    extension: Optional[str] = None
+
+
+def permission_catalog() -> List[RbacPermissionResponse]:
+    """Core's permissions, then those of the extensions that are on. The
+    category of an extension permission is the extension id."""
+    core = [RbacPermissionResponse(**p._asdict()) for p in PERMISSION_CATALOG]
+    return core + [
+        RbacPermissionResponse(
+            key=p.key,
+            description=p.description,
+            category=p.extension_id,
+            extension=p.extension_id,
+        )
+        for p in extensions.active_permissions()
+    ]
 
 
 class RbacRoleResponse(BaseModel):
@@ -44,9 +70,12 @@ def _role_to_response(role: Role) -> RbacRoleResponse:
     )
 
 
-def _validate_permission_keys(keys: List[str]) -> None:
-    """Raise 422 if any key is not in the catalog."""
-    valid = {p.key for p in PERMISSION_CATALOG}
+def _validate_permission_keys(keys: List[str], stored: Iterable[str] = ()) -> None:
+    """Raise 422 if a key is neither in the catalog nor in ``stored``.
+
+    Pass the keys that the role already has as ``stored``, so that a role
+    keeps the keys of an extension that is off or removed."""
+    valid = {p.key for p in permission_catalog()} | set(stored)
     unknown = [k for k in keys if k not in valid]
     if unknown:
         raise HTTPException(
