@@ -11,6 +11,16 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **Admin routes for extensions.** `GET /admin/extensions` and
+  `GET /admin/extensions/{ext_id}` list the installed extensions and their
+  state. `POST /admin/extensions/{ext_id}/enable` and `.../disable` turn
+  one on or off. Enable and disable need an admin web session and a CSRF
+  token (API tokens are refused), check the dependencies between
+  extensions, and write an audit row for every call. Turning an extension
+  on acts at the next restart. `GET /extensions` returns the ids and
+  versions of the enabled, loaded extensions to any signed-in user. The
+  web server forwards `/extensions` and `/ext/` to the backend. No
+  credential rotation or forced redeploy is needed.
 - **Core stores whether each extension is on or off** (table
   `extension_modules`, migration `0066_extension_modules`) and imports only
   the extensions that are on. `NETMAPPER_EXTENSIONS_ENABLED=<ids>` turns
