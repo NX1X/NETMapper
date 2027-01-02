@@ -93,6 +93,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { RelativeDate } from '../components/RelativeDate';
 import MaintenanceWindowsAdmin from './MaintenanceWindowsAdmin';
 import { SshHostKeysAdmin } from '../components/SshHostKeysAdmin';
+import { ExtensionsAdmin } from './ExtensionsAdmin';
 import { AuditLogFilterForm } from '../components/AuditLogFilterForm';
 import { CompliancePanel } from '../components/CompliancePanel';
 import { PageSettingsLink } from '../components/PageSettingsLink';
@@ -1314,6 +1315,15 @@ const PermissionSection: React.FC<PermissionSectionProps> = ({
                       <Typography variant="mono" component="span">
                         {p.key}
                       </Typography>
+                      {p.extension && (
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label="extension"
+                          title={`Added by the extension ${p.extension}`}
+                          sx={{ ml: 1 }}
+                        />
+                      )}
                       {p.description && (
                         <Typography
                           variant="caption"
@@ -3255,6 +3265,7 @@ const TAB_LABELS = [
   'Firewall / ARP',
   'Maintenance Windows',
   'SSH host keys',
+  'Extensions',
 ];
 
 export const Admin: React.FC<AdminProps> = ({ userRole }) => {
@@ -3309,6 +3320,8 @@ export const Admin: React.FC<AdminProps> = ({ userRole }) => {
         return <MaintenanceWindowsAdmin />;
       case 7:
         return <SshHostKeysAdmin />;
+      case 8:
+        return <ExtensionsAdmin />;
       default:
         return <AdminUsers />;
     }
