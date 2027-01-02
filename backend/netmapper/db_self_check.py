@@ -52,12 +52,12 @@ _SKIP_PREFIXES = (
 _SKIP_EXACT = {"alembic_version"}
 
 # Tables that a Core migration creates but that Core has no ORM model for.
-# Migration 0029 creates license_records and license_check_attempts as
-# reserved tables for edition plugins; Core never reads or writes them.
-# Without this set, every Core database logs a "not in ORM metadata"
-# warning for both. The tables stay (a patch release does not drop
-# tables). A plugin that maps them puts them in the metadata, and then the
-# normal table and column checks apply.
+# Migration 0029 creates license_records and license_check_attempts. Core
+# never reads or writes them. Migration 0065 drops them when both are empty
+# and keeps them when they hold data. Without this set, a database that
+# kept them logs a "not in ORM metadata" warning for both. A plugin that
+# maps them puts them in the metadata, and then the normal table and column
+# checks apply.
 _RESERVED_TABLES = frozenset({"license_records", "license_check_attempts"})
 
 

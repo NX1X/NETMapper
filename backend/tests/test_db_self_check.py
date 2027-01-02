@@ -170,9 +170,10 @@ class TestDiffSchema:
         assert diff_schema(eng, MetaData()) == []
 
     def test_reserved_migration_tables_not_reported(self):
-        """Migration 0029 creates two reserved tables with no Core model.
+        """Migration 0029 creates two tables with no Core model.
 
-        A clean database has them, so they must not give a warning.
+        Migration 0065 keeps them when they hold data, so they must not give
+        a warning.
         """
         live_meta = MetaData()
         for name in ("license_records", "license_check_attempts"):
