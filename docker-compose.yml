@@ -165,6 +165,12 @@ services:
       # Cross-origin callers allowed, comma-separated. Empty: none, which is
       # right when the browser reaches the app and API on the same origin.
       NETMAPPER_CORS_ORIGINS: ${NETMAPPER_CORS_ORIGINS:-}
+      # Extensions (docs/extensions/admin.md). Empty: no extension is
+      # loaded. The allowlist takes distribution names, the other two take
+      # extension ids, comma-separated.
+      NETMAPPER_EXTENSION_ALLOWLIST: ${NETMAPPER_EXTENSION_ALLOWLIST:-}
+      NETMAPPER_EXTENSIONS_ENABLED: ${NETMAPPER_EXTENSIONS_ENABLED:-}
+      NETMAPPER_EXTENSIONS_DISABLED: ${NETMAPPER_EXTENSIONS_DISABLED:-}
       # Bearer token for /metrics. Empty: /metrics needs no token. The
       # frontend does not serve /metrics on the published port either way.
       NETMAPPER_METRICS_TOKEN: ${NETMAPPER_METRICS_TOKEN:-}

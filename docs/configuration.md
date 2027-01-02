@@ -67,6 +67,9 @@ in the UI.
   an upgraded install, the extensions present at the first start after the
   upgrade start on; ones that you add later need this variable or
   `default_enabled`. See [first sight](extensions/interface.md#first-sight).
+- The release `docker-compose.yml` passes the three extension variables
+  from `.env` to the backend. See the
+  [extension administrator guide](extensions/admin.md#docker-compose).
 
 ## Network
 
