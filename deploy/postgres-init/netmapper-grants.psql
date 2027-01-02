@@ -16,6 +16,8 @@
 --                   the retention job (netmapper/audit_retention.py) prunes
 --                   old rows as the runtime role.
 --   alembic_version SELECT only. Only the owner role runs migrations.
+--                   The same applies to every alembic_version_ext_<id>
+--                   table of an extension.
 -- Migration 0053 applies the same two exceptions, for a database where
 -- this file ran before the tables existed (the Compose first start).
 
@@ -41,4 +43,10 @@ SELECT format('REVOKE UPDATE, TRUNCATE ON public.audit_log FROM %I', :'app')
 \gexec
 SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.alembic_version FROM %I', :'app')
  WHERE to_regclass('public.alembic_version') IS NOT NULL
+\gexec
+-- Each extension keeps its own version table (alembic_version_ext_<id>).
+-- Same rule as alembic_version: SELECT only for the runtime role.
+SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.%I FROM %I', tablename, :'app')
+  FROM pg_tables
+ WHERE schemaname = 'public' AND tablename LIKE 'alembic\_version\_ext\_%'
 \gexec
