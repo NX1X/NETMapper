@@ -52,6 +52,9 @@ export default defineConfig({
       '/ready': { target: 'http://localhost:8000', changeOrigin: true },
       '/capabilities': { target: 'http://localhost:8000', changeOrigin: true },
       '/search': { target: 'http://localhost:8000', changeOrigin: true },
+      // Regex keys, so they match like the location block in nginx.conf.
+      '^/extensions(/|$)': { target: 'http://localhost:8000', changeOrigin: true },
+      '^/ext(/|$)': { target: 'http://localhost:8000', changeOrigin: true },
     },
   },
 })

@@ -72,7 +72,7 @@ import { InstallPwaButton } from './InstallPwaButton';
 import { BackToTop } from './BackToTop';
 import { PrintFooter } from './print/PrintFooter';
 import type { UpdateCheckResult } from '../types';
-import { extensions, type ExtensionContext } from '../extensions';
+import { useExtensions, type ExtensionContext } from '../extensions';
 
 const drawerWidth = 240;
 
@@ -148,6 +148,8 @@ export const Layout: React.FC<LayoutProps> = ({
   const { profile: orgProfile } = useOrganization();
   // Hide entries the user cannot use; every route still checks on its own.
   const { can, isAdmin } = usePermissions();
+  // Nav entries, page titles and AppBar widgets of enabled extensions.
+  const extensions = useExtensions();
   // Reopens the first-run guide (null outside the guide provider).
   const firstRunGuide = useFirstRunGuide();
   const canQueryAi = can('ai:query');

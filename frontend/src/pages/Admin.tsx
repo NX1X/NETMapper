@@ -4,7 +4,7 @@
 // Only renders full content when the authenticated user has role === 'admin'.
 // Non-admin users see a 403 notice instead of crashing.
 
-import { hasFeature } from '../extensions';
+import { useExtensions } from '../extensions';
 import React, { useCallback, useState } from 'react';
 import {
   Accordion,
@@ -1598,7 +1598,7 @@ const AdminRoles: React.FC = () => {
     }
   };
 
-  const canManageRoles = hasFeature('custom-roles');
+  const canManageRoles = useExtensions().hasFeature('custom-roles');
 
   const columns: GridColDef<RbacRole>[] = [
     {
@@ -2069,6 +2069,7 @@ const AdminAuditLog: React.FC = () => {
   const [exportFilters, setExportFilters] = useState<AuditLogExportFilters>({});
   const [exportLoading, setExportLoading] = useState<'csv' | 'jsonl' | null>(null);
   const pushToast = useToast();
+  const { hasFeature } = useExtensions();
   const [filterDraft, setFilterDraft] = useState({
     actor: '',
     action: '',
@@ -2227,7 +2228,7 @@ const AdminAuditLog: React.FC = () => {
           >
             {exportLoading === 'csv' ? 'Downloading...' : 'Download as CSV'}
           </Button>
-          {/* JSON Lines export is a plugin audit format. */}
+          {/* JSON Lines export is an extension audit format. */}
           {hasFeature('audit-siem-export') && (
             <Button
               size="small"

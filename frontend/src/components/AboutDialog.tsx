@@ -1,5 +1,5 @@
 // AboutDialog - modal showing the NETMapper version, license and source
-// link. Edition modules can add sections (see src/extensions).
+// link. Extensions can add sections (see src/extensions).
 
 import React from 'react';
 import {
@@ -14,7 +14,7 @@ import {
   Paper,
   Typography,
 } from '@mui/material';
-import { extensions } from '../extensions';
+import { useExtensions } from '../extensions';
 import { RelatedProjects } from './RelatedProjects';
 import { BrandMark } from './BrandMark';
 
@@ -33,6 +33,7 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
   onClose,
   onNavigate,
 }) => {
+  const { aboutDialogSections } = useExtensions();
   return (
     <Dialog
       open={open}
@@ -89,8 +90,8 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
             AGPL-3.0-only
           </Typography>
 
-          {/* Sections contributed by an edition module. */}
-          {extensions.aboutDialogSections.map((Section, i) => (
+          {/* Sections of enabled extensions. */}
+          {aboutDialogSections.map((Section, i) => (
             <Section key={i} close={onClose} navigate={onNavigate} />
           ))}
 

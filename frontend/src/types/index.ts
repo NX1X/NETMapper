@@ -1912,3 +1912,18 @@ export interface AiCacheStats {
   capacity: number;
   ttl_seconds: number;
 }
+
+// ============================================================
+// Extensions
+// ============================================================
+
+/** One extension that is on and loaded. */
+export interface EnabledExtension {
+  id: string;
+  version: string;
+}
+
+/** GET /extensions response. */
+export interface EnabledExtensionList {
+  extensions: EnabledExtension[];
+}

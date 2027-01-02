@@ -89,7 +89,8 @@ import { LegalAcceptanceModal } from './components/LegalAcceptanceModal';
 import type { AuthUser, UpdateCheckResult, LegalDocumentSummary } from './types';
 import { canManageSshHostKeys, canRunTools, hasPermission, isAdminUser } from './types';
 import { PermissionsProvider } from './components/PermissionsProvider';
-import { extensions, sortedGates, type ExtensionContext } from './extensions';
+import { useExtensions, type ExtensionContext } from './extensions';
+import { ExtensionRoute } from './components/ExtensionRoute';
 
 // Shared fallback used by all lazy route Suspense boundaries.
 const RouteFallback = () => (
@@ -252,7 +253,10 @@ function AppInner() {
     setUser(null);
   };
 
-  // Context handed to every edition extension point (pages, gates, AppBar
+  // UI parts of the enabled extensions. Asked only with a usable session.
+  const extensions = useExtensions(Boolean(user) && !user?.must_change_password);
+
+  // Context handed to every extension point (pages, gates, AppBar
   // widgets, palette commands). Null until a user is authenticated.
   const extensionContext = useMemo<ExtensionContext | null>(
     () =>
@@ -292,6 +296,15 @@ function AppInner() {
 
   const renderPage = () => {
     switch (currentPage) {
+      // Hashes with no page of their own show the Dashboard: the sign-in
+      // pages (once signed in) and old bookmarks.
+      case 'login':
+      case 'auth/forgot-password':
+      case 'auth/reset-password':
+      case 'notifications':
+      case 'users':
+      case 'audit-log':
+      case 'vendor-credentials':
       case 'dashboard':
         return (
           <Dashboard
@@ -501,26 +514,15 @@ function AppInner() {
             <Docs />
           </Suspense>
         );
-      default: {
-        // Pages contributed by an edition module (none in NETMapper Core).
-        const extPage = extensions.pages.find((p) => p.id === currentPage);
-        if (extPage && extensionContext) {
-          return (
-            <Suspense fallback={<RouteFallback />}>
-              {extPage.render(extensionContext)}
-            </Suspense>
-          );
-        }
-        return (
-          <Dashboard
-            scanning={scanning}
-            handleScan={handleScan}
-            userRole={user?.role}
-            onNavigate={setCurrentPage}
-            tourBlocked={guideOpen}
+      default:
+        // Extension pages (none in NETMapper Core), else "not found".
+        return extensionContext ? (
+          <ExtensionRoute
+            pageId={currentPage}
+            ctx={extensionContext}
+            extensions={extensions}
           />
-        );
-      }
+        ) : null;
     }
   };
 
@@ -569,12 +571,12 @@ function AppInner() {
       );
     }
 
-    // Edition gates registered by plugins wrap everything
+    // Gates of enabled extensions wrap everything
     // below. Lowest priority is outermost and decides first; a gate renders
     // its children to let the app through. NETMapper Core registers none.
     const withGates = (inner: ReactNode): ReactNode =>
       extensionContext
-        ? sortedGates.reduceRight<ReactNode>(
+        ? extensions.gates.reduceRight<ReactNode>(
             (acc, g) => (
               <g.Gate key={g.id} ctx={extensionContext}>
                 {acc}

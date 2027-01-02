@@ -70,10 +70,10 @@ describe('useHashRoute', () => {
     expect(SETTINGS_HASH_MAP['advanced-settings']).toBe('advanced');
   });
 
-  it('falls back to dashboard for an unrecognised hash', () => {
+  it('keeps an unknown page name, so the router can answer "not found"', () => {
     window.location.hash = '#/nonexistent-page';
     const { result } = renderHook(() => useHashRoute());
-    expect(result.current[0]).toBe('dashboard');
+    expect(result.current[0]).toBe('nonexistent-page');
   });
 
   it('setCurrentPage writes the hash and updates state', async () => {
@@ -85,17 +85,6 @@ describe('useHashRoute', () => {
 
     expect(window.location.hash).toBe('#/switches');
     expect(result.current[0]).toBe('switches');
-  });
-
-  it('setCurrentPage falls back to dashboard for unrecognised page', async () => {
-    const { result } = renderHook(() => useHashRoute());
-
-    await act(async () => {
-      result.current[1]('totally-unknown');
-    });
-
-    expect(window.location.hash).toBe('#/dashboard');
-    expect(result.current[0]).toBe('dashboard');
   });
 
   it('updates state when hashchange fires externally', async () => {

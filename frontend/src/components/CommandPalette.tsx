@@ -94,7 +94,7 @@ import {
 import type { AISearchHit, Device, PermissionKey } from '../types';
 import { usePermissions } from '../hooks/usePermissions';
 import { useDensity } from '../hooks/useDensity';
-import { extensions, type ExtensionContext } from '../extensions';
+import { useExtensions, type ExtensionContext } from '../extensions';
 import { MONO_CLASS } from '../theme/tokens';
 import { loadRecent, pushRecent, type RecentItem } from '../utils/paletteRecent';
 
@@ -669,6 +669,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 }) => {
   const { can } = usePermissions();
   const [density, setDensity] = useDensity();
+  const { commands: extensionCommands } = useExtensions();
   // Device opened from a search hit: its timeline drawer shows where it
   // was seen (switch, port, VLAN) over time.
   const [drawerDevice, setDrawerDevice] = useState<Device | null>(null);
@@ -739,7 +740,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     ): Command => page(id, label, icon, keywords, { group: 'Settings', ...extra });
 
     const fromExtensions: Command[] = extensionContext
-      ? extensions.commands.map((cmd) => ({
+      ? extensionCommands.map((cmd) => ({
           id: cmd.id,
           label: cmd.label,
           group: 'Actions' as const,
@@ -899,6 +900,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onClose,
     userRole,
     extensionContext,
+    extensionCommands,
     canRunTools,
     can,
     density,

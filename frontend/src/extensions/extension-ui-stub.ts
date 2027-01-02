@@ -1,18 +1,7 @@
-// Default target of the `@netmapper/extension-ui` alias: NETMapper Core has no
-// edition extensions. See ./types.ts for how an edition build replaces this module.
-import type { EditionManifest } from './types';
+// Default target of the `@netmapper/extension-ui` alias: NETMapper Core ships
+// no UI extensions. See ./types.ts for how a build replaces this module.
+import type { ExtensionUiManifest } from './types';
 
-const manifest: EditionManifest = {
-  edition: 'core',
-  features: [],
-  pages: [],
-  navItems: [],
-  settingsTabs: [],
-  headerWidgets: [],
-  gates: [],
-  commands: [],
-  aboutRows: [],
-  aboutDialogSections: [],
-};
+const manifests: ExtensionUiManifest[] = [];
 
-export default manifest;
+export default manifests;
