@@ -234,6 +234,31 @@ class TestChange:
         assert (first.target_type, first.target_id) == ("extension", "demo")
         assert first.context["changed"] is True
 
+    def test_disable_acts_at_once_only_on_a_change(
+        self, client, install, admin_session_headers, monkeypatch
+    ):
+        install(_ep("demo"))
+        calls = []
+        monkeypatch.setattr(extensions, "on_extension_disabled", calls.append)
+        assert (
+            _post(client, admin_session_headers, "demo", "disable").status_code == 200
+        )
+        assert calls == ["demo"]
+        # A second "off" changes nothing, so nothing more happens.
+        assert (
+            _post(client, admin_session_headers, "demo", "disable").status_code == 200
+        )
+        assert _post(client, admin_session_headers, "demo", "enable").status_code == 200
+        assert calls == ["demo"]
+
+    def test_removed_jobs_need_a_restart(
+        self, client, install, admin_session_headers, monkeypatch
+    ):
+        install(_ep("demo"))
+        monkeypatch.setattr(extensions, "jobs_removed", lambda ext_id: ext_id == "demo")
+        # On and loaded, but its jobs are gone until the next restart.
+        assert _get(client, admin_session_headers, "demo")["restart_needed"] is True
+
     def test_enable_of_unloaded_needs_restart(
         self, client, install, admin_session_headers
     ):

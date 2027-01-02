@@ -90,6 +90,7 @@ one. The list is `ERROR_CODES` in `backend/netmapper/api_errors.py`.
 | `auth_required` | Not signed in, or the session or token is not valid (401). |
 | `forbidden` | Signed in, but not allowed to do this (403). |
 | `not_found` | The route or the object does not exist (404). |
+| `extension_off` | The extension of this route is off or not installed (404). |
 | `method_not_allowed` | The route does not accept this HTTP method (405). |
 | `not_acceptable` | The server cannot produce the requested format (406). |
 | `request_timeout` | The request took too long (408). |

@@ -114,6 +114,10 @@ _REGISTRIES = (
     "_token_scopes",
     "_permissions",
     "_contexts",
+    "_owners",
+    "_declared_kinds",
+    "_declared_scopes",
+    "_jobs_removed",
 )
 _LISTS = ("_legal_acceptance_hooks", "_state_unread", "_killed_by_env")
 _VALUES = (

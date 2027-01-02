@@ -237,6 +237,19 @@ _legal_acceptance_hooks: List[Callable[..., None]] = []
 _scheduler_coordinator: Optional[Any] = None
 _update_check_disabled_reason: Optional[str] = None
 
+#: Who registered each item that an "off" extension takes away:
+#: ``(registry, name) -> extension ids``. None stands for a call outside any
+#: extension hook. Secrets providers and the scheduler coordinator are not
+#: listed: they cannot change until a restart.
+_owners: Dict[Tuple[str, Any], Set[Optional[str]]] = {}
+#: Channel kinds in the manifests of all installed extensions, also of those
+#: that are not imported: ``{kind: extension id}``.
+_declared_kinds: Dict[str, str] = {}
+#: The same for token scopes: ``{scope: extension id}``.
+_declared_scopes: Dict[str, str] = {}
+#: Ids whose scheduled jobs this process removed.
+_jobs_removed: Set[str] = set()
+
 #: The extension whose code is running, per thread.
 _local = threading.local()
 
@@ -289,6 +302,25 @@ def _require_declared(what: str, value: Any, declared: Callable) -> None:
         )
 
 
+def _is_on(extension_id: str) -> bool:
+    """The cached on/off state. Unknown ids are off."""
+    from netmapper import extension_state  # noqa: PLC0415
+
+    return bool(extension_state.enabled_states().get(extension_id))
+
+
+def _note_owner(registry: str, name: Any) -> None:
+    frame = getattr(_local, "frame", None)
+    owner = frame[0].id if frame is not None else None
+    _owners.setdefault((registry, name), set()).add(owner)
+
+
+def _is_hidden(registry: str, name: Any) -> bool:
+    """True if only extensions that are off registered this item."""
+    owners = _owners.get((registry, name))
+    return bool(owners) and all(o is not None and not _is_on(o) for o in owners)
+
+
 def refuse_override(registry: str, name: str, reason: str) -> None:
     """Log an ERROR and raise ``ValueError``: extensions add, never replace.
 
@@ -322,16 +354,38 @@ def register_notification_channel(
     if kind in _channel_kinds:
         refuse_override("notification channel kind", kind, "it is already registered")
     _channel_kinds[kind] = ChannelKind(kind, handler, validate)
+    _note_owner("channel kind", kind)
 
 
 def notification_channel(kind: str) -> Optional[ChannelKind]:
+    """The handler of ``kind``, or None if unknown or its extension is off."""
     load_plugins()
+    if _is_hidden("channel kind", kind):
+        return None
     return _channel_kinds.get(kind)
 
 
 def notification_channel_kinds() -> List[str]:
     load_plugins()
-    return sorted(_channel_kinds)
+    return sorted(k for k in _channel_kinds if not _is_hidden("channel kind", k))
+
+
+def channel_kind_off_by(kind: str) -> Optional[str]:
+    """The id of the extension whose "off" state takes ``kind`` away, or None.
+
+    Covers a kind that was registered before the extension went off, and a
+    kind that a manifest declares while Core did not import the extension."""
+    load_plugins()
+    if kind in CORE_NOTIFICATION_CHANNEL_KINDS:
+        return None
+    if kind in _channel_kinds:
+        if not _is_hidden("channel kind", kind):
+            return None
+        return min(o for o in _owners[("channel kind", kind)] if o is not None)
+    owner = _declared_kinds.get(kind)
+    if owner is None or is_active(owner):
+        return None
+    return owner
 
 
 def register_audit_export_format(
@@ -346,16 +400,21 @@ def register_audit_export_format(
     _audit_export_formats[name] = AuditExportFormat(
         name, formatter, media_type, filename
     )
+    _note_owner("audit export format", name)
 
 
 def audit_export_format(name: str) -> Optional[AuditExportFormat]:
     load_plugins()
+    if _is_hidden("audit export format", name):
+        return None
     return _audit_export_formats.get(name)
 
 
 def audit_export_format_names() -> List[str]:
     load_plugins()
-    return sorted(_audit_export_formats)
+    return sorted(
+        n for n in _audit_export_formats if not _is_hidden("audit export format", n)
+    )
 
 
 def register_token_scopes(scopes: Sequence[str]) -> None:
@@ -365,11 +424,27 @@ def register_token_scopes(scopes: Sequence[str]) -> None:
         if scope in CORE_TOKEN_SCOPES:
             refuse_override("token scope", scope, "it is built into NETMapper Core")
     _token_scopes.update(scopes)
+    for scope in scopes:
+        _note_owner("token scope", scope)
 
 
 def token_scopes() -> frozenset:
+    """The extra token scopes of the extensions that are on."""
     load_plugins()
-    return frozenset(_token_scopes)
+    return frozenset(s for s in _token_scopes if not _is_hidden("token scope", s))
+
+
+def off_token_scopes() -> frozenset:
+    """The scopes that "off" takes away, registered or only declared. A stored
+    token can still hold them."""
+    load_plugins()
+    registered = {s for s in _token_scopes if _is_hidden("token scope", s)}
+    declared = {
+        scope
+        for scope, owner in _declared_scopes.items()
+        if scope not in _token_scopes and not is_active(owner)
+    }
+    return frozenset(registered | declared) - CORE_TOKEN_SCOPES
 
 
 def extension_permissions() -> List[ExtensionPermission]:
@@ -395,11 +470,16 @@ def register_legal_acceptance_hook(hook: Callable[..., None]) -> None:
         "a legal acceptance hook", "hook", lambda m: m.legal_acceptance_hook
     )
     _legal_acceptance_hooks.append(hook)
+    _note_owner("legal acceptance hook", id(hook))
 
 
 def legal_acceptance_hooks() -> List[Callable[..., None]]:
     load_plugins()
-    return list(_legal_acceptance_hooks)
+    return [
+        h
+        for h in _legal_acceptance_hooks
+        if not _is_hidden("legal acceptance hook", id(h))
+    ]
 
 
 def register_secrets_provider(name: str, factory: Callable[[], Any]) -> None:
@@ -463,12 +543,15 @@ def disable_update_check(reason: str) -> None:
         "an update check switch", reason, lambda m: m.disable_update_check
     )
     _update_check_disabled_reason = reason
+    _note_owner("update check switch", reason)
 
 
 def update_check_disabled_reason() -> Optional[str]:
     """The reason given to :func:`disable_update_check`, or None if the update
     check is on."""
     load_plugins()
+    if _is_hidden("update check switch", _update_check_disabled_reason):
+        return None
     return _update_check_disabled_reason
 
 
@@ -600,14 +683,20 @@ class ExtensionContext:
             if inspect.iscoroutinefunction(func):
                 _refuse_action("add_job() takes a plain function, not a coroutine.")
         extension_id = self.id
+        scheduler = self._scheduler
 
         @functools.wraps(func)
         def run_while_active(*args: Any, **kwargs: Any) -> Any:
-            if not is_active(extension_id):
-                return None
-            return func(*args, **kwargs)
+            if is_active(extension_id):
+                return func(*args, **kwargs)
+            from netmapper import extension_state  # noqa: PLC0415
 
-        self._scheduler.add_job(
+            # Remove only on an explicit "off", never on a missing state.
+            if extension_state.enabled_states().get(extension_id) is False:
+                _remove_jobs(extension_id, scheduler)
+            return None
+
+        scheduler.add_job(
             run_while_active,
             id=f"ext.{extension_id}.{id}",
             replace_existing=True,
@@ -940,6 +1029,14 @@ def _check_migration_paths(extension: Extension) -> None:
         )
 
 
+def _remember_declared(manifests: Sequence[ExtensionManifest]) -> None:
+    for manifest in manifests:
+        for kind in manifest.channel_kinds:
+            _declared_kinds.setdefault(kind, manifest.id)
+        for scope in manifest.token_scopes:
+            _declared_scopes.setdefault(scope, manifest.id)
+
+
 def _load_one(ep: Any, manifest: ExtensionManifest) -> Extension:
     with _acting(manifest):
         obj = ep.load()
@@ -1027,6 +1124,7 @@ def load_plugins() -> List[Extension]:
         try:
             to_load, skipped, killed = _discover()
             _killed_by_env.extend(killed)
+            _remember_declared([manifest for _, manifest in to_load + skipped])
             for ep, manifest in _switched_on(to_load, skipped):
                 try:
                     extension = _load_one(ep, manifest)
@@ -1066,8 +1164,91 @@ def migration_extensions() -> List[Extension]:
 
 
 def is_active(extension_id: str) -> bool:
-    """True if the extension is loaded."""
-    return any(p.id == extension_id for p in load_plugins())
+    """True if the extension is loaded and on now.
+
+    "On" comes from the cached state, so another worker sees a change within
+    ``extension_state.CACHE_TTL_SECONDS``."""
+    return any(p.id == extension_id for p in load_plugins()) and _is_on(extension_id)
+
+
+def _active_extensions() -> List[Extension]:
+    return [p for p in load_plugins() if _is_on(p.id)]
+
+
+def _remove_jobs(extension_id: str, scheduler: Any) -> None:
+    from netmapper.scheduler import remove_extension_jobs  # noqa: PLC0415
+
+    if remove_extension_jobs(extension_id, scheduler):
+        _jobs_removed.add(extension_id)
+
+
+def jobs_removed(extension_id: str) -> bool:
+    """True if this process removed the extension's scheduled jobs. They come
+    back at the next restart, also if the extension is on again before that."""
+    return extension_id in _jobs_removed
+
+
+def on_extension_disabled(extension_id: str) -> None:
+    """Act on "off" in this process. Call it after the commit that turns an
+    extension off. It never raises: the change is already stored.
+
+    Other workers see the change when their state cache expires. Their job
+    wrappers then skip the jobs and remove them."""
+    from netmapper import extension_state  # noqa: PLC0415
+
+    try:
+        extension_state.invalidate_cache()
+        context = _contexts.get(extension_id)
+        if context is not None and context._scheduler is not None:
+            _remove_jobs(extension_id, context._scheduler)
+    except Exception:  # noqa: BLE001 - the job wrapper still skips the runs
+        logger.warning(
+            "Could not remove the jobs of extension %s",
+            _safe(extension_id),
+            exc_info=True,
+        )
+
+
+#: Path of an extension route: ``/ext/<id>/...`` or ``/admin/ext/<id>/...``.
+_EXTENSION_PATH_RE = re.compile(r"(?:/admin)?/ext/([^/]+)(?:/|$)")
+
+
+def _install_off_guard(app: Any) -> None:
+    """Answer 404 ``extension_off`` under the prefixes of an extension that is
+    off or unknown.
+
+    The guard wraps the router, inside all middleware, so that security
+    headers, CORS, rate limits and the admin IP allowlist apply to it too."""
+    router = getattr(app, "router", None)
+    if router is None or getattr(router, "_extension_off_guard", False):
+        return
+    from starlette.concurrency import run_in_threadpool  # noqa: PLC0415
+    from starlette.responses import JSONResponse  # noqa: PLC0415
+
+    from netmapper.api_errors import error_body  # noqa: PLC0415
+
+    inner = router.middleware_stack
+
+    async def guard(scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            path, root = scope["path"], scope.get("root_path", "")
+            # The router matches the path without root_path. Do the same.
+            if root and path.startswith(root + "/"):
+                path = path[len(root) :]
+            match = _EXTENSION_PATH_RE.match(path)
+            if match and not await run_in_threadpool(is_active, match.group(1)):
+                response = JSONResponse(
+                    status_code=404,
+                    content=error_body(
+                        "This extension is off or not installed.", "extension_off"
+                    ),
+                )
+                await response(scope, receive, send)
+                return
+        await inner(scope, receive, send)
+
+    router.middleware_stack = guard
+    router._extension_off_guard = True
 
 
 def edition() -> str:
@@ -1078,14 +1259,14 @@ def edition() -> str:
 
 def features() -> List[str]:
     out: List[str] = []
-    for plugin in load_plugins():
+    for plugin in _active_extensions():
         out.extend(plugin.features)
     return sorted(set(out))
 
 
 def plugin_versions() -> Dict[str, str]:
-    """``{extension id: release version}`` of the loaded extensions."""
-    return {p.id: str(p.version) for p in load_plugins()}
+    """``{extension id: release version}`` of the extensions that are on."""
+    return {p.id: str(p.version) for p in _active_extensions()}
 
 
 def _app_state(app: Any) -> Dict[str, list]:
@@ -1133,6 +1314,7 @@ def _run_hook(hook: str, context: ExtensionContext) -> None:
 
 
 def setup_app(app: Any) -> None:
+    _install_off_guard(app)
     for plugin in load_plugins():
         context = _contexts[plugin.id]
         context._app = app
@@ -1228,4 +1410,8 @@ def _reset_for_tests() -> None:
         _permissions.clear()
         _legal_acceptance_hooks.clear()
         _secrets_providers.clear()
+        _owners.clear()
+        _declared_kinds.clear()
+        _declared_scopes.clear()
+        _jobs_removed.clear()
         _scheduler_coordinator = None

@@ -506,6 +506,28 @@ def unregister_all_switches(schedule_id: int) -> None:
         )
 
 
+def remove_extension_jobs(extension_id: str, scheduler=None) -> int:
+    """Remove the ``ext.<extension_id>.*`` jobs. Returns how many. Idempotent."""
+    target = scheduler if scheduler is not None else _scheduler
+    prefix = f"ext.{extension_id}."
+    removed = 0
+    for job in list(target.get_jobs()):
+        if not job.id.startswith(prefix):
+            continue
+        try:
+            target.remove_job(job.id)
+        except Exception:  # noqa: BLE001 - it ran out or another thread removed it
+            continue
+        removed += 1
+    if removed:
+        logger.info(
+            "scheduler: removed %d jobs of extension %s",
+            removed,
+            log_safe(extension_id),
+        )
+    return removed
+
+
 def reload_from_db(db_factory=SessionLocal) -> int:
     """Re-sync the live scheduler against the ``scan_schedules`` table.
 

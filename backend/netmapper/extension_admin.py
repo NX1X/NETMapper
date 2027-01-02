@@ -13,15 +13,13 @@ any signed-in user which extensions are on.
 
 from __future__ import annotations
 
-import os
 from datetime import datetime
 from typing import Dict, List, Mapping, Optional, Set, Tuple
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from netmapper import database, extension_state, extensions, secrets_provider
-from netmapper import scheduler as scan_scheduler
+from netmapper import database, extension_state, extensions
 from netmapper.api_datetime import ApiModel
 from netmapper.audit import write_audit
 from netmapper.auth import (
@@ -156,8 +154,13 @@ def _describe_all(db: Session) -> Dict[str, ExtensionInfo]:
             first_seen_at=row.first_seen_at if row else None,
             last_seen_at=row.last_seen_at if row else None,
             changed_at=row.changed_at if row else None,
-            restart_needed=_would_load(extension_id, installed, states, killed)
-            != (extension_id in loaded),
+            # Jobs that "off" removed come back only at a restart, also if
+            # the extension is on again before that.
+            restart_needed=(
+                _would_load(extension_id, installed, states, killed)
+                != (extension_id in loaded)
+            )
+            or extensions.jobs_removed(extension_id),
         )
         if manifest is not None:
             info.name = manifest.name
@@ -191,22 +194,6 @@ def _find(db: Session, extension_id: str) -> ExtensionInfo:
     return info
 
 
-def _critical_in_use(manifest: ExtensionManifest) -> Optional[str]:
-    """Why the configuration still needs this extension, or None."""
-    provider = os.environ.get(secrets_provider.ENV_PROVIDER, "").lower().strip()
-    if provider in manifest.secrets_providers:
-        return (
-            f"{secrets_provider.ENV_PROVIDER} names the secrets provider "
-            f"{provider!r} of {manifest.id}. Change it and restart first."
-        )
-    if manifest.scheduler_coordinator and scan_scheduler.is_active_active_enabled():
-        return (
-            f"{scan_scheduler.ENV_ACTIVE_ACTIVE} is true and needs the scheduler "
-            f"coordinator of {manifest.id}. Turn it off and restart first."
-        )
-    return None
-
-
 def _refusal(db: Session, info: ExtensionInfo, enabled: bool) -> Optional[str]:
     """Why Core refuses to set the state of ``info`` to ``enabled``, or None."""
     if info.enabled == enabled:
@@ -220,7 +207,7 @@ def _refusal(db: Session, info: ExtensionInfo, enabled: bool) -> Optional[str]:
         return extension_state.enable_refusal(info.id, requires, states)
     reason = extension_state.disable_refusal(info.id, requires, states)
     if reason is None and info.id in installed:
-        reason = _critical_in_use(installed[info.id])
+        reason = extension_state.critical_refusal(installed[info.id])
     return reason
 
 
@@ -251,6 +238,10 @@ def _change(
     db.commit()
     if reason is not None:
         raise APIError(409, reason, code=f"extension_{verb}_refused")
+    if not enabled and context["changed"]:
+        # "Off" acts at once in this worker: cache cleared, jobs removed.
+        # It never raises; other workers follow when their cache expires.
+        extensions.on_extension_disabled(info.id)
     return _find(db, extension_id)
 
 

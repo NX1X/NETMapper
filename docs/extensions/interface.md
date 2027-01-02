@@ -4,9 +4,10 @@
 > The interface itself is in `backend/netmapper/extensions.py`: names,
 > manifest, context, loading order, kill switch and route checks. The on/off
 > state is in `backend/netmapper/extension_state.py`. The admin routes and
-> `GET /extensions` are in `backend/netmapper/extension_admin.py`. Not
-> implemented yet: the "off" guards, the admin page, and the merge of
-> extension permissions into the role editor and `GET /admin/permissions`.
+> `GET /extensions` are in `backend/netmapper/extension_admin.py`. The
+> "off" guards are in `extensions.py`, `notifications.py`, `scheduler.py`
+> and `api_tokens.py`. Not implemented yet: the admin page, and the merge
+> of extension permissions into the role editor and `GET /admin/permissions`.
 > Names, fields and behaviour can still change before the 0.5.0 release.
 
 This page is for people who write first-party extensions for NETMapper
