@@ -74,7 +74,9 @@ The running backend reports its version in `GET /capabilities`:
 ```
 
 This endpoint needs no login. `plugin_versions` maps the name of each
-loaded plugin to its own version. Without plugins it is empty.
+loaded plugin to its own version. Without plugins it is empty. From 0.5.0
+(planned), `edition` is deprecated. It stays `"core"`. See
+[The extension interface](#the-extension-interface).
 
 The backend reads its version from one file,
 `backend/netmapper/__version__.py`. The API, `/metrics`, the update check
@@ -147,17 +149,47 @@ a breaking API change is marked in the CHANGELOG.
 When the interactive API docs are on, the OpenAPI schema also carries the
 application version. They are off when `NETMAPPER_ENV=production`.
 
-### The plugin API
+### The extension interface
 
-Plugins use the plugin interface in `backend/netmapper/extensions.py`. Its
-version is `PLUGIN_API_VERSION`, a string with one integer (now `"1"`).
+Extensions (called plugins before 0.5.0) use the interface in
+`backend/netmapper/extensions.py`. Its version is a string with one
+integer. Today it is `PLUGIN_API_VERSION = "1"`.
 
-- A plugin declares the version it was written for in `plugin_api`.
-- The backend loads a plugin only if that value equals its own. If the value
-  differs or is missing, the backend logs both values and does not start.
+- An extension declares the version it was written for.
+- The backend loads an extension only if that value equals its own. If the
+  value differs or is missing, the backend logs both values and does not
+  start.
 - The version changes only when the interface changes so that an existing
-  plugin would break. It does not follow MINOR releases.
-- A change of the plugin API version is in the CHANGELOG.
+  extension would break. It does not follow MINOR releases.
+- A change of the interface version is in the CHANGELOG, as a breaking
+  change.
+
+#### Interface version "2" (planned for 0.5.0)
+
+This is the target design for 0.5.0. It is not implemented yet. The
+interface is described in [Extension interface version "2"](../extensions/interface.md).
+
+- **Breaking change.** Interface "2" replaces interface "1". The backend
+  loads only extensions for interface "2". An extension for interface "1"
+  stops startup, as a wrong version does today. Extensions must be updated
+  before the upgrade to 0.5.0.
+- **New names, old names as aliases.** `netmapper.extensions`, `Extension`
+  and `EXTENSION_API_VERSION` replace `netmapper.plugins`, `Plugin` and
+  `PLUGIN_API_VERSION`. The old names stay as aliases in the 0.5.x
+  releases only. An entry point in the old group logs a deprecation
+  warning.
+- **Both allowlist variables work.** The backend accepts
+  `NETMAPPER_EXTENSION_ALLOWLIST` and `NETMAPPER_PLUGIN_ALLOWLIST`.
+- **The manifest is versioned with the interface.** The field `interface`
+  in `netmapper-extension.toml` must be `"2"`. The schema is
+  [manifest.schema.json](../extensions/manifest.schema.json).
+- **`edition` in `GET /capabilities` is deprecated.** It stays, always
+  `"core"`, so the API version stays 1. It goes away at the next API
+  version change.
+- **Pre-release tags for testing.** Extension authors can test against an
+  unreleased Core with a pre-release tag `vX.Y.Z-alpha.N`, for example
+  `v0.5.0-alpha.1`. A pre-release can still change the interface. Only the
+  full release `vX.Y.Z` fixes it.
 
 ---
 

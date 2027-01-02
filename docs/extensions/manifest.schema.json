@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/NX1X/NETMapper/blob/main/docs/extensions/manifest.schema.json",
+  "title": "NETMapper extension manifest (interface 2)",
+  "description": "The parsed content of netmapper-extension.toml for extension interface version 2. Target design for 0.5.0, not implemented yet. See docs/extensions/interface.md. JSON Schema cannot compare one field with another, so Core also checks that route_prefixes, permission keys and table_prefix use this manifest's id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "version", "interface"],
+  "properties": {
+    "id": {
+      "description": "Lower case letters, digits and single hyphens, starting with a letter. Used in routes, job ids, audit actions and the table prefix.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "maxLength": 48
+    },
+    "name": {
+      "description": "Short name for the admin page.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "summary": {
+      "description": "One line for the admin page.",
+      "type": "string",
+      "maxLength": 200
+    },
+    "version": {
+      "description": "The extension's own version (Semantic Versioning).",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
+    },
+    "interface": {
+      "description": "The extension interface version. Must be \"2\".",
+      "const": "2"
+    },
+    "requires": {
+      "description": "Ids of the extensions this one needs. Sets the load order and the on/off dependencies.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/extensionId" },
+      "default": []
+    },
+    "critical": {
+      "description": "True for a secrets provider or a scheduler coordinator. Core refuses to turn it off while the configuration uses it.",
+      "type": "boolean",
+      "default": false
+    },
+    "default_enabled": {
+      "description": "The state on upgraded installs when Core first sees the extension. On fresh installs every extension starts off.",
+      "type": "boolean",
+      "default": false
+    },
+    "min_core_revision": {
+      "description": "The oldest Core Alembic revision id that the extension's migrations need. Required if the extension ships migrations.",
+      "type": "string",
+      "pattern": "^[0-9A-Za-z_]+$"
+    },
+    "provides": {
+      "description": "Everything the extension may register. Core refuses a registration that is not listed here.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "route_prefixes": {
+          "description": "Each entry is /admin/ext/<id>/ or /ext/<id>/, with this manifest's id.",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "pattern": "^/(admin/)?ext/[a-z][a-z0-9]*(-[a-z0-9]+)*/$"
+          }
+        },
+        "permissions": {
+          "description": "Permission keys the extension adds. Each key starts with <id>:.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "description"],
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*:[a-z0-9_.:-]+$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            }
+          }
+        },
+        "token_scopes": {
+          "description": "Token scope names the extension adds.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.:-]*$",
+            "maxLength": 64
+          }
+        },
+        "channel_kinds": {
+          "description": "Notification channel kinds the extension adds.",
+          "$ref": "#/$defs/nameList"
+        },
+        "audit_formats": {
+          "description": "Audit export formats the extension adds.",
+          "$ref": "#/$defs/nameList"
+        },
+        "secrets_providers": {
+          "description": "Secrets provider names the extension adds. Needs critical = true.",
+          "$ref": "#/$defs/nameList"
+        },
+        "scheduler_coordinator": {
+          "description": "True if the extension sets the scheduler coordinator. Needs critical = true.",
+          "type": "boolean",
+          "default": false
+        },
+        "jobs": {
+          "description": "Short names of scheduled jobs. Core names them ext.<id>.<job>.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 64
+          }
+        },
+        "table_prefix": {
+          "description": "ext_<id with underscores>_. Every table of the extension starts with it. Required if the extension creates tables.",
+          "type": "string",
+          "pattern": "^ext_[a-z][a-z0-9]*(_[a-z0-9]+)*_$"
+        },
+        "ui": {
+          "description": "True if the extension ships UI pages.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "data": {
+      "description": "What the extension reads and where it sends data, in plain words. Shown on the admin page. Never sent in telemetry.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reads": { "type": "string", "maxLength": 1000 },
+        "sends": { "type": "string", "maxLength": 1000 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {
+            "required": ["provides"],
+            "properties": {
+              "provides": {
+                "required": ["secrets_providers"],
+                "properties": { "secrets_providers": { "minItems": 1 } }
+              }
+            }
+          },
+          {
+            "required": ["provides"],
+            "properties": {
+              "provides": {
+                "required": ["scheduler_coordinator"],
+                "properties": { "scheduler_coordinator": { "const": true } }
+              }
+            }
+          }
+        ]
+      },
+      "then": {
+        "required": ["critical"],
+        "properties": { "critical": { "const": true } }
+      }
+    }
+  ],
+  "$defs": {
+    "extensionId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "maxLength": 48
+    },
+    "nameList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]*$",
+        "maxLength": 64
+      }
+    }
+  }
+}
