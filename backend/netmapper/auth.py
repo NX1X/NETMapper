@@ -2047,11 +2047,15 @@ def read_me(
     check what it may do before it tries. The token value and its hash are
     never returned.
     """
+    from netmapper import extensions
     from netmapper.permissions import ALL_PERMISSION_KEYS
 
+    # Core keys, then the keys of extensions that are on, so a UI that hides
+    # controls by this list also sees extension permissions.
+    keys = list(ALL_PERMISSION_KEYS) + [p.key for p in extensions.active_permissions()]
     response = MeResponse.model_validate(current_user)
     response.permissions = [
-        key for key in ALL_PERMISSION_KEYS if user_has_permission(current_user, key, db)
+        key for key in keys if user_has_permission(current_user, key, db)
     ]
     # get_current_user sets token_scope to a frozenset only for API tokens.
     token_scope = getattr(request.state, "token_scope", None)

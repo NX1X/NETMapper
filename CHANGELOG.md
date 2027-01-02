@@ -175,6 +175,9 @@ version number means and how deprecations work.
   needed.
 
 ### Fixed
+- **`GET /auth/me` lists the permissions of extensions that are on**, not
+  only Core's. A UI that hides controls by this list now sees extension
+  permissions too, also for admins.
 - **The development server forwards `/extensions` and `/ext/` to the
   backend**, as the production web server does.
 - **No `device.new` flood after a scoped first scan or a new switch.** The
