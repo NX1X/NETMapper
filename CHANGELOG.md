@@ -11,6 +11,13 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **Administrator guide for extensions** (`docs/extensions/admin.md`): the
+  allowlist, the first start, the kill switch, turning an extension on or
+  off, and troubleshooting. `docs/extensions/interface.md` now also covers
+  the web UI parts and route tests. The release `docker-compose.yml` now
+  passes `NETMAPPER_EXTENSION_ALLOWLIST`, `NETMAPPER_EXTENSIONS_ENABLED`
+  and `NETMAPPER_EXTENSIONS_DISABLED` from `.env` to the backend; before,
+  a value in `.env` did not reach it. Empty values change nothing.
 - **Extension permissions and routes in the admin views.**
   `GET /admin/rbac/permissions` includes the permissions of extensions
   that are on, with a new `extension` field (null for Core keys).
