@@ -181,7 +181,8 @@ sets `Device.os_family`, `Device.os_label`, `Device.vendor_label` and
 | Network tools | `backend/netmapper/network_tools.py` |
 | DHCP integration | `backend/netmapper/dhcp_kea.py`, `backend/netmapper/dhcp_providers/` |
 | Auto-update check | `backend/netmapper/update_check.py` |
-| Plugin hooks | `backend/netmapper/extensions.py` |
+| Plugin hooks | `backend/netmapper/extensions.py` (interface "2", planned for 0.5.0: [docs/extensions/interface.md](extensions/interface.md)) |
+| Design decisions | `docs/decisions/` |
 | Pages | `frontend/src/pages/*.tsx` |
 | API client | `frontend/src/services/api.ts` |
 | Hooks | `frontend/src/hooks/*.ts` |
