@@ -112,6 +112,9 @@ one. The list is `ERROR_CODES` in `backend/netmapper/api_errors.py`.
 | `invalid_cursor` | The pagination cursor is not valid (400). |
 | `scan_in_progress` | Another scan is pending or running (409). |
 | `tool_busy` | No free network tool slot. Wait for the `Retry-After` seconds (429). |
+| `extension_not_found` | No installed or known extension has this id (404). |
+| `extension_enable_refused` | The extension cannot be turned on now. `detail` says why (409). |
+| `extension_disable_refused` | The extension cannot be turned off now. `detail` says why (409). |
 | `device_connection_failed` | The connection to a device failed (502). |
 | `device_unreachable` | A device did not answer (502). |
 | `device_auth_failed` | A device refused the stored credentials (502). |
@@ -164,6 +167,11 @@ holds every permission.
 | POST | `/ssh-host-keys/{id}/trust` | `ssh_host_keys:manage` | Trust the pending key of an endpoint |
 | DELETE | `/ssh-host-keys/{id}` | `ssh_host_keys:manage` | Forget the trusted and pending key of an endpoint |
 | GET | `/admin/audit-log` | admin | Persistent audit trail |
+| GET | `/extensions` | user | Ids and versions of the extensions that are on (see [Extensions](#extensions)) |
+| GET | `/admin/extensions` | admin | Installed and known extensions with their state |
+| GET | `/admin/extensions/{ext_id}` | admin | One extension |
+| POST | `/admin/extensions/{ext_id}/enable` | admin | Turn an extension on. Web session and CSRF token only |
+| POST | `/admin/extensions/{ext_id}/disable` | admin | Turn an extension off. Web session and CSRF token only |
 | GET | `/system/oui-stats` | user | Vendor lookup tables: source, date and entry count of MA-L, MA-M and MA-S (`oui_database.tables`) |
 | POST | `/system/oui/upload` | admin | Upload an IEEE file (`oui.txt`, `mam.txt`, `oui36.txt` or a CSV version) as multipart field `file`. Max 10 MB; 422 when the strict parse fails (see [Vendor lookup](../configuration.md#vendor-lookup-ieee-oui-tables)) |
 | DELETE | `/system/oui/upload/{registry}` | admin | Remove the uploaded `MA-L`, `MA-M` or `MA-S` table |
@@ -206,6 +214,47 @@ every route:
   session cookie) or `none` (public route).
 - `permission_to_roles`: each permission to the built-in roles that hold
   it.
+
+## Extensions
+
+See [the extension interface](../extensions/interface.md) for what an
+extension is.
+
+`GET /extensions` returns the extensions that are on and loaded. Any
+signed-in user and any API token can call it:
+
+```json
+{"extensions": [{"id": "demo-export", "version": "1.0.0"}]}
+```
+
+`GET /admin/extensions` returns `{"extensions": [...]}`. One item, and the
+answer of the other three admin routes, has these fields:
+
+| Field | Meaning |
+|---|---|
+| `id`, `name`, `summary`, `version`, `interface` | From the manifest |
+| `installed` | False if the extension is removed or not allowlisted. Then `name` is the id, and `version` and `interface` are the last ones seen |
+| `enabled` | The stored state |
+| `killed` | `NETMAPPER_EXTENSIONS_DISABLED` names it |
+| `loaded` | The worker that answered imported it |
+| `restart_needed` | A restart would load it, or stop loading it |
+| `requires`, `critical` | From the manifest |
+| `data` | `reads` and `sends`, in plain words. Null if not installed |
+| `provides` | Route prefixes, permissions, token scopes, channel kinds, audit formats, secrets providers, scheduler coordinator, jobs and UI. Null if not installed |
+| `first_seen_at`, `last_seen_at`, `changed_at` | UTC. `changed_at` is the last change by an admin |
+
+Enable and disable take no body. A call that changes nothing also returns
+200. Core refuses with 409 when:
+
+- a required extension is off, or the extension is not installed (on),
+- another extension that is on requires it (off),
+- `NETMAPPER_SECRETS_PROVIDER` names its secrets provider, or
+  `NETMAPPER_ACTIVE_ACTIVE_ENABLED` is true and it is the scheduler
+  coordinator (off).
+
+Each call writes the audit action `extension.enabled`,
+`extension.disabled`, `extension.enable_refused` or
+`extension.disable_refused`.
 
 ## Device list
 
