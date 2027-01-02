@@ -10,6 +10,42 @@ version number means and how deprecations work.
 
 ## [Unreleased]
 
+## [0.5.0-alpha.1] - 2027-01-02
+
+0.5.0-alpha.1 is a pre-release for testing, not for production. It brings
+the extension interface version "2": Core reads each extension's manifest
+without importing it, stores whether each extension is on or off, and
+admins switch extensions in **Settings > Admin > Extensions**. Turning an
+extension off acts at once in the running app. Installs without extensions
+work as before. It also brings LLDP neighbors from seven more SSH scanners,
+neighbor software versions, and scans of selected switches. To upgrade, run
+`scripts/upgrade.sh` with the four values of this release. No credential
+rotation is needed.
+
+NETMapper is experimental. This alpha is tested with unit tests, mocks and
+test servers only. Try it on a lab or a small network first, and take a
+backup before the upgrade.
+
+**Upgrade notes (Breaking):**
+
+- **Extension authors:** Core loads only extension interface "2". An
+  extension built for interface "1" stops startup. Update it before you
+  upgrade. See [docs/extensions/interface.md](docs/extensions/interface.md).
+- **Installs with extensions:** the extensions present at the first start
+  after the upgrade start on. Make sure the allowlist is right at that
+  start. If it is not, set `NETMAPPER_EXTENSIONS_ENABLED` for the next
+  start. Extensions added later start off. See
+  [docs/extensions/admin.md](docs/extensions/admin.md).
+- An unknown page address in the web app now shows "Page not found"
+  instead of the Dashboard.
+- `plugin_versions` in `GET /capabilities` is keyed by extension id.
+- Migrations `0065_license_tables_cleanup` and `0066_extension_modules`
+  run with the upgrade. 0065 drops two unused, empty tables; it keeps them
+  if they hold rows.
+- The in-app update check ignores pre-releases, and it treats this alpha
+  as 0.5.0. So it does not announce the final 0.5.0. Watch the GitHub
+  releases page instead.
+
 ### Added
 - **Settings > Admin > Extensions.** Admins see the installed and known
   extensions and turn them on or off, with a confirm dialog that says what

@@ -2,8 +2,8 @@ apiVersion: v2
 name: netmapper
 description: NETMapper - multi-vendor network discovery and inventory (chart in beta)
 type: application
-version: 0.4.0
-appVersion: "0.4.0"
+version: 0.5.0-alpha.1
+appVersion: "0.5.0-alpha.1"
 icon: https://raw.githubusercontent.com/NX1X/NETMapper/main/frontend/public/logo.svg
 keywords:
   - network
