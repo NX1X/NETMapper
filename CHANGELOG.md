@@ -11,6 +11,13 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **Design docs for the extension interface version "2"**, planned for 0.5.0
+  and not implemented yet: `docs/extensions/interface.md`, a JSON Schema for
+  the extension manifest (`docs/extensions/manifest.schema.json`), and
+  ADR 0001 (first-party extensions run in process, outside tools run in
+  their own container). `docs/release/versioning.md` now has the rules for
+  interface "2": a breaking change, the old plugin names as aliases in
+  0.5.x only, and pre-release tags `vX.Y.Z-alpha.N` for testing.
 - **Neighbor platform and software version from SNMP and Comware scans.**
   SNMP scans now read the LLDP system description of each neighbor
   (LLDP-MIB `lldpRemSysDesc`, lldpRemTable column 10, part of the table walk
