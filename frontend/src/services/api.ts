@@ -107,7 +107,7 @@ import type {
   TelemetryStatusPatch,
   TelemetrySendResult,
   AdminTelemetryStatus,
-  // Licensing + Legal
+  // Legal
   LegalDocumentSummary,
   LegalDocument,
   LegalAcceptanceRecord,
@@ -129,6 +129,8 @@ import type {
   SshHostKey,
   SshHostKeyProbeResult,
   SshHostKeyStatus,
+  // Extensions
+  EnabledExtensionList,
 } from '../types';
 import { API_BASE_URL, ApiError, buildUrl, request } from './client';
 import { getCsrfToken, notifyAuthChanged } from './authStore';
@@ -1908,6 +1910,12 @@ export const switchPortHistoryApi = {
     request<unknown>(
       `/switches/${switchId}/port-traffic?hours=${hours}`,
     ),
+};
+
+export const extensionApi = {
+  // GET /extensions - the extensions that are on and loaded. Any signed-in user.
+  getEnabledExtensions: (): Promise<EnabledExtensionList> =>
+    request<EnabledExtensionList>('/extensions'),
 };
 
 // Exported for tests that need to override fetch or assert on requests.

@@ -55,7 +55,7 @@ import { usePreference } from '../hooks/usePreference';
 import { usePermissions } from '../hooks/usePermissions';
 import type { PermissionKey } from '../types';
 import type { SettingsTab } from './settingsHash';
-import { extensions } from '../extensions';
+import { useExtensions } from '../extensions';
 import { WEBSITE_URL } from '../branding';
 import { RelatedProjects } from '../components/RelatedProjects';
 import { BrandMark } from '../components/BrandMark';
@@ -121,6 +121,7 @@ const GeneralTab: React.FC = () => (
 /** About tab - brand mark (always visible) + org attribution + build info. */
 const AboutTab: React.FC = () => {
   const { profile } = useOrganization();
+  const { aboutRows } = useExtensions();
   return (
     <Box>
       <Typography variant="h5" gutterBottom>
@@ -209,8 +210,8 @@ const AboutTab: React.FC = () => {
           General Public License v3.0 (AGPL-3.0-only). It comes with no
           warranty. Use it only on networks you are authorized to scan.
         </Typography>
-        {/* Extra rows contributed by an edition module. */}
-        {extensions.aboutRows.map((Row, i) => (
+        {/* Extra rows of enabled extensions. */}
+        {aboutRows.map((Row, i) => (
           <Row key={i} />
         ))}
       </Paper>
@@ -329,9 +330,6 @@ const TABS: TabDef[] = [
     keywords: 'about version release notes source license github brand',
     render: () => <AboutTab />,
   },
-  // Tabs contributed by an edition module. Their `value` is a free string,
-  // so it is widened into the SettingsTab union here.
-  ...(extensions.settingsTabs as unknown as TabDef[]),
 ];
 
 /** Ordered list of sections for rendering subheaders consistently. */
@@ -364,12 +362,19 @@ export const Settings: React.FC<SettingsProps> = ({
 
   // Apply RBAC filtering first.
   const { can } = usePermissions();
+  // Core tabs plus the tabs of enabled extensions. Their `value` is a free
+  // string, so it is widened into the SettingsTab union here.
+  const { settingsTabs } = useExtensions();
+  const allTabs = useMemo(
+    () => [...TABS, ...(settingsTabs as unknown as TabDef[])],
+    [settingsTabs],
+  );
   const rbacTabs = useMemo(
     () =>
-      TABS.filter(
+      allTabs.filter(
         (t) => (!t.adminOnly || userRole === 'admin') && (!t.requires || can(t.requires)),
       ),
-    [userRole, can],
+    [allTabs, userRole, can],
   );
 
   // Apply search filter on top of RBAC.
@@ -418,7 +423,7 @@ export const Settings: React.FC<SettingsProps> = ({
     void setPersistedTab(newValue);
   };
 
-  const current = TABS.find((t) => t.value === effectiveActive);
+  const current = allTabs.find((t) => t.value === effectiveActive);
 
   const searchBar = (
     <TextField

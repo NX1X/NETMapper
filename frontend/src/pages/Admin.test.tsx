@@ -24,12 +24,11 @@ import { Admin } from './Admin';
 import { ToastProvider } from '../components/ToastProvider';
 
 // ---- Mock the entire api module ----
-// Role management is the plugin "custom-roles" feature. Pin it on so
-// these tests do not depend on whether an edition module is present on disk.
-vi.mock('@netmapper/extension-ui', async () => {
-  const stub = (await import('../extensions/extension-ui-stub')).default;
-  return { default: { ...stub, features: ['custom-roles'] } };
-});
+// Role management is the extension "custom-roles" feature. Pin it on so
+// these tests do not depend on which extensions are present.
+vi.mock('../extensions', () => ({
+  useExtensions: () => ({ hasFeature: (name: string) => name === 'custom-roles' }),
+}));
 
 vi.mock('../services/api', () => ({
   adminApi: {

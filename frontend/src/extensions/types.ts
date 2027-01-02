@@ -1,11 +1,11 @@
-// Edition extension contract.
+// UI extension contract.
 //
-// NETMapper Core ships with an empty manifest (see ./extension-ui-stub.ts). An
+// NETMapper Core ships with an empty list (see ./extension-ui-stub.ts). An
 // extension build drops a module at src/extension-ui/index.tsx whose default
-// export is an EditionManifest; the `@netmapper/extension-ui` alias then
+// export is an ExtensionUiManifest[]; the `@netmapper/extension-ui` alias then
 // resolves to it instead of the stub. Core code never imports from
-// src/extension-ui directly - it only
-// reads the merged lists exported by ./index.ts.
+// src/extension-ui directly - it only reads the merged lists of the
+// useExtensions() hook in ./index.ts.
 import type { ComponentType, ReactNode } from 'react';
 
 /** Runtime context handed to every extension point. */
@@ -72,8 +72,10 @@ export interface AboutDialogSectionProps {
   navigate?: (page: string) => void;
 }
 
-export interface EditionManifest {
-  edition: 'core' | 'pro';
+/** The UI parts of one extension. */
+export interface ExtensionUiManifest {
+  /** Equal to the backend extension id (see GET /extensions). */
+  id: string;
   /** UI feature flags. Mirrors the backend's GET /capabilities `features`. */
   features: string[];
   pages: ExtensionPage[];
