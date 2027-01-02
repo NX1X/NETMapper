@@ -78,6 +78,14 @@ version number means and how deprecations work.
   one of the scans, which the comparison leaves out (`out_of_scope_count`).
 
 ### Changed
+- **The web UI shows an extension's pages, menu entries and other parts
+  only while that extension is on** (from `GET /extensions`). If the list
+  cannot be loaded, no extension UI is shown, and Core pages work as
+  usual. An unknown page address now shows "Page not found" instead of the
+  Dashboard. For extension authors: UI modules now export a list of
+  manifests (`ExtensionUiManifest[]`), each with the backend extension
+  `id`; the `edition` field is removed, and the static lists are replaced
+  by the `useExtensions()` hook.
 - **Turning an extension off acts in the running app**, at once in the
   worker that served the change and within about 30 seconds on every other
   worker. Its routes answer 404 with code `extension_off`, and its
@@ -159,6 +167,8 @@ version number means and how deprecations work.
   needed.
 
 ### Fixed
+- **The development server forwards `/extensions` and `/ext/` to the
+  backend**, as the production web server does.
 - **No `device.new` flood after a scoped first scan or a new switch.** The
   rule skipped only the very first successful scan. When that scan covered
   some switches, or when a switch was added later, the next scan of the
