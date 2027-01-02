@@ -651,7 +651,6 @@ export type PermissionKey =
   | 'audit:prune'
   | 'system:settings'
   | 'ai:query'
-  | 'license:manage'
   | 'legal:manage';
 
 // Seed permissions of the built-in roles (backend permissions.py). Used only

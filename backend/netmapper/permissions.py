@@ -87,8 +87,6 @@ PERMISSIONS: list[Permission] = [
     Permission("system:settings", "View and edit system-wide settings", "system"),
     # --- AI ---
     Permission("ai:query", "Submit AI/LLM queries", "ai"),
-    # --- licensing ---
-    Permission("license:manage", "Activate, view, and refresh licenses", "licensing"),
     # --- legal ---
     Permission("legal:manage", "Manage legal document definitions", "legal"),
 ]

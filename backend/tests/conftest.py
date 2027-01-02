@@ -426,9 +426,7 @@ _ALL_TABLES = (
     "system_settings",
     "switches",
     "users",
-    # Licensing + legal
-    "license_check_attempts",
-    "license_records",
+    # Legal
     "legal_acceptances",
     "legal_documents",
     # Statistical anomaly results
