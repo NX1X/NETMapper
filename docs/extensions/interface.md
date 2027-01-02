@@ -3,8 +3,9 @@
 > **Status: partly implemented, for 0.5.0.**
 > The interface itself is in `backend/netmapper/extensions.py`: names,
 > manifest, context, loading order, kill switch and route checks. The on/off
-> state is in `backend/netmapper/extension_state.py`. Not implemented yet:
-> the admin routes, `GET /extensions`, the "off" guards, and the merge of
+> state is in `backend/netmapper/extension_state.py`. The admin routes and
+> `GET /extensions` are in `backend/netmapper/extension_admin.py`. Not
+> implemented yet: the "off" guards, the admin page, and the merge of
 > extension permissions into the role editor and `GET /admin/permissions`.
 > Names, fields and behaviour can still change before the 0.5.0 release.
 
@@ -333,7 +334,10 @@ Core still owns scan scheduling.
 - The web frontend's reverse proxy forwards `/ext/` to the backend.
   `/admin/ext/` is covered by `/admin`.
 
-### Core routes for extensions (planned)
+### Core routes for extensions
+
+The fields and refusals are in the
+[API reference](../api/reference.md#extensions).
 
 | Route | Who | Token | Audit |
 |---|---|---|---|

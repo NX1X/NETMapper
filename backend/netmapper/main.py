@@ -164,6 +164,7 @@ from netmapper import ssh_host_keys_api as _ssh_host_keys_api  # host key routes
 from netmapper import ssh_profiles as _ssh_profiles  # per-switch SSH profile
 from netmapper import oui_api as _oui_api  # vendor table upload / refresh
 from netmapper import search_api as _search_api  # GET /search (command palette)
+from netmapper import extension_admin as _extension_admin  # extension routes
 from netmapper.scanners.snmp_scanner import (
     SNMP_DEVICE_TYPE_VERSIONS,
     SNMPScanner,
@@ -782,6 +783,8 @@ app.include_router(_oui_api.router)
 app.include_router(_last_visit.router)
 # Global search for the command palette (search_api.py).
 app.include_router(_search_api.router)
+# Extensions: list, turn on and off, and the enabled ids (extension_admin.py).
+app.include_router(_extension_admin.router)
 
 
 # ============================================
@@ -7724,6 +7727,11 @@ ROUTE_PERMISSIONS: Dict[str, str] = {
     "GET /admin/audit-log/retention": "admin",
     "POST /admin/cache/invalidate": "admin",
     "GET /admin/db/schema-check": "admin",
+    "GET /admin/extensions": "admin",
+    "GET /admin/extensions/{ext_id}": "admin",
+    "POST /admin/extensions/{ext_id}/disable": "admin",
+    "POST /admin/extensions/{ext_id}/enable": "admin",
+    "GET /extensions": "user",
     "GET /admin/legal/acceptances": "admin",
     "POST /admin/legal/documents": "admin",
     "PUT /admin/legal/documents/{document_id}": "admin",
@@ -7937,13 +7945,15 @@ ROUTE_GET_NEEDS_WRITE_SCOPE: frozenset = frozenset(
 )
 
 # Routes an API token can never call: they need a signed-in session cookie
-# (require_cookie_session): API tokens, users, roles and 2FA changes.
+# (require_cookie_session): API tokens, users, roles, 2FA and extension changes.
 ROUTE_SESSION_ONLY: frozenset = frozenset(
     {
         "GET /admin/api-tokens",
         "POST /admin/api-tokens",
         "DELETE /admin/api-tokens/{token_id}",
         "POST /admin/api-tokens/{token_id}/rotate",
+        "POST /admin/extensions/{ext_id}/disable",
+        "POST /admin/extensions/{ext_id}/enable",
         "POST /admin/service-users",
         "POST /admin/users",
         "PATCH /admin/users/{user_id}",
