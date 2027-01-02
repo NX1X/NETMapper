@@ -85,7 +85,7 @@ jobs:
         # Codecov requires a token to upload from private repos (rate-limited
         # tokenless uploads are for public repos only). continue-on-error keeps
         # coverage-collection failures from failing the whole test job while
-        # CODECOV_TOKEN gets provisioned. The 70% coverage gate is already
+        # CODECOV_TOKEN gets provisioned. The coverage gate is already
         # enforced in-pytest via --cov-fail-under in backend/pytest.ini.
         if: success()
         continue-on-error: true
@@ -335,7 +335,7 @@ jobs:
           exit 1
 
       - name: Run tests on Postgres
-        # The 70% coverage gate in backend/pytest.ini applies here too.
+        # The coverage gate in backend/pytest.ini applies here too.
         run: |
           cd backend
           pytest --cov=netmapper --cov-report=term -ra

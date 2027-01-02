@@ -18,7 +18,7 @@ downgrade round-trip against PostgreSQL 18.
 |---|---|---|---|
 | `bash scripts/dev-verify.sh test` | SQLite (default) | ~3 min | Nothing extra |
 | `bash scripts/dev-verify.sh test-pg` | Postgres testcontainer | ~15-40 min | Docker |
-| `bash scripts/dev-verify.sh cov` | SQLite + 70% coverage gate | ~4 min | Nothing extra |
+| `bash scripts/dev-verify.sh cov` | SQLite + 84% coverage gate | ~4 min | Nothing extra |
 
 ---
 

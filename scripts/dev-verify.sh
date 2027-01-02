@@ -11,7 +11,7 @@
 #   bash scripts/dev-verify.sh test-pg  # pytest only - Postgres testcontainer (~15-40 min)
 #   bash scripts/dev-verify.sh lock     # regenerate requirements*.txt
 #   bash scripts/dev-verify.sh install  # hash-verified install into venv
-#   bash scripts/dev-verify.sh cov      # full pytest WITH 70% coverage gate (SQLite)
+#   bash scripts/dev-verify.sh cov      # full pytest WITH the coverage gate (SQLite)
 #   bash scripts/dev-verify.sh docker   # docker build the backend prod image
 #   bash scripts/dev-verify.sh frontend # npm lock-regen + lint + tsc build
 #
@@ -137,8 +137,8 @@ case "$MODE" in
   cov)
     if require_installed_venv; then
       cd "$BACKEND"
-      # SQLite fast path with the 70% coverage gate.
-      step "pytest (full + 70% coverage gate, SQLite)" \
+      # SQLite fast path with the coverage gate (backend/pytest.ini).
+      step "pytest (full + coverage gate, SQLite)" \
         env NETMAPPER_TEST_DB=sqlite \
         "$VPY" -m pytest --tb=short -p no:cacheprovider -ra $PYTEST_ARGS
       cd "$REPO_ROOT"
