@@ -11,6 +11,12 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **Extension kill switch and new allowlist name.**
+  `NETMAPPER_EXTENSIONS_DISABLED=<id>,<id>` turns named extensions off
+  without importing them. Extensions that require a disabled one are
+  skipped too. Their database migrations still run.
+  `NETMAPPER_EXTENSION_ALLOWLIST` is the new allowlist name.
+  `NETMAPPER_PLUGIN_ALLOWLIST` still works, and Core reads both.
 - **Design docs for the extension interface version "2"**, planned for 0.5.0
   and not implemented yet: `docs/extensions/interface.md`, a JSON Schema for
   the extension manifest (`docs/extensions/manifest.schema.json`), and
@@ -58,6 +64,17 @@ version number means and how deprecations work.
   one of the scans, which the comparison leaves out (`out_of_scope_count`).
 
 ### Changed
+- **Breaking for extension authors: Core loads only extension interface
+  "2".** An extension built for interface "1" stops startup, so update
+  your extensions before you upgrade. Each extension now ships a
+  `netmapper-extension.toml` manifest, which Core reads without importing
+  the package (install a built wheel; an editable install is not found).
+  The hooks receive a context object, and `Plugin.edition` is removed.
+  `netmapper.plugins`, `Plugin` and `PLUGIN_API_VERSION` are renamed to
+  `netmapper.extensions`, `Extension` and `EXTENSION_API_VERSION`; the old
+  names work through 0.5.x. `plugin_versions` in `GET /capabilities` is
+  now keyed by extension id. See `docs/extensions/interface.md`.
+  Installations without extensions are not affected.
 - **Backend coverage gate raised from 70% to 84%** (`backend/pytest.ini`).
   CI measured 85.4% to 87.2% on the latest runs. The gate only goes up:
   each PR that adds coverage raises it to just below the new total.
@@ -87,6 +104,10 @@ version number means and how deprecations work.
   bottom-right corner it covered the last node of the bottom row and the
   heatmap legend. Fitting the view (first load, Reset layout, the Fit view
   button) leaves more space around the graph.
+
+### Deprecated
+- The `netmapper.plugins` entry point group, and `edition` in
+  `GET /capabilities` (always `"core"`). Both go away after 0.5.x.
 
 ### Removed
 - **The unused `license:manage` permission and two unused database tables**,
@@ -129,6 +150,13 @@ version number means and how deprecations work.
   canvas, with the zoom controls, was below the window edge.
 
 ### Security
+- **Extensions may register only what their manifest declares.** Core
+  refuses extension routes that are public, outside the extension's own
+  prefix (`/ext/<id>/` or `/admin/ext/<id>/`), or that change data without
+  the CSRF check. It also refuses middleware and other direct changes to
+  the app. These checks are not a sandbox: an extension still runs inside
+  the Core process. Installations without extensions are not affected. No
+  credential rotation or forced redeploy is needed.
 - **minimatch 11.0.25 in the frontend dev tools.** Fixes GHSA-p9q2-3w37-w9wr
   (medium, CPU denial of service on crafted patterns), GHSA-2mvf-44v5-7m6v
   and GHSA-49wm-jrhm-7jr8 (low, cache poisoning). minimatch comes in through

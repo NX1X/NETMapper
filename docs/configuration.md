@@ -52,12 +52,16 @@ in the UI.
   and to turn off the API docs (`/docs`, `/redoc`, `/openapi.json`).
   The release `docker-compose.yml` sets it to `production`. The application
   default, when the variable is unset, is `development`.
-- `NETMAPPER_PLUGIN_ALLOWLIST` - distribution (package) names that may load
-  as plugins, comma-separated. The default is empty: unset or empty means
-  Core loads no plugin (deny by default). If you install plugins, set the
-  variable to their distribution names. Core never imports a plugin
-  that is not on the list and logs a warning that names it. Core alone has
-  no plugins, so most deployments leave it unset.
+- `NETMAPPER_EXTENSION_ALLOWLIST` - distribution (package) names that may
+  load as extensions, comma-separated. The older name
+  `NETMAPPER_PLUGIN_ALLOWLIST` works too; Core reads both. The default is
+  empty: unset or empty means Core loads no extension (deny by default). If
+  you install extensions, set the variable to their distribution names. Core
+  never imports an extension that is not on the list and logs a warning that
+  names it. Core alone has no extensions, so most deployments leave it unset.
+- `NETMAPPER_EXTENSIONS_DISABLED` - extension ids, comma-separated, that Core
+  must not import. It does not stop startup. See
+  [the kill switch](extensions/interface.md#kill-switch).
 
 ## Network
 

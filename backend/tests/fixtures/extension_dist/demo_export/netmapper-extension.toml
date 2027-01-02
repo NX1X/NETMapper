@@ -1,0 +1,15 @@
+id = "demo-export"
+name = "Demo export"
+summary = "Exports the audit log in a demo format."
+version = "1.2.0"
+interface = "2"
+
+[provides]
+route_prefixes = ["/admin/ext/demo-export/", "/ext/demo-export/"]
+permissions = [{ key = "demo-export:run", description = "Run a demo export" }]
+audit_formats = ["demo"]
+jobs = ["nightly"]
+
+[data]
+reads = "The audit log."
+sends = "Nothing."

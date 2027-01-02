@@ -1,7 +1,7 @@
 """Run each extension's Alembic history next to Core's.
 
-An extension is a plugin that ships its own Alembic ``versions`` directory and
-names it in :meth:`netmapper.extensions.Plugin.migration_paths`. Its history
+An extension may ship its own Alembic ``versions`` directory and name it in
+``migrations`` in its manifest. Its history
 has its own base (``down_revision = None``) and its own version table,
 ``alembic_version_ext_<id>`` (hyphens in the id become underscores). Core's
 ``alembic_version`` table never holds an extension revision, so Core still
@@ -13,8 +13,8 @@ commands (``downgrade``, ``stamp``, ``current``, ``revision``) see Core only.
 
 Rules for an extension:
 
-* The extension id is its ``id`` attribute, or else its ``name``: lowercase
-  letters, digits and single hyphens, starting with a letter.
+* The extension id is the ``id`` of its manifest: lowercase letters, digits and
+  single hyphens, starting with a letter.
 * Its tables start with :func:`table_prefix`. A migration that creates or
   drops another table is refused.
 * It may set ``min_core_revision``: the oldest Core revision it works with.
@@ -25,7 +25,6 @@ Rules for an extension:
 from __future__ import annotations
 
 import logging
-import re
 from pathlib import Path
 from typing import Any, List, Optional, Set, Tuple
 
@@ -35,9 +34,8 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.engine import Connection, Engine
 
-from netmapper import extensions
+from netmapper import extension_manifest, extensions
 from netmapper.db_self_check import (
-    EXTENSION_TABLE_PREFIX,
     EXTENSION_VERSION_TABLE_PREFIX,
     _partition_children,
 )
@@ -47,24 +45,15 @@ logger = logging.getLogger(__name__)
 #: Core's own revisions.
 CORE_VERSIONS_DIR = Path(__file__).resolve().parent / "alembic" / "versions"
 
-_EXTENSION_ID_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
-# PostgreSQL cuts identifiers at 63 bytes. The longest name made from an id is
-# the version table's primary key: "alembic_version_ext_" + id + "_pkc".
-_EXTENSION_ID_MAX = 63 - len(EXTENSION_VERSION_TABLE_PREFIX) - len("_pkc")
-
 
 def validate_extension_id(extension_id: Any) -> str:
     """Return ``extension_id`` if it is safe to build table names from, else
     raise ``RuntimeError``."""
-    if (
-        not isinstance(extension_id, str)
-        or len(extension_id) > _EXTENSION_ID_MAX
-        or not _EXTENSION_ID_RE.fullmatch(extension_id)
-    ):
+    if not extension_manifest.is_valid_id(extension_id):
         raise RuntimeError(
             f"Invalid extension id {extension_id!r}. Use lowercase letters, "
             "digits and single hyphens, start with a letter, and use at most "
-            f"{_EXTENSION_ID_MAX} characters. Refusing to migrate."
+            f"{extension_manifest.EXTENSION_ID_MAX} characters. Refusing to migrate."
         )
     return extension_id
 
@@ -77,8 +66,7 @@ def version_table(extension_id: str) -> str:
 
 def table_prefix(extension_id: str) -> str:
     """The prefix every table of one extension starts with."""
-    safe = validate_extension_id(extension_id).replace("-", "_")
-    return f"{EXTENSION_TABLE_PREFIX}{safe}_"
+    return extension_manifest.table_prefix_for(validate_extension_id(extension_id))
 
 
 def _with_migrations() -> List[Tuple[str, extensions.Plugin, List[Path]]]:
@@ -90,7 +78,8 @@ def _with_migrations() -> List[Tuple[str, extensions.Plugin, List[Path]]]:
     an extension's schema."""
     out: List[Tuple[str, extensions.Plugin, List[Path]]] = []
     seen: Set[str] = set()
-    for plugin in extensions.load_plugins():
+    # Also the extensions that the kill switch keeps from being imported.
+    for plugin in extensions.migration_extensions():
         folders: List[Path] = []
         for raw in plugin.migration_paths():
             path = Path(raw).resolve()

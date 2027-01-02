@@ -1,0 +1,2 @@
+[netmapper.extensions]
+demo-export = demo_export.extension:extension

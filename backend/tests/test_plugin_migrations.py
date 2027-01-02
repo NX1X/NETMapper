@@ -20,6 +20,7 @@ from alembic.script import ScriptDirectory
 from netmapper import extensions, plugin_migrations
 from netmapper.database import Base
 from netmapper.db_self_check import diff_schema
+from tests._extension_fakes import FakeEntryPoint, isolated_loader, manifest_text
 
 _BACKEND = Path(__file__).resolve().parent.parent
 _SCRIPT_LOCATION = _BACKEND / "netmapper" / "alembic"
@@ -29,67 +30,37 @@ _FIXTURE_VERSIONS = (
 _VERSION_TABLE = "alembic_version_ext_sample_ext"
 
 
-class _FakeDist:
-    def __init__(self, name):
-        self.name, self.version = name, "0.0.1"
-
-
-class _FakeEntryPoint:
-    def __init__(self, name, obj):
-        self.name, self.value, self._obj = name, f"fake:{name}", obj
-        self.dist = _FakeDist(name)
-
-    def load(self):
-        return self._obj
-
-
 @pytest.fixture
 def plugins(monkeypatch):
-    """Install fake plugins for one test; restore the real loader state.
+    """Install fake extensions for one test; restore the real loader state.
 
-    Each call replaces the installed set, so a test can remove a plugin."""
-    saved = extensions._plugins
-    monkeypatch.delenv(extensions.ENV_DISABLE, raising=False)
-
-    # extensions.metadata is the importlib.metadata module itself, so the
-    # patch is process-wide. Answer only the NETMapper plugin group and pass
-    # every other group to the real function: pydantic looks up its own
-    # plugin group on first import (env.py imports fastapi), and run alone
-    # this file used to hand it a fake plugin as a pydantic plugin.
-    real_entry_points = extensions.metadata.entry_points
-
-    def install(*eps):
-        monkeypatch.setattr(extensions, "_plugins", None)
-        # Only allowlisted distributions load; allow the fakes. An empty
-        # value means no plugin at all.
-        monkeypatch.setenv(
-            extensions.ENV_ALLOWLIST, ",".join(ep.dist.name for ep in eps)
-        )
-
-        def fake_entry_points(**kwargs):
-            if kwargs.get("group") == extensions.ENTRY_POINT_GROUP:
-                return list(eps)
-            return real_entry_points(**kwargs)
-
-        monkeypatch.setattr(extensions.metadata, "entry_points", fake_entry_points)
-
+    Each call replaces the installed set, so a test can remove an extension."""
+    loader = isolated_loader(monkeypatch)
+    install = next(loader)
     install()
     yield install
-    extensions._plugins = saved
+    next(loader, None)
 
 
 def _plugin(
-    extension_id="sample-ext", folder=_FIXTURE_VERSIONS, min_core=None, dist=None
+    extension_id="sample-ext",
+    folder=_FIXTURE_VERSIONS,
+    min_core="0063_firmware_versions",
+    dist=None,
 ):
-    class SamplePlugin(extensions.Plugin):
-        name = extension_id
-        plugin_api = extensions.PLUGIN_API_VERSION
-        min_core_revision = min_core
-
-        def migration_paths(self):
-            return (str(folder),)
-
-    return _FakeEntryPoint(dist or "sample", SamplePlugin)
+    manifest = manifest_text(
+        extension_id,
+        min_core_revision=min_core,
+        migrations=folder.name,
+        provides={"table_prefix": f"ext_{extension_id.replace('-', '_')}_"},
+    )
+    return FakeEntryPoint(
+        extension_id,
+        extensions.Extension,
+        dist=dist or "sample",
+        manifest=manifest,
+        root=folder.parent,
+    )
 
 
 def _script() -> ScriptDirectory:
@@ -207,7 +178,7 @@ def test_longest_id_fits_a_postgres_identifier():
 @pytest.mark.unit
 def test_bad_id_stops_before_core_migrates(plugins, sqlite_url, monkeypatch):
     plugins(_plugin(extension_id="Bad_Id"))
-    with pytest.raises(RuntimeError, match="Invalid extension id"):
+    with pytest.raises(extensions.PluginLoadError, match="invalid id 'Bad_Id'"):
         _upgrade(sqlite_url, monkeypatch)
     assert _tables(sqlite_url) == set()
 
@@ -230,17 +201,17 @@ def test_missing_directory_is_refused(plugins, tmp_path):
 
 @pytest.mark.unit
 def test_repeated_id_is_refused(plugins):
-    plugins(_plugin(dist="one"), _FakeEntryPoint("two", _plugin().load()))
-    with pytest.raises(RuntimeError, match="Two extensions"):
+    plugins(_plugin(dist="one"), _plugin(dist="two"))
+    with pytest.raises(extensions.PluginLoadError, match="two extensions"):
         plugin_migrations.extension_migrations()
 
 
 @pytest.mark.unit
 def test_mismatched_plugin_stops_the_migration(plugins):
     class Old(extensions.Plugin):
-        plugin_api = "0"
+        plugin_api = "1"
 
-    plugins(_FakeEntryPoint("old", Old))
+    plugins(FakeEntryPoint("old", Old))
     with pytest.raises(extensions.PluginLoadError):
         plugin_migrations.extension_migrations()
 
@@ -266,6 +237,19 @@ def test_extension_history_has_its_own_version_table(sqlite_url, plugins, monkey
     assert _versions(sqlite_url, _VERSION_TABLE) == {"sampleext_0002"}
     assert "ext_sample_ext_items" in _tables(sqlite_url)
     assert _schema_errors_and_extension_drift(sqlite_url) == []
+
+
+def test_killed_extension_still_migrates_without_an_import(
+    sqlite_url, plugins, monkeypatch
+):
+    ep = _plugin()
+    plugins(ep)
+    monkeypatch.setenv(extensions.ENV_KILL, "sample-ext")
+    _upgrade(sqlite_url, monkeypatch)
+
+    assert _versions(sqlite_url, _VERSION_TABLE) == {"sampleext_0002"}
+    assert extensions.load_plugins() == []
+    assert ep.loaded is False
 
 
 def test_core_still_upgrades_after_the_extension_is_removed(
