@@ -98,6 +98,20 @@ def test_catalog_drops_the_keys_of_an_extension_that_is_off(
     assert _GET not in data["route_token_scopes"]
 
 
+def test_auth_me_lists_the_keys_of_an_extension_that_is_on(demo, client, auth_headers):
+    keys = client.get("/auth/me", headers=auth_headers).json()["permissions"]
+    assert keys[: len(ALL_PERMISSION_KEYS)] == ALL_PERMISSION_KEYS
+    assert keys[-1] == _KEY
+
+
+def test_auth_me_drops_the_keys_of_an_extension_that_is_off(
+    demo, client, auth_headers, test_db
+):
+    _switch_off(test_db)
+    keys = client.get("/auth/me", headers=auth_headers).json()["permissions"]
+    assert keys == ALL_PERMISSION_KEYS
+
+
 def test_role_keys_of_an_extension_that_is_on_are_accepted(demo):
     _validate_permission_keys(["devices:read", _KEY])
 
