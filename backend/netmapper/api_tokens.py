@@ -83,6 +83,19 @@ def parse_scope(scope: str) -> frozenset[str]:
     return frozenset(parts)
 
 
+def effective_scope(scope: str) -> frozenset[str]:
+    """The scopes of a stored token that count now.
+
+    A scope of an extension that is off drops out. The other scopes of the
+    token stay, and a token with none left is read-only. Any other unknown
+    scope raises ValueError, as in :func:`parse_scope`.
+    """
+    from netmapper import extensions  # noqa: PLC0415
+
+    off = extensions.off_token_scopes()
+    return parse_scope(" ".join(s for s in scope.split() if s not in off))
+
+
 # ---------------------------------------------------------------------------
 # Token generation and hashing
 # ---------------------------------------------------------------------------

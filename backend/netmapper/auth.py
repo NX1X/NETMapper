@@ -893,7 +893,7 @@ def _try_api_token_auth(
 
     Returns None if no matching, valid, unrevoked token is found.
     """
-    from netmapper.api_tokens import lookup_prefix, verify_token, parse_scope
+    from netmapper.api_tokens import effective_scope, lookup_prefix, verify_token
 
     # An ``nmt_`` token with a bad shape or checksum is rejected here, with
     # no database lookup, so its answer does not depend on stored rows.
@@ -937,7 +937,7 @@ def _try_api_token_auth(
         # Attach the token's scope to the request state so require_scope()
         # can inspect it without another DB round-trip.
         try:
-            request.state.token_scope = parse_scope(candidate.scope)
+            request.state.token_scope = effective_scope(candidate.scope)
         except Exception:  # noqa: BLE001 - malformed scope should not crash auth
             request.state.token_scope = frozenset()
         # Non-secret token metadata for GET /auth/me. Never the token value

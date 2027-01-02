@@ -13,6 +13,7 @@ refusal, or None. The caller writes the audit row.
 from __future__ import annotations
 
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from typing import Dict, Mapping, Optional, Sequence
@@ -145,6 +146,8 @@ def sync_installed(
         raise StateUnavailable(
             f"database error ({type(exc).__name__})", unreachable=True
         ) from exc
+    # If the next refresh fails, the readers still have what this sync read.
+    _cache.update(states)
     invalidate_cache()
     return states
 
@@ -214,6 +217,33 @@ def set_enabled(
     db.flush()
     event.listen(db, "after_commit", _invalidate_after_commit, once=True)
     return row
+
+
+# ---------------------------------------------------------------------------
+# Critical extensions
+# ---------------------------------------------------------------------------
+
+
+def critical_refusal(manifest: ExtensionManifest) -> Optional[str]:
+    """Why a critical extension cannot be turned off now, or None.
+
+    A secrets provider or a scheduler coordinator cannot change while the app
+    runs, so "off" is refused while the configuration uses it."""
+    from netmapper import scheduler, secrets_provider  # noqa: PLC0415
+
+    variable = secrets_provider.ENV_PROVIDER
+    provider = os.environ.get(variable, "").lower().strip()
+    if provider in manifest.secrets_providers:
+        return (
+            f"{manifest.id} provides the secrets provider in use. Change "
+            f"{variable} and restart first."
+        )
+    if manifest.scheduler_coordinator and scheduler.is_active_active_enabled():
+        return (
+            f"{manifest.id} coordinates the scheduler. Turn off "
+            f"{scheduler.ENV_ACTIVE_ACTIVE} and restart first."
+        )
+    return None
 
 
 # ---------------------------------------------------------------------------

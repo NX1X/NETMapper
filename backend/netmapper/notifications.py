@@ -266,6 +266,7 @@ def dry_run_rule(
     1. ``rule_inactive`` if AlertRule.is_active is False
     2. ``channel_missing`` if the channel id is not in the channels list
     3. ``channel_inactive`` if NotificationChannel.is_active is False
+       (also ``extension_off`` if the extension of the channel type is off)
     4. ``throttled`` if AlertRule.throttle_per_minute is at or above limit
     5. ``quiet_hours`` if the channel is inside its quiet-hours window
     6. ``rate_capped`` if the org notifications_per_hour_cap is exhausted
@@ -343,6 +344,9 @@ def dry_run_rule(
 
         if not ch.is_active:
             suppressed.append("channel_inactive")
+
+        if _extensions.channel_kind_off_by(ch.type):
+            suppressed.append("extension_off")
 
         if _is_throttled(rule.id, rule.throttle_per_minute):
             suppressed.append("throttled")
@@ -1048,6 +1052,29 @@ class NotificationService:
             True on successful delivery, False otherwise.
         """
         channel_id = getattr(channel, "id", None)
+
+        # A channel of an extension that is off. Before the rate cap, so that
+        # a skipped delivery uses no budget.
+        off_by = _extensions.channel_kind_off_by(getattr(channel, "type", "unknown"))
+        if off_by is not None:
+            logger.info(
+                "NotificationChannel id=%s: delivery skipped - extension %s is off",
+                channel_id,
+                _redaction.log_safe(off_by),
+            )
+            write_delivery(
+                db,
+                alert_id=alert_id,
+                channel_id=channel_id,
+                status="skipped",
+                error_message="extension_off",
+            )
+            if db is not None:
+                try:
+                    db.commit()
+                except Exception:  # noqa: BLE001
+                    pass
+            return False
 
         # Org-level per-hour notification rate cap.
         # Read notifications_per_hour_cap from OrganizationSettings (id=1) and
