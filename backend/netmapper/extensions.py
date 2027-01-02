@@ -130,8 +130,6 @@ CORE_TOKEN_SCOPES = frozenset({"read", "write"})
 EXTENSION_API_VERSION = INTERFACE_VERSION
 PLUGIN_API_VERSION = EXTENSION_API_VERSION
 
-_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-
 
 class PluginLoadError(RuntimeError):
     """An installed extension could not be loaded. Startup must not continue."""
@@ -560,89 +558,15 @@ def update_check_disabled_reason() -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
-def _dependency_calls(dependant: Any) -> Iterator[Callable]:
-    for sub in dependant.dependencies:
-        yield sub.call
-        yield from _dependency_calls(sub)
-
-
-def _router_routes(router: Any) -> Iterator[Tuple[str, Set[str], Any]]:
-    """``(path, methods, dependant)`` of each route of a router. Anything that
-    is not an HTTP API route is refused: Core cannot check its permission."""
-    from fastapi.routing import APIRoute  # noqa: PLC0415
-
-    for route in router.routes:
-        if isinstance(route, APIRoute):
-            yield route.path, set(route.methods or ()), route.dependant
-            continue
-        # FastAPI wraps a nested include_router() in one object.
-        contexts = getattr(route, "effective_route_contexts", None)
-        found = list(contexts()) if contexts else []
-        if not found or any(
-            not getattr(c, "methods", None) or getattr(c, "dependant", None) is None
-            for c in found
-        ):
-            path = getattr(route, "path", type(route).__name__)
-            _refuse_action(f"Route {path!r} is not an HTTP API route.")
-        for item in found:
-            yield item.path, set(item.methods), item.dependant
-
-
 def _check_router(extension: Extension, router: Any) -> None:
     """Refuse a route outside the extension's prefixes, without a declared
     permission, without sign-in, or without the CSRF check."""
-    from netmapper import auth  # noqa: PLC0415
-    from netmapper.permissions import ALL_PERMISSION_KEYS  # noqa: PLC0415
+    from netmapper import route_map  # noqa: PLC0415
 
-    manifest = extension.manifest
-    own_keys = {key for key, _ in manifest.permissions}
-    for path, methods, dependant in _router_routes(router):
-        if not path.startswith(manifest.route_prefixes):
-            _refuse_action(
-                f"Route {path!r} of extension {manifest.id!r} is outside its "
-                f"declared route prefixes {list(manifest.route_prefixes)}."
-            )
-        calls = list(_dependency_calls(dependant))
-        if auth.get_current_user not in calls:
-            _refuse_action(
-                f"Route {path!r} of extension {manifest.id!r} needs no sign-in. "
-                "Public routes are refused."
-            )
-        keys = {
-            cell.cell_contents
-            for call in calls
-            if getattr(call, "__qualname__", "").startswith("require_permission.")
-            for cell in call.__closure__ or ()
-            if isinstance(cell.cell_contents, str)
-        }
-        if len(keys) > 1:
-            _refuse_action(f"Route {path!r} checks more than one permission.")
-        if keys:
-            need = next(iter(keys))
-        else:
-            need = "admin" if auth.require_admin in calls else "user"
-        if need not in {"admin", "user"} | own_keys | set(ALL_PERMISSION_KEYS):
-            _refuse_action(
-                f"Route {path!r} checks permission {need!r}, which extension "
-                f"{manifest.id!r} does not declare and Core does not have."
-            )
-        if need == "admin" and not path.startswith("/admin/"):
-            _refuse_action(
-                f"Route {path!r} needs admin, so it must be under "
-                f"/admin/ext/{manifest.id}/."
-            )
-        for method in sorted(methods - {"HEAD"}):
-            declared = extension.route_permissions.get(f"{method} {path}")
-            if declared != need:
-                _refuse_action(
-                    f"Route '{method} {path}' of extension {manifest.id!r} checks "
-                    f"{need!r}, but route_permissions declares {declared!r}."
-                )
-            if method in _MUTATING_METHODS and auth.require_csrf not in calls:
-                _refuse_action(
-                    f"Route '{method} {path}' of extension {manifest.id!r} lacks "
-                    "Depends(require_csrf)."
-                )
+    for problem in route_map.extension_route_problems(
+        extension.manifest, extension.route_permissions, router.routes
+    ):
+        _refuse_action(problem)
 
 
 class ExtensionContext:
@@ -656,6 +580,8 @@ class ExtensionContext:
         self._scheduler: Any = None
         #: ``app.router.routes`` entries that include_router() added.
         self._added_routes: Set[int] = set()
+        #: ``{"METHOD /path": RouteRequirement}`` of the routes it added.
+        self.routes: Dict[str, Any] = {}
 
     # -- app ----------------------------------------------------------------
 
@@ -671,6 +597,9 @@ class ExtensionContext:
             self._added_routes.update(
                 {id(route) for route in self._app.router.routes} - before
             )
+            from netmapper import route_map  # noqa: PLC0415
+
+            self.routes.update(route_map.route_requirements(router.routes))
 
     def add_job(self, func: Callable[..., Any], id: str, **trigger: Any) -> None:
         """Add a job to Core's scheduler as ``ext.<extension id>.<id>``. Use in
@@ -1173,6 +1102,21 @@ def is_active(extension_id: str) -> bool:
 
 def _active_extensions() -> List[Extension]:
     return [p for p in load_plugins() if _is_on(p.id)]
+
+
+def active_routes() -> Dict[str, Any]:
+    """``{"METHOD /path": (extension id, RouteRequirement)}`` of the routes of
+    the extensions that are on."""
+    return {
+        key: (plugin.id, found)
+        for plugin in _active_extensions()
+        for key, found in _contexts[plugin.id].routes.items()
+    }
+
+
+def active_permissions() -> List[ExtensionPermission]:
+    """:func:`extension_permissions` of the extensions that are on."""
+    return [p for p in extension_permissions() if is_active(p.extension_id)]
 
 
 def _remove_jobs(extension_id: str, scheduler: Any) -> None:

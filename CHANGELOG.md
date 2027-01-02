@@ -11,6 +11,14 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **Extension permissions and routes in the admin views.**
+  `GET /admin/rbac/permissions` includes the permissions of extensions
+  that are on, with a new `extension` field (null for Core keys).
+  `GET /admin/permissions` now also returns the permission catalog
+  (`permissions`) and the routes of extensions that are on
+  (`route_extensions`). For extension authors:
+  `netmapper.testing.assert_extension_routes` checks an extension's routes
+  the way Core checks its own, for use in the extension's test suite.
 - **Admin routes for extensions.** `GET /admin/extensions` and
   `GET /admin/extensions/{ext_id}` list the installed extensions and their
   state. `POST /admin/extensions/{ext_id}/enable` and `.../disable` turn

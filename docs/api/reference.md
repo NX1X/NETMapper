@@ -215,6 +215,17 @@ every route:
   session cookie) or `none` (public route).
 - `permission_to_roles`: each permission to the built-in roles that hold
   it.
+- `permissions`: the permission catalog, as `GET /admin/rbac/permissions`
+  returns it. Each entry has `key`, `description`, `category` and
+  `extension`.
+- `route_extensions`: `"METHOD /path"` to the extension id, for the routes
+  of extensions.
+
+`extension` is the id of the extension that adds the permission, or null
+for a Core permission. The `category` of an extension permission is the
+extension id. Routes and permissions of an extension are listed only while
+it is on. Only `admin` holds an extension permission among the built-in
+roles.
 
 ## Extensions
 

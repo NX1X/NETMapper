@@ -105,6 +105,7 @@ from netmapper import (
 )  # operator-tunable settings (env > DB > default)
 from netmapper.request_utils import _request_ip, _request_ip_from_scope  # noqa: F401
 from netmapper.rbac_shared import RbacRoleResponse, _role_to_response  # noqa: F401
+from netmapper.rbac_shared import RbacPermissionResponse, permission_catalog
 from netmapper.legal import legal_service as _legal_service  # singleton
 from netmapper.audit import write_audit  # persistent audit trail helper
 from netmapper import audit_retention  # daily AuditLog pruning
@@ -127,7 +128,6 @@ from netmapper.auth import (  # auth + RBAC + CSRF
     SAFE_METHODS,  # methods a read-only API token may call
 )
 from netmapper.permissions import (
-    PERMISSIONS as PERMISSION_CATALOG,
     ALL_PERMISSION_KEYS as _ALL_PERMISSION_KEYS,
     OPERATOR_PERMISSIONS as _OPERATOR_PERMISSIONS,
     VIEWER_PERMISSIONS as _VIEWER_PERMISSIONS,
@@ -8545,11 +8545,18 @@ def get_admin_permissions(
     - ``permission_to_roles``: permission -> built-in roles that hold it, from
       the seed sets the RBAC check uses (``netmapper.permissions``). The
       pseudo permissions of ``ROUTE_PERMISSIONS`` are included: ``admin``
-      (admin role only), ``user`` and ``public`` (every role).
+      (admin role only), ``user`` and ``public`` (every role). An extension
+      permission is held by ``admin`` only.
     - ``route_permissions``: ``"METHOD /path"`` -> permission, for every route.
     - ``route_token_scopes``: ``"METHOD /path"`` -> what an API token needs:
       ``read``, ``write``, ``session`` (no API token accepted) or ``none``
       (public route).
+    - ``permissions``: the permission catalog, as in
+      ``GET /admin/rbac/permissions``.
+    - ``route_extensions``: ``"METHOD /path"`` -> extension id, for the routes
+      of extensions.
+
+    Routes and permissions of extensions are listed while the extension is on.
     """
     seeds: Dict[str, List[str]] = {
         "admin": list(_ALL_PERMISSION_KEYS),
@@ -8565,12 +8572,29 @@ def get_admin_permissions(
     perm_to_roles["user"] = list(seeds)
     perm_to_roles["public"] = list(seeds)
 
+    catalog = permission_catalog()
+    for entry in catalog:
+        if entry.extension is not None:
+            perm_to_roles[entry.key] = ["admin"]
+    route_permissions = dict(ROUTE_PERMISSIONS)
+    scopes = {key: route_token_scope(key) for key in ROUTE_PERMISSIONS}
+    route_extensions: Dict[str, str] = {}
+    for key, (extension_id, found) in _extensions.active_routes().items():
+        route_permissions[key] = found.need
+        route_extensions[key] = extension_id
+        if found.session_only:
+            scopes[key] = "session"
+        elif key.split(" ", 1)[0] not in SAFE_METHODS or found.token_write:
+            scopes[key] = "write"
+        else:
+            scopes[key] = "read"
+
     return {
         "permission_to_roles": perm_to_roles,
-        "route_permissions": ROUTE_PERMISSIONS,
-        "route_token_scopes": {
-            key: route_token_scope(key) for key in ROUTE_PERMISSIONS
-        },
+        "route_permissions": route_permissions,
+        "route_token_scopes": scopes,
+        "permissions": catalog,
+        "route_extensions": route_extensions,
     }
 
 
@@ -8583,14 +8607,6 @@ def get_admin_permissions(
 # Creating, updating and deleting custom roles is an extension feature.
 # Core reads roles and assigns the built-in ones.
 # POST /admin/users/{id}/role   - assign a role to a user (by role_id)
-
-
-class RbacPermissionResponse(BaseModel):
-    """One entry from the permission catalog."""
-
-    key: str
-    description: str
-    category: str
 
 
 class RbacAssignRoleRequest(BaseModel):
@@ -8608,13 +8624,9 @@ class RbacAssignRoleRequest(BaseModel):
 def get_rbac_permissions(
     current_user: User = Depends(require_admin),
 ):
-    """Return the full permission catalog. Admin-only."""
-    return [
-        RbacPermissionResponse(
-            key=p.key, description=p.description, category=p.category
-        )
-        for p in PERMISSION_CATALOG
-    ]
+    """Return the full permission catalog, with the permissions of the
+    extensions that are on. Admin-only."""
+    return permission_catalog()
 
 
 @app.get(
