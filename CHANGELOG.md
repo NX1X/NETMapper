@@ -78,6 +78,16 @@ version number means and how deprecations work.
   one of the scans, which the comparison leaves out (`out_of_scope_count`).
 
 ### Changed
+- **Turning an extension off acts in the running app**, at once in the
+  worker that served the change and within about 30 seconds on every other
+  worker. Its routes answer 404 with code `extension_off`, and its
+  scheduled jobs stop. Its channel kinds, audit export formats and token
+  scopes are no longer offered. Alert deliveries to its channels are
+  recorded as skipped with reason `extension_off`. `GET /capabilities`
+  lists only extensions that are on. Secrets providers and the scheduler
+  coordinator change only at a restart, and Core refuses "off" while the
+  configuration uses them. Removed jobs come back at the next restart;
+  the admin list shows `restart_needed` until then.
 - **An allowlisted extension is no longer always imported.** Upgrade
   impact: on an install that already has users, the extensions present at
   the first start after the upgrade start on. Extensions added later, and
@@ -176,6 +186,9 @@ version number means and how deprecations work.
   canvas, with the zoom controls, was below the window edge.
 
 ### Security
+- **API token scopes of an extension that is off no longer count.** The
+  token keeps its other scopes, and can only read if none are left. No
+  credential rotation or forced redeploy is needed.
 - **Extensions may register only what their manifest declares.** Core
   refuses extension routes that are public, outside the extension's own
   prefix (`/ext/<id>/` or `/admin/ext/<id>/`), or that change data without
