@@ -10,6 +10,7 @@ secrets never sit in a checked-in file.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from logging.config import fileConfig
@@ -55,18 +56,40 @@ if not _DATABASE_URL:
 # every % stores the URL unchanged.
 config.set_main_option("sqlalchemy.url", _DATABASE_URL.replace("%", "%%"))
 
-# Plugin migrations: add the versions directory of each installed plugin
-# (``extensions.migration_paths()``). Each one is its own branch, so
-# ``alembic upgrade heads`` applies Core's head and every plugin head. With no
-# plugin installed nothing changes. A plugin that fails to load stops the
-# migration (fail closed, as at app startup).
+# Extension migrations: each installed extension keeps its own history in its
+# own version table. It runs after Core's migrations, on an upgrade to
+# head(s). Load and check them first: a plugin that fails to load, or names a
+# bad id or a missing directory, stops the migration before Core changes
+# anything (fail closed, as at app startup). With no plugin installed nothing
+# changes.
+from netmapper.db_self_check import (  # noqa: E402
+    _should_skip_table,
+)
 from netmapper.plugin_migrations import (  # noqa: E402
-    apply_plugin_version_locations,
+    extension_migrations,
+    upgrade_extensions,
 )
 
-apply_plugin_version_locations(context.script)
+_EXTENSION_MIGRATIONS = extension_migrations()
 
 target_metadata = Base.metadata
+
+
+def include_object(obj, name, type_, reflected, compare_to) -> bool:
+    """Keep extension tables out of Core's autogenerate."""
+    return not (type_ == "table" and _should_skip_table(name))
+
+
+def _is_upgrade_to_head() -> bool:
+    """True for ``alembic upgrade head`` / ``heads``, not for ``stamp``,
+    ``downgrade``, ``current`` or ``revision``. Call after
+    ``context.configure``."""
+    opts = context.get_context().opts
+    command_name = getattr(opts.get("fn"), "__name__", "")
+    return command_name == "upgrade" and opts.get("destination_rev") in (
+        "head",
+        "heads",
+    )
 
 
 def run_migrations_offline() -> None:
@@ -81,9 +104,14 @@ def run_migrations_offline() -> None:
         compare_type=True,
         # SQLite needs batch mode for ALTER TABLE; harmless on Postgres.
         render_as_batch=url.startswith("sqlite"),
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
+    if _EXTENSION_MIGRATIONS:
+        logging.getLogger("alembic.env").warning(
+            "Offline mode writes SQL for Core only, not for extensions."
+        )
 
 
 def run_migrations_online() -> None:
@@ -101,9 +129,13 @@ def run_migrations_online() -> None:
             target_metadata=target_metadata,
             compare_type=True,
             render_as_batch=is_sqlite,
+            include_object=include_object,
         )
         with context.begin_transaction():
             context.run_migrations()
+
+    if _EXTENSION_MIGRATIONS and _is_upgrade_to_head():
+        upgrade_extensions(connectable, context.script)
 
 
 if context.is_offline_mode():

@@ -37,7 +37,18 @@ logger = logging.getLogger(__name__)
 # alembic_version is the canonical migration tracking table.
 # pg_* / information_schema* are Postgres system catalogs that SQLAlchemy
 # Inspector can sometimes see when connected with sufficient privilege.
-_SKIP_PREFIXES = ("pg_", "information_schema")
+#
+# Extension tables start with EXTENSION_TABLE_PREFIX and each extension has its
+# own version table (see netmapper.plugin_migrations). They are not Core's
+# schema, and they stay in the database after an extension is removed.
+EXTENSION_TABLE_PREFIX = "ext_"
+EXTENSION_VERSION_TABLE_PREFIX = "alembic_version_ext_"
+_SKIP_PREFIXES = (
+    "pg_",
+    "information_schema",
+    EXTENSION_TABLE_PREFIX,
+    EXTENSION_VERSION_TABLE_PREFIX,
+)
 _SKIP_EXACT = {"alembic_version"}
 
 # Tables that a Core migration creates but that Core has no ORM model for.
@@ -105,7 +116,8 @@ def diff_schema(engine: Engine, metadata: MetaData) -> list[SchemaDrift]:
       because SQLAlchemy type reflection is imprecise on VARCHAR vs TEXT,
       INTEGER vs BIGINT, etc.).
 
-    Skips internal tables (alembic_version, pg_*, information_schema*).
+    Skips internal tables (alembic_version, pg_*, information_schema*) and
+    extension tables (ext_*, alembic_version_ext_*).
     """
     drift: list[SchemaDrift] = []
 

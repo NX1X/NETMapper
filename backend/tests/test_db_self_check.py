@@ -151,6 +151,24 @@ class TestDiffSchema:
         drift = diff_schema(eng, orm_meta)
         assert drift == [], f"Expected no drift (alembic_version skipped), got: {drift}"
 
+    def test_extension_tables_skipped(self):
+        """Extension tables and their version tables are not Core drift."""
+        live_meta = MetaData()
+        Table(
+            "ext_sample_ext_items",
+            live_meta,
+            Column("id", Integer, primary_key=True),
+        )
+        Table(
+            "alembic_version_ext_sample_ext",
+            live_meta,
+            Column("version_num", String(32), primary_key=True),
+        )
+        eng = _fresh_engine()
+        live_meta.create_all(eng)
+
+        assert diff_schema(eng, MetaData()) == []
+
     def test_reserved_migration_tables_not_reported(self):
         """Migration 0029 creates two reserved tables with no Core model.
 

@@ -457,7 +457,8 @@ _truncate_tables: list[str] = []
 
 
 def _tables_to_truncate(conn) -> list[str]:
-    """Return every table in the public schema except ``alembic_version``.
+    """Return every table in the public schema except ``alembic_version`` and
+    the extension version tables (``alembic_version_ext_*``).
 
     Read from the database once per session, after the migrations, so a new
     table (or one an installed plugin adds) is truncated without editing
@@ -470,7 +471,7 @@ def _tables_to_truncate(conn) -> list[str]:
                 "SELECT c.relname FROM pg_class c "
                 "JOIN pg_namespace n ON n.oid = c.relnamespace "
                 "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') "
-                "AND NOT c.relispartition AND c.relname <> 'alembic_version' "
+                "AND NOT c.relispartition AND c.relname NOT LIKE 'alembic_version%' "
                 "ORDER BY c.relname"
             )
         ).scalars()
