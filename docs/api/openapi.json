@@ -2673,6 +2673,176 @@
         "title": "DhcpSourceUpdate",
         "type": "object"
       },
+      "EnabledExtension": {
+        "properties": {
+          "id": {
+            "title": "Id"
+          },
+          "version": {
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "title": "EnabledExtension",
+        "type": "object"
+      },
+      "EnabledExtensionList": {
+        "properties": {
+          "extensions": {
+            "title": "Extensions"
+          }
+        },
+        "required": [
+          "extensions"
+        ],
+        "title": "EnabledExtensionList",
+        "type": "object"
+      },
+      "ExtensionData": {
+        "description": "What the manifest says about data, in plain words.",
+        "properties": {
+          "reads": {
+            "title": "Reads"
+          },
+          "sends": {
+            "title": "Sends"
+          }
+        },
+        "required": [
+          "reads",
+          "sends"
+        ],
+        "title": "ExtensionData",
+        "type": "object"
+      },
+      "ExtensionInfo": {
+        "description": "One extension. For one that is no longer installed, only the id, the\nlast version and interface, the state and the times are known.",
+        "properties": {
+          "changed_at": {
+            "title": "Changed At"
+          },
+          "critical": {
+            "title": "Critical"
+          },
+          "data": {},
+          "enabled": {
+            "title": "Enabled"
+          },
+          "first_seen_at": {
+            "title": "First Seen At"
+          },
+          "id": {
+            "title": "Id"
+          },
+          "installed": {
+            "title": "Installed"
+          },
+          "interface": {
+            "title": "Interface"
+          },
+          "killed": {
+            "title": "Killed"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At"
+          },
+          "loaded": {
+            "title": "Loaded"
+          },
+          "name": {
+            "title": "Name"
+          },
+          "provides": {},
+          "requires": {
+            "title": "Requires"
+          },
+          "restart_needed": {
+            "title": "Restart Needed"
+          },
+          "summary": {
+            "title": "Summary"
+          },
+          "version": {
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "summary",
+          "version",
+          "interface",
+          "installed",
+          "enabled",
+          "killed",
+          "loaded",
+          "requires",
+          "critical",
+          "restart_needed"
+        ],
+        "title": "ExtensionInfo",
+        "type": "object"
+      },
+      "ExtensionList": {
+        "properties": {
+          "extensions": {
+            "title": "Extensions"
+          }
+        },
+        "required": [
+          "extensions"
+        ],
+        "title": "ExtensionList",
+        "type": "object"
+      },
+      "ExtensionProvides": {
+        "description": "What the manifest says the extension adds.",
+        "properties": {
+          "audit_formats": {
+            "title": "Audit Formats"
+          },
+          "channel_kinds": {
+            "title": "Channel Kinds"
+          },
+          "jobs": {
+            "title": "Jobs"
+          },
+          "permissions": {
+            "title": "Permissions"
+          },
+          "route_prefixes": {
+            "title": "Route Prefixes"
+          },
+          "scheduler_coordinator": {
+            "title": "Scheduler Coordinator"
+          },
+          "secrets_providers": {
+            "title": "Secrets Providers"
+          },
+          "token_scopes": {
+            "title": "Token Scopes"
+          },
+          "ui": {
+            "title": "Ui"
+          }
+        },
+        "required": [
+          "route_prefixes",
+          "permissions",
+          "token_scopes",
+          "channel_kinds",
+          "audit_formats",
+          "secrets_providers",
+          "scheduler_coordinator",
+          "jobs",
+          "ui"
+        ],
+        "title": "ExtensionProvides",
+        "type": "object"
+      },
       "ForceRotationResponse": {
         "description": "Response for POST /admin/users/{user_id}/force-password-rotation.",
         "properties": {
@@ -7426,6 +7596,317 @@
         "summary": "On-demand ORM vs live-DB schema drift check",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/admin/extensions": {
+      "get": {
+        "description": "Every installed or known extension.",
+        "operationId": "list_extensions_admin_extensions_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Extensions",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/admin/extensions/{ext_id}": {
+      "get": {
+        "description": "One extension.",
+        "operationId": "get_extension_admin_extensions__ext_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ext_id",
+            "required": true,
+            "schema": {
+              "title": "Ext Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Extension",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/admin/extensions/{ext_id}/disable": {
+      "post": {
+        "description": "Turn an extension off.",
+        "operationId": "disable_extension_admin_extensions__ext_id__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ext_id",
+            "required": true,
+            "schema": {
+              "title": "Ext Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Disable Extension",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/admin/extensions/{ext_id}/enable": {
+      "post": {
+        "description": "Turn an extension on. It is imported at the next restart.",
+        "operationId": "enable_extension_admin_extensions__ext_id__enable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ext_id",
+            "required": true,
+            "schema": {
+              "title": "Ext Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "csrf_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Csrf Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Enable Extension",
+        "tags": [
+          "extensions"
         ]
       }
     },
@@ -14828,6 +15309,61 @@
         "summary": "Test connectivity to a DHCP source",
         "tags": [
           "dhcp"
+        ]
+      }
+    },
+    "/extensions": {
+      "get": {
+        "description": "The extensions that are on and loaded, for the UI.",
+        "operationId": "list_enabled_extensions_extensions_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "access_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnabledExtensionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Enabled Extensions",
+        "tags": [
+          "extensions"
         ]
       }
     },

@@ -95,6 +95,9 @@ ERROR_CODES: Dict[str, str] = {
     "invalid_cursor": "The pagination cursor is not valid (400).",
     "scan_in_progress": "Another scan is pending or running (409).",
     "tool_busy": "No free network tool slot; wait for the Retry-After seconds (429).",
+    "extension_not_found": "No installed or known extension has this id (404).",
+    "extension_enable_refused": "The extension cannot be turned on now (409).",
+    "extension_disable_refused": "The extension cannot be turned off now (409).",
     # Codes of the NETMapper exception classes
     "device_connection_failed": "The connection to a device failed (502).",
     "device_unreachable": "A device did not answer (502).",
