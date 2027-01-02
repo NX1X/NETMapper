@@ -58,6 +58,9 @@ version number means and how deprecations work.
   one of the scans, which the comparison leaves out (`out_of_scope_count`).
 
 ### Changed
+- **Backend coverage gate raised from 70% to 84%** (`backend/pytest.ini`).
+  CI measured 85.4% to 87.2% on the latest runs. The gate only goes up:
+  each PR that adds coverage raises it to just below the new total.
 - **Each plugin's database migrations have their own history and version
   table** (`alembic_version_ext_<id>`). Core migrates first, so removing a
   plugin no longer stops Core from starting. Plugin tables must start with

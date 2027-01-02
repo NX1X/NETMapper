@@ -127,7 +127,7 @@ Before opening a PR, run these checks and make them pass:
 ```
 ruff check .          # Python lint (from backend/)
 black --check .       # Python format check (from backend/)
-pytest                # enforces >= 70% coverage
+pytest                # enforces >= 84% coverage
 npm run lint          # ESLint (from frontend/)
 npm run build         # tsc -b must pass (from frontend/)
 npm test -- --run     # vitest (from frontend/)
@@ -164,7 +164,7 @@ Keep changes small and reviewable:
 cd backend
 ruff check .
 black --check .
-pytest                        # pytest.ini enforces >= 70% coverage
+pytest                        # pytest.ini enforces >= 84% coverage
 ```
 
 **Frontend:**
@@ -190,8 +190,9 @@ All CI checks (tests, lint, security scans, CodeQL) must pass before merge.
   Vitest + @testing-library/react. MUI 9 with x-data-grid 9 +
   react-flow. Hash-routing via `useHashRoute` (no router dep).
 - **Tests:** Required for new features and bug fixes. The backend
-  coverage gate is 70% (`backend/pytest.ini`). A feature without tests
-  will not be merged.
+  coverage gate is 84% (`backend/pytest.ini`). The gate only goes up:
+  each PR that adds coverage raises it to just below the new total. A
+  feature without tests will not be merged.
 - **Adding a switch vendor:** new module under `backend/netmapper/scanners/`
   subclassing `BaseScanner`, registered with `ScannerFactory`. Mirror an
   existing scanner (e.g. `cisco_ios.py`) and add a mock scanner for
