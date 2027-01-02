@@ -207,13 +207,21 @@ def test_repeated_id_is_refused(plugins):
 
 
 @pytest.mark.unit
-def test_mismatched_plugin_stops_the_migration(plugins):
-    class Old(extensions.Plugin):
-        plugin_api = "1"
-
-    plugins(FakeEntryPoint("old", Old))
+def test_mismatched_manifest_stops_the_migration(plugins):
+    ep = FakeEntryPoint(
+        "old", extensions.Extension, manifest=manifest_text("old", interface="1")
+    )
+    plugins(ep)
     with pytest.raises(extensions.PluginLoadError):
         plugin_migrations.extension_migrations()
+
+
+@pytest.mark.unit
+def test_migrations_import_nothing(plugins):
+    ep = _plugin()
+    plugins(ep)
+    assert plugin_migrations.extension_migrations()
+    assert ep.loaded is False
 
 
 # ---------------------------------------------------------------------------

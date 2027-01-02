@@ -2,12 +2,11 @@
 
 > **Status: partly implemented, for 0.5.0.**
 > The interface itself is in `backend/netmapper/extensions.py`: names,
-> manifest, context, loading order, kill switch and route checks. Not
-> implemented yet: the on/off state (`extension_modules`, first sight, the
-> admin routes, `GET /extensions`), the "off" guards, and the merge of
+> manifest, context, loading order, kill switch and route checks. The on/off
+> state is in `backend/netmapper/extension_state.py`. Not implemented yet:
+> the admin routes, `GET /extensions`, the "off" guards, and the merge of
 > extension permissions into the role editor and `GET /admin/permissions`.
-> Until then, every allowlisted extension is on unless the kill switch names
-> it. Names, fields and behaviour can still change before the 0.5.0 release.
+> Names, fields and behaviour can still change before the 0.5.0 release.
 
 This page is for people who write first-party extensions for NETMapper
 Core. It describes the Python interface, the manifest, how Core loads an
@@ -149,7 +148,7 @@ interface = "2"
 requires = []
 critical = false
 default_enabled = false
-min_core_revision = "0065_extension_modules"
+min_core_revision = "0066_extension_modules"
 
 [provides]
 route_prefixes = ["/admin/ext/demo-export/"]
@@ -166,9 +165,6 @@ reads = "The audit log."
 sends = "Nothing. Files are written for download only."
 ```
 
-The example uses `min_core_revision = "0065_extension_modules"`. This is
-an assumption: the real revision id is set when the Core migration lands.
-
 ### Fields
 
 | Field | Required | Meaning |
@@ -180,7 +176,7 @@ an assumption: the real revision id is set when the Core migration lands.
 | `interface` | yes | The extension interface version. Must be `"2"`. |
 | `requires` | no | Ids of the extensions this one needs. Sets the load order and the on/off dependencies. Default: none. |
 | `critical` | no | `true` for a secrets provider or a scheduler coordinator. See [Critical extensions](#critical-extensions). Default: `false`. |
-| `default_enabled` | no | The state on upgraded installs when Core first sees the extension. See [First sight](#first-sight). Default: `false`. |
+| `default_enabled` | no | `true` if the extension also starts on when a fresh install first sees it. See [First sight](#first-sight). Default: `false`. |
 | `min_core_revision` | only with migrations | The oldest Core Alembic revision the extension's migrations need. Core checks it before it runs them. |
 | `migrations` | only with migrations | The Alembic `versions` directory, relative to the install location, for example `demo_export/migrations/versions`. Needs `min_core_revision` and `provides.table_prefix`. Do not override `migration_paths()`. |
 | `provides.route_prefixes` | no | Must be `/admin/ext/<id>/`, `/ext/<id>/` or both. |
@@ -217,12 +213,25 @@ Python, with the same shape as Core's `ROUTE_PERMISSIONS`. See
    See [Kill switch](#kill-switch). A `requires` cycle or a missing required
    extension among the rest is an error.
 4. Core reads the on/off state from its `extension_modules` table. If the
-   database is not ready (first boot, or inside the Alembic environment),
-   Core imports no extension. It only collects migration folders.
+   database is not ready, Core imports no extension. See
+   [When the database is not ready](#when-the-database-is-not-ready).
 5. Core imports the extensions that are on, in `requires` order, and calls
-   `register(ctx)`. It checks every registration against the manifest.
+   `register(ctx)`. It checks every registration against the manifest. An
+   extension that is on but requires one that is off is not imported, and
+   Core logs a warning.
 6. Core calls `setup_app`, `on_startup` and `on_shutdown` for the loaded
    extensions only.
+
+### When the database is not ready
+
+- **No `extension_modules` table** (the migrations have not run): Core logs
+  a warning and starts without extensions. Restart Core after the
+  migrations.
+- **Any other database error:** Core imports no extension. The app startup
+  then stops with an error, so that a passing error cannot start Core without
+  an extension that is on. A restart reads the state again.
+- **The Alembic environment** never imports an extension to migrate it. It
+  reads the manifests only.
 
 ### Kill switch
 
@@ -241,11 +250,17 @@ with `NETMAPPER_TESTING=1`.
 The first time Core sees an extension, it stores a state for it:
 
 - **Fresh install** (the `users` table was empty when the Core migration
-  ran): the extension starts off.
-- **Upgraded install** (the `users` table had rows): the extension starts
-  with its `default_enabled` value.
-- `NETMAPPER_EXTENSIONS_ENABLED=<id>,<id>` overrides this on first sight
-  only. After that, the admin page sets the state.
+  ran): the extension starts off, unless its `default_enabled` is `true`.
+- **Upgraded install** (the `users` table had rows): the extensions that
+  Core finds at its first start after the upgrade start on. Core then treats
+  the install like a fresh one. An extension that you add later starts off,
+  unless its `default_enabled` is `true`. That first start counts also if it
+  finds no extension.
+- `NETMAPPER_EXTENSIONS_ENABLED=<id>,<id>` turns extensions on, on first
+  sight only. After that, the stored state counts.
+
+At each start, Core also records the version, interface and manifest hash of
+every installed, allowlisted extension, killed ones too.
 
 ---
 

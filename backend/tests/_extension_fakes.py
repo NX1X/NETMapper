@@ -7,9 +7,14 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from netmapper import extensions
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from netmapper import database, extension_state, extensions
 
 _ROOTS: list = []
+_ENGINES: list = []
 
 
 def manifest_text(extension_id="demo", *, provides=None, **fields) -> str:
@@ -110,13 +115,49 @@ _REGISTRIES = (
     "_permissions",
     "_contexts",
 )
-_LISTS = ("_legal_acceptance_hooks", "_not_imported", "_killed_by_env")
-_VALUES = ("_plugins", "_scheduler_coordinator", "_update_check_disabled_reason")
+_LISTS = ("_legal_acceptance_hooks", "_state_unread", "_killed_by_env")
+_VALUES = (
+    "_plugins",
+    "_none_installed",
+    "_scheduler_coordinator",
+    "_update_check_disabled_reason",
+)
+
+
+def state_database(monkeypatch, seed_mode="upgrade", tables=True):
+    """Point ``database.SessionLocal`` at a new in-memory database that holds
+    the extension state. ``seed_mode`` None writes no seed row. Returns the
+    session factory."""
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    _ENGINES.append(engine)
+    sessions = sessionmaker(bind=engine)
+    if tables:
+        database.Base.metadata.create_all(engine)
+        if seed_mode:
+            with sessions() as db:
+                db.add(
+                    database.SystemSettings(
+                        key=extension_state.SEED_MODE_KEY, value=seed_mode
+                    )
+                )
+                db.commit()
+    monkeypatch.setattr(database, "SessionLocal", sessions)
+    extension_state.invalidate_cache()
+    return sessions
 
 
 def isolated_loader(monkeypatch):
     """Generator for a fixture: isolated loader state, restored afterwards.
-    Yields ``install(*entry_points, allow=None)``."""
+    Yields ``install(*entry_points, allow=None)``.
+
+    The state database says "upgrade", so every extension of the first load is
+    on. One that appears in a later load starts off."""
+    state_database(monkeypatch)
+    monkeypatch.delenv(extensions.ENV_ENABLE, raising=False)
     saved = {n: getattr(extensions, n).copy() for n in _REGISTRIES + _LISTS}
     saved_values = {n: getattr(extensions, n) for n in _VALUES}
     extensions._reset_for_tests()
@@ -164,4 +205,7 @@ def isolated_loader(monkeypatch):
             target.update(value)
     for name, value in saved_values.items():
         setattr(extensions, name, value)
+    extension_state.invalidate_cache()
+    while _ENGINES:
+        _ENGINES.pop().dispose()
     remove_fake_files()

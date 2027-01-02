@@ -58,10 +58,9 @@ config.set_main_option("sqlalchemy.url", _DATABASE_URL.replace("%", "%%"))
 
 # Extension migrations: each installed extension keeps its own history in its
 # own version table. It runs after Core's migrations, on an upgrade to
-# head(s). Load and check them first: a plugin that fails to load, or names a
-# bad id or a missing directory, stops the migration before Core changes
-# anything (fail closed, as at app startup). With no plugin installed nothing
-# changes.
+# head(s). Read and check their manifests first: a bad manifest, id or
+# directory stops the migration before Core changes anything (fail closed).
+# No extension is imported here. With no extension installed nothing changes.
 from netmapper.db_self_check import (  # noqa: E402
     _should_skip_table,
 )
