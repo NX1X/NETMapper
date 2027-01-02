@@ -684,6 +684,8 @@ class ExtensionContext:
 _plugins: Optional[List[Extension]] = None
 #: Ids that were not imported because the database gave an error.
 _state_unread: List[str] = []
+#: True if the load found no installed, allowlisted extension.
+_none_installed = False
 _contexts: Dict[str, ExtensionContext] = {}
 _killed_by_env: List[str] = []
 _load_lock = threading.RLock()
@@ -960,7 +962,9 @@ def _switched_on(to_load: List[tuple], killed: List[tuple]) -> List[tuple]:
 
     Records every installed extension in the state table, the killed ones
     too. Returns nothing if the state cannot be read."""
+    global _none_installed
     if not to_load and not killed:
+        _none_installed = True
         return []
     from netmapper import extension_state  # noqa: PLC0415
 
@@ -1003,7 +1007,7 @@ def load_plugins() -> List[Extension]:
     :func:`plugin_allowlist`, and an extension that the kill switch names or
     that is off, is never imported. Raises :class:`PluginLoadError` if another
     one fails."""
-    global _plugins
+    global _plugins, _none_installed
     if _plugins is not None:
         return _plugins
     with _load_lock:
@@ -1014,6 +1018,7 @@ def load_plugins() -> List[Extension]:
         # registry getters, which call back into load_plugins().
         _plugins = loaded
         _state_unread.clear()
+        _none_installed = False
         _killed_by_env.clear()
         _contexts.clear()
         if _plugins_disabled():
@@ -1156,6 +1161,18 @@ def _audit_killed() -> None:
         logger.warning("Could not audit the disabled extensions", exc_info=True)
 
 
+def _end_upgrade_seed() -> None:
+    """With no extension installed, the first start after an upgrade still
+    counts as the first sync. Done here, not at load, so that a Core without
+    extensions opens no database at import."""
+    from netmapper import extension_state  # noqa: PLC0415
+
+    try:
+        extension_state.sync_installed([], frozenset())
+    except extension_state.StateUnavailable as exc:
+        logger.debug("Extension seed mode not updated: %s", _safe(exc))
+
+
 def run_startup(app: Any, scheduler: Any) -> None:
     load_plugins()
     if _state_unread:
@@ -1168,6 +1185,8 @@ def run_startup(app: Any, scheduler: Any) -> None:
         )
         logger.error("%s", _safe(message))
         raise PluginLoadError(message)
+    if _none_installed:
+        _end_upgrade_seed()
     _audit_killed()
     for plugin in load_plugins():
         context = _contexts[plugin.id]
@@ -1195,9 +1214,11 @@ def migration_paths() -> List[str]:
 def _reset_for_tests() -> None:
     """Forget loaded extensions and registrations. Tests only."""
     global _plugins, _scheduler_coordinator, _update_check_disabled_reason
+    global _none_installed
     with _load_lock:
         _plugins = None
         _state_unread.clear()
+        _none_installed = False
         _contexts.clear()
         _killed_by_env.clear()
         _update_check_disabled_reason = None

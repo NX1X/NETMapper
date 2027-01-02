@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 
 from netmapper import database, extension_state, extensions
-from netmapper.database import AuditLog, ExtensionModule, User
+from netmapper.database import AuditLog, ExtensionModule, SystemSettings, User
 from tests._extension_fakes import (
     FakeEntryPoint,
     isolated_loader,
@@ -68,6 +68,43 @@ def test_upgraded_install_starts_on(install, monkeypatch):
     install(_ep("demo"))
     assert _ids() == ["demo"]
     assert _row(sessions, "demo").enabled is True
+
+
+def _seed(sessions) -> str:
+    with sessions() as db:
+        return db.get(SystemSettings, extension_state.SEED_MODE_KEY).value
+
+
+def test_upgrade_seed_counts_for_the_first_start_only(install, monkeypatch):
+    sessions = state_database(monkeypatch, "upgrade")
+    install(_ep("first"))
+    assert _ids() == ["first"]
+    assert _seed(sessions) == "fresh"
+
+    monkeypatch.setenv(extensions.ENV_ENABLE, "named")
+    later, named = _ep("later"), _ep("named")
+    install(_ep("first"), later, named, _ep("by-default", default_enabled=True))
+    assert _ids() == ["by-default", "first", "named"]
+    assert later.loaded is False
+    assert _row(sessions, "later").enabled is False
+    with sessions() as db:
+        modes = {
+            row.target_id: row.context["seed_mode"]
+            for row in db.query(AuditLog).filter_by(action="extension.first_seen")
+        }
+    assert (modes["first"], modes["later"]) == ("upgrade", "fresh")
+
+
+def test_first_start_without_extensions_ends_the_upgrade_seed(install, monkeypatch):
+    sessions = state_database(monkeypatch, "upgrade")
+    install()
+    assert _ids() == []
+    assert _seed(sessions) == "upgrade"  # no database use at load
+    extensions.run_startup(object(), None)
+    assert _seed(sessions) == "fresh"
+
+    install(_ep("later"))
+    assert _ids() == []
 
 
 def test_no_seed_row_counts_as_fresh(install, monkeypatch):

@@ -71,6 +71,14 @@ def _sync(
     # No row (a database made without the migration): the careful choice.
     seed_mode = seed.value if seed and seed.value else SEED_FRESH
     now = _now()
+    # "upgrade" counts for one sync only, so that an extension which appears
+    # later does not start on by itself. Same transaction as the rows.
+    if seed_mode == SEED_UPGRADE:
+        seed.value = SEED_FRESH
+        logger.info(
+            "Extension state: first sync after the upgrade. Extensions that "
+            "appear later start off unless default_enabled or named."
+        )
     states: Dict[str, bool] = {}
     for manifest in manifests:
         row = db.get(database.ExtensionModule, manifest.id)
@@ -97,7 +105,11 @@ def _sync(
                 action="extension.first_seen",
                 target_type="extension",
                 target_id=manifest.id,
-                context={"enabled": row.enabled, "version": row.last_version},
+                context={
+                    "enabled": row.enabled,
+                    "version": row.last_version,
+                    "seed_mode": seed_mode,
+                },
             )
         states[manifest.id] = row.enabled
     db.commit()
@@ -112,7 +124,9 @@ def sync_installed(
     An extension without a row gets one (see :func:`initial_state`) and an
     ``extension.first_seen`` audit row. ``env_enabled`` counts only then.
     Every call updates the last seen time, version, interface and manifest
-    hash. Raises :class:`StateUnavailable`."""
+    hash. The first call on an upgraded install changes the seed mode from
+    ``upgrade`` to ``fresh``, also when ``manifests`` is empty. Raises
+    :class:`StateUnavailable`."""
     try:
         with database.SessionLocal() as db:
             table = database.ExtensionModule.__tablename__

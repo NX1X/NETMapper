@@ -12,7 +12,8 @@ Upgrade:
 * Creates the table, empty.
 * Writes the ``system_settings`` row ``extension_seed_mode``: ``upgrade`` if
   ``users`` has a row, else ``fresh``. It decides the state of an extension
-  that Core sees for the first time.
+  that Core sees for the first time. The first state sync changes
+  ``upgrade`` to ``fresh``.
 
 Downgrade:
 

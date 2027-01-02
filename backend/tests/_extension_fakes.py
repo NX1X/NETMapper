@@ -116,7 +116,12 @@ _REGISTRIES = (
     "_contexts",
 )
 _LISTS = ("_legal_acceptance_hooks", "_state_unread", "_killed_by_env")
-_VALUES = ("_plugins", "_scheduler_coordinator", "_update_check_disabled_reason")
+_VALUES = (
+    "_plugins",
+    "_none_installed",
+    "_scheduler_coordinator",
+    "_update_check_disabled_reason",
+)
 
 
 def state_database(monkeypatch, seed_mode="upgrade", tables=True):
@@ -149,7 +154,8 @@ def isolated_loader(monkeypatch):
     """Generator for a fixture: isolated loader state, restored afterwards.
     Yields ``install(*entry_points, allow=None)``.
 
-    The state database says "upgrade", so every installed extension is on."""
+    The state database says "upgrade", so every extension of the first load is
+    on. One that appears in a later load starts off."""
     state_database(monkeypatch)
     monkeypatch.delenv(extensions.ENV_ENABLE, raising=False)
     saved = {n: getattr(extensions, n).copy() for n in _REGISTRIES + _LISTS}

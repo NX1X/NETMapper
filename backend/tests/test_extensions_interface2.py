@@ -287,7 +287,9 @@ def test_swallowed_refusal_still_fails(fresh):
         extensions.load_plugins()
 
 
-def test_core_scope_and_permission_cannot_be_taken(fresh):
+def test_core_scope_and_permission_cannot_be_taken(fresh, monkeypatch):
+    # The second extension appears after the first sync, so name it.
+    monkeypatch.setenv(extensions.ENV_ENABLE, "devices")
     fresh(
         _demo(
             {"token_scopes": ["write"]},

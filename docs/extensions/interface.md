@@ -251,8 +251,11 @@ The first time Core sees an extension, it stores a state for it:
 
 - **Fresh install** (the `users` table was empty when the Core migration
   ran): the extension starts off, unless its `default_enabled` is `true`.
-- **Upgraded install** (the `users` table had rows): the extension starts
-  on. This also applies to an extension that you add later.
+- **Upgraded install** (the `users` table had rows): the extensions that
+  Core finds at its first start after the upgrade start on. Core then treats
+  the install like a fresh one. An extension that you add later starts off,
+  unless its `default_enabled` is `true`. That first start counts also if it
+  finds no extension.
 - `NETMAPPER_EXTENSIONS_ENABLED=<id>,<id>` turns extensions on, on first
   sight only. After that, the stored state counts.
 

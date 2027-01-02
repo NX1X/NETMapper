@@ -63,8 +63,10 @@ in the UI.
   must not import. It does not stop startup. See
   [the kill switch](extensions/interface.md#kill-switch).
 - `NETMAPPER_EXTENSIONS_ENABLED` - extension ids, comma-separated, that start
-  on when Core sees them for the first time. It has no effect after that. See
-  [first sight](extensions/interface.md#first-sight).
+  on when Core sees them for the first time. It has no effect after that. On
+  an upgraded install, the extensions present at the first start after the
+  upgrade start on; ones that you add later need this variable or
+  `default_enabled`. See [first sight](extensions/interface.md#first-sight).
 
 ## Network
 
