@@ -153,7 +153,7 @@ describe('<Admin /> - admin sees Firewall / ARP tab with action buttons enabled'
     });
   });
 
-  it('shows 8 tabs total for admin', () => {
+  it('shows 9 tabs total for admin', () => {
     render(
       <ToastProvider>
         <Admin userRole="admin" />
@@ -161,7 +161,8 @@ describe('<Admin /> - admin sees Firewall / ARP tab with action buttons enabled'
     );
 
     const tabs = screen.getAllByRole('tab');
-    // Maintenance Windows and SSH host keys are included; admin sees 8 tabs.
-    expect(tabs.length).toBe(8);
+    // Maintenance Windows, SSH host keys and Extensions are included; admin
+    // sees 9 tabs.
+    expect(tabs.length).toBe(9);
   });
 });
