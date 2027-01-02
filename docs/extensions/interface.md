@@ -1,10 +1,13 @@
 # Extension interface version "2"
 
-> **Status: target design for 0.5.0. It is not implemented yet.**
-> Core today ships the plugin API version "1" in
-> `backend/netmapper/extensions.py`. This page describes the interface
-> that 0.5.0 will ship. Names, fields and behaviour can still change
-> before the 0.5.0 release. The CHANGELOG lists each change when it lands.
+> **Status: partly implemented, for 0.5.0.**
+> The interface itself is in `backend/netmapper/extensions.py`: names,
+> manifest, context, loading order, kill switch and route checks. Not
+> implemented yet: the on/off state (`extension_modules`, first sight, the
+> admin routes, `GET /extensions`), the "off" guards, and the merge of
+> extension permissions into the role editor and `GET /admin/permissions`.
+> Until then, every allowlisted extension is on unless the kill switch names
+> it. Names, fields and behaviour can still change before the 0.5.0 release.
 
 This page is for people who write first-party extensions for NETMapper
 Core. It describes the Python interface, the manifest, how Core loads an
@@ -91,13 +94,23 @@ that are loaded.
 
 An undeclared registration is refused, and the extension does not load.
 
+The `ctx.register_*` members are `register_notification_channel`,
+`register_audit_export_format`, `register_token_scopes`,
+`register_permissions`, `register_secrets_provider` and
+`register_legal_acceptance_hook`. `ctx.set_scheduler_coordinator` and
+`ctx.disable_update_check` follow the same rule.
+
+These checks catch mistakes and keep the contract. They are not a sandbox:
+an extension runs in Core's process.
+
 ### Core modules an extension may import
 
 An extension may import only these Core modules and names:
 
 - `netmapper.extensions`
-- `netmapper.database`: `Base`, `get_db` and the models that Core
-  documents for extensions (the list comes with the 0.5.0 code)
+- `netmapper.database`: `Base`, `get_db`, `EncryptedString`,
+  `EncryptedJSON`, and the models `User`, `Role`, `RolePermission`,
+  `AuditLog`, `LegalDocument` and `LegalAcceptance`
 - `netmapper.auth`: the `require_*` dependencies
 - `netmapper.audit`
 - `netmapper.outbound`
@@ -107,9 +120,11 @@ Other Core modules are internal. They can change in any release.
 
 ### Middleware
 
-An extension may add middleware only inside its own route prefix. Core
-refuses `app.add_middleware` from an extension. An extension therefore
-cannot gate, block or change Core routes.
+Core refuses `app.add_middleware` from an extension. An extension that needs
+to act on its own requests uses router dependencies. Core also refuses
+routes, exception handlers and dependency overrides that an extension adds to
+the app without `ctx.include_router`. An extension therefore cannot gate,
+block or change Core routes.
 
 ---
 
@@ -158,7 +173,7 @@ an assumption: the real revision id is set when the Core migration lands.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `id` | yes | Lower case letters, digits and single hyphens, starting with a letter. Used in routes, job ids, audit actions and the table prefix. |
+| `id` | yes | Lower case letters, digits and single hyphens, starting with a letter, at most 39 characters. Used in routes, job ids, audit actions and the table prefix. |
 | `name` | yes | Short name for the admin page. |
 | `summary` | no | One line for the admin page. |
 | `version` | yes | The extension's own version, for example `1.0.0`. |
@@ -167,6 +182,7 @@ an assumption: the real revision id is set when the Core migration lands.
 | `critical` | no | `true` for a secrets provider or a scheduler coordinator. See [Critical extensions](#critical-extensions). Default: `false`. |
 | `default_enabled` | no | The state on upgraded installs when Core first sees the extension. See [First sight](#first-sight). Default: `false`. |
 | `min_core_revision` | only with migrations | The oldest Core Alembic revision the extension's migrations need. Core checks it before it runs them. |
+| `migrations` | only with migrations | The Alembic `versions` directory, relative to the install location, for example `demo_export/migrations/versions`. Needs `min_core_revision` and `provides.table_prefix`. Do not override `migration_paths()`. |
 | `provides.route_prefixes` | no | Must be `/admin/ext/<id>/`, `/ext/<id>/` or both. |
 | `provides.permissions` | no | A list of `{key, description}`. Each key starts with `<id>:`. |
 | `provides.token_scopes` | no | Token scope names the extension adds. |
@@ -174,6 +190,8 @@ an assumption: the real revision id is set when the Core migration lands.
 | `provides.audit_formats` | no | Audit export formats the extension adds. |
 | `provides.secrets_providers` | no | Secrets provider names the extension adds. Needs `critical = true`. |
 | `provides.scheduler_coordinator` | no | `true` if the extension sets the scheduler coordinator. Needs `critical = true`. |
+| `provides.legal_acceptance_hook` | no | `true` if the extension adds a legal acceptance hook. Default: `false`. |
+| `provides.disable_update_check` | no | `true` if the extension turns off Core's update check. Default: `false`. |
 | `provides.jobs` | no | Short names of the scheduled jobs. Core names them `ext.<id>.<job>`. |
 | `provides.table_prefix` | only with tables | `ext_<id with underscores>_`. Every table of the extension starts with it. |
 | `provides.ui` | no | `true` if the extension ships UI pages. Default: `false`. |
@@ -192,10 +210,12 @@ Python, with the same shape as Core's `ROUTE_PERMISSIONS`. See
 ## Loading order
 
 1. Core lists the entry points and keeps only allowlisted distributions.
-2. Core reads each manifest. It checks `interface`, `id` and `requires`. A
-   `requires` cycle or a missing required extension is an error.
+2. Core reads each manifest. It checks `interface`, `id` and the other
+   fields.
 3. Core skips every extension named in `NETMAPPER_EXTENSIONS_DISABLED`
-   (comma-separated ids). See [Kill switch](#kill-switch).
+   (comma-separated ids), and every extension that requires a skipped one.
+   See [Kill switch](#kill-switch). A `requires` cycle or a missing required
+   extension among the rest is an error.
 4. Core reads the on/off state from its `extension_modules` table. If the
    database is not ready (first boot, or inside the Alembic environment),
    Core imports no extension. It only collects migration folders.
@@ -208,8 +228,10 @@ Python, with the same shape as Core's `ROUTE_PERMISSIONS`. See
 
 `NETMAPPER_EXTENSIONS_DISABLED=<id>,<id>` works in production. The
 extensions it names are not imported, not registered and get no routes.
-They do not stop startup. Their migrations still run. Core writes the
-audit action `extension.killed_by_env`.
+They do not stop startup. Their migrations still run (from the manifest's
+`migrations` directory). Core writes the audit action
+`extension.killed_by_env`. An extension whose manifest has no readable `id`
+cannot be named here; remove its distribution from the allowlist instead.
 
 The old `NETMAPPER_DISABLE_PLUGINS` stays a test-only switch. It works only
 with `NETMAPPER_TESTING=1`.
@@ -282,9 +304,15 @@ Core still owns scan scheduling.
 - Routes for other signed-in users live under `/ext/<id>/`. A route that
   needs admin must use `/admin/ext/<id>/`, not `/ext/<id>/`.
 - Each extension declares its route permissions in Python, with the same
-  shape as Core's `ROUTE_PERMISSIONS`. `ctx.include_router` refuses a route
-  that is not declared.
-- Public routes (no sign-in) are refused for extensions.
+  shape as Core's `ROUTE_PERMISSIONS`, in the `route_permissions` attribute
+  of its class. A value is a permission key, `admin` or `user`.
+  `ctx.include_router` refuses a route that is not declared, or whose
+  dependencies check something else.
+- A permission key must be one of the extension's own or a Core key.
+- Public routes (no sign-in) and WebSocket routes are refused for
+  extensions.
+- Every `POST`, `PUT`, `PATCH` and `DELETE` route needs
+  `Depends(require_csrf)`, as Core routes do.
 - `GET /admin/permissions` lists extension routes next to Core routes,
   tagged with the extension id.
 - The web frontend's reverse proxy forwards `/ext/` to the backend.

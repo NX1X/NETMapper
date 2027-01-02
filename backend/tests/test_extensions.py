@@ -1,79 +1,18 @@
-"""Edition plugin API (netmapper.extensions): loading rules and registries."""
+"""The extension interface (netmapper.extensions): loading rules and registries."""
 
 from __future__ import annotations
 
 import pytest
 
 from netmapper import extensions
-
-
-class _FakeDist:
-    def __init__(self, name, version="0.0.1"):
-        self.name, self.version = name, version
-
-
-class _FakeEntryPoint:
-    """An entry point from distribution ``dist`` (default: same as ``name``)."""
-
-    def __init__(self, name, obj=None, error=None, dist=None, dist_version="0.0.1"):
-        self.name, self.value, self._obj, self._error = name, f"fake:{name}", obj, error
-        self.dist = _FakeDist(dist or name, dist_version)
-        self.loaded = False
-
-    def load(self):
-        self.loaded = True
-        if self._error:
-            raise self._error
-        return self._obj
+from tests._extension_fakes import FakeEntryPoint as _FakeEntryPoint
+from tests._extension_fakes import isolated_loader, manifest_text
 
 
 @pytest.fixture
 def fresh(monkeypatch):
     """Isolated loader state; the real state is restored afterwards."""
-    saved = (
-        extensions._plugins,
-        dict(extensions._channel_kinds),
-        dict(extensions._secrets_providers),
-        extensions._scheduler_coordinator,
-        dict(extensions._audit_export_formats),
-        set(extensions._token_scopes),
-        list(extensions._legal_acceptance_hooks),
-        extensions._update_check_disabled_reason,
-    )
-    extensions._reset_for_tests()
-    monkeypatch.delenv(extensions.ENV_DISABLE, raising=False)
-
-    # extensions.metadata is the importlib.metadata module itself, so the
-    # patch is process-wide. Answer only the NETMapper plugin group and pass
-    # every other group (pydantic, pytest, ...) to the real function.
-    real_entry_points = extensions.metadata.entry_points
-
-    def install(*eps, allow=None):
-        # Allowlist the fake distributions unless the test chooses the list.
-        if allow is None:
-            allow = [ep.dist.name for ep in eps]
-        if allow:
-            monkeypatch.setenv(extensions.ENV_ALLOWLIST, ",".join(allow))
-        else:
-            monkeypatch.delenv(extensions.ENV_ALLOWLIST, raising=False)
-
-        def fake_entry_points(**kwargs):
-            if kwargs.get("group") == extensions.ENTRY_POINT_GROUP:
-                return list(eps)
-            return real_entry_points(**kwargs)
-
-        monkeypatch.setattr(extensions.metadata, "entry_points", fake_entry_points)
-
-    yield install
-    extensions._reset_for_tests()
-    extensions._plugins = saved[0]
-    extensions._channel_kinds.update(saved[1])
-    extensions._secrets_providers.update(saved[2])
-    extensions._scheduler_coordinator = saved[3]
-    extensions._audit_export_formats.update(saved[4])
-    extensions._token_scopes.update(saved[5])
-    extensions._legal_acceptance_hooks.extend(saved[6])
-    extensions._update_check_disabled_reason = saved[7]
+    yield from isolated_loader(monkeypatch)
 
 
 @pytest.mark.unit
@@ -87,18 +26,19 @@ class TestLoading:
         assert extensions.plugin_versions() == {}
         assert extensions.update_check_disabled_reason() is None
 
-    def test_plugin_sets_edition_and_features_and_registers_once(self, fresh):
+    def test_features_and_registers_once(self, fresh):
         calls = []
 
-        class P(extensions.Plugin):
-            name, edition, features = "p", "example", ("b", "a")
-            plugin_api = extensions.PLUGIN_API_VERSION
+        class P(extensions.Extension):
+            features = ("b", "a")
 
-            def register(self):
+            def register(self, ctx):
                 calls.append("register")
 
         fresh(_FakeEntryPoint("p", P))
-        assert extensions.edition() == "example"
+        # The edition attribute of interface "1" is gone.
+        assert not hasattr(P, "edition")
+        assert extensions.edition() == "core"
         assert extensions.features() == ["a", "b"]
         extensions.load_plugins()
         assert calls == ["register"]
@@ -114,15 +54,14 @@ class TestLoading:
     def test_non_plugin_object_is_rejected(self, fresh):
         fresh(_FakeEntryPoint("bad", object()))
         with pytest.raises(
-            extensions.PluginLoadError, match="expected a netmapper.extensions.Plugin"
+            extensions.PluginLoadError,
+            match="expected a netmapper.extensions.Extension",
         ):
             extensions.load_plugins()
 
     def test_failing_register_fails_closed(self, fresh):
-        class P(extensions.Plugin):
-            plugin_api = extensions.PLUGIN_API_VERSION
-
-            def register(self):
+        class P(extensions.Extension):
+            def register(self, ctx):
                 raise RuntimeError("no key")
 
         fresh(_FakeEntryPoint("p", P))
@@ -131,78 +70,62 @@ class TestLoading:
 
 
 @pytest.mark.unit
-class TestPluginApiVersion:
-    """Core loads a plugin only if its plugin_api equals PLUGIN_API_VERSION."""
+class TestInterfaceVersion:
+    """Core loads only extensions for interface "2"."""
 
     @staticmethod
-    def _plugin(api, calls):
-        class P(extensions.Plugin):
-            name, edition = "demo-plugin", "demo"
+    def _extension(api, calls):
+        class P(extensions.Extension):
             plugin_api = api
-            version = "7.8.9"
 
-            def register(self):
+            def register(self, ctx):
                 calls.append("register")
 
         return P
 
-    def test_constant_is_one_integer_string(self):
-        assert extensions.PLUGIN_API_VERSION == "1"
-        assert extensions.Plugin.plugin_api is None
+    def test_constant_and_old_aliases(self):
+        assert extensions.EXTENSION_API_VERSION == "2"
+        assert extensions.PLUGIN_API_VERSION == "2"
+        assert extensions.Plugin is extensions.Extension
+        assert extensions.Extension.plugin_api is None
 
-    def test_matching_plugin_loads(self, fresh, caplog):
+    @pytest.mark.parametrize("api", [None, "2"])
+    def test_matching_extension_loads(self, fresh, caplog, api):
         calls = []
-        fresh(_FakeEntryPoint("demo", self._plugin("1", calls)))
+        manifest = manifest_text("demo", name="Demo", version="7.8.9")
+        fresh(_FakeEntryPoint("demo", self._extension(api, calls), manifest=manifest))
         with caplog.at_level("INFO", logger="netmapper.extensions"):
-            plugins = extensions.load_plugins()
-        assert [p.name for p in plugins] == ["demo-plugin"]
+            loaded = extensions.load_plugins()
+        assert [(p.id, p.name) for p in loaded] == [("demo", "Demo")]
         assert calls == ["register"]
-        assert extensions.edition() == "demo"
-        assert extensions.plugin_versions() == {"demo-plugin": "7.8.9"}
-        assert "plugin_api=1" in caplog.text
+        assert extensions.plugin_versions() == {"demo": "7.8.9"}
+        assert "interface=2" in caplog.text
         assert "version=7.8.9" in caplog.text
 
-    def test_mismatched_plugin_is_refused_before_register(self, fresh, caplog):
+    @pytest.mark.parametrize("api", ["1", 2])
+    def test_other_declaration_is_refused_before_register(self, fresh, api):
         calls = []
-        fresh(_FakeEntryPoint("demo", self._plugin("2", calls)))
-        with caplog.at_level("ERROR", logger="netmapper.extensions"):
-            with pytest.raises(extensions.PluginLoadError, match="Refusing to"):
-                extensions.load_plugins()
+        fresh(_FakeEntryPoint("demo", self._extension(api, calls)))
+        with pytest.raises(extensions.PluginLoadError, match="Refusing to"):
+            extensions.load_plugins()
         assert calls == []
-        errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
-        assert len(errors) == 1
-        assert "declares plugin API '2'" in errors[0]
-        assert "provides plugin API '1'" in errors[0]
-        assert "'demo-plugin'" in errors[0]
         # Still refused on the next call: never degrades to Core.
         with pytest.raises(extensions.PluginLoadError):
             extensions.edition()
 
-    def test_missing_declaration_is_refused(self, fresh, caplog):
-        calls = []
-        fresh(_FakeEntryPoint("demo", self._plugin(None, calls)))
-        with caplog.at_level("ERROR", logger="netmapper.extensions"):
-            with pytest.raises(
-                extensions.PluginLoadError, match="declares no plugin API"
-            ):
-                extensions.load_plugins()
-        assert calls == []
-        assert "provides plugin API '1'" in caplog.text
-
-    def test_integer_declaration_is_refused(self, fresh):
-        """Exact match only: the integer 1 is not the string "1"."""
-        fresh(_FakeEntryPoint("demo", self._plugin(1, [])))
-        with pytest.raises(extensions.PluginLoadError):
-            extensions.load_plugins()
-
-    def test_error_names_core_version_and_minor_line(self, fresh, monkeypatch):
-        monkeypatch.setattr(extensions, "_core_version", lambda: "0.3.1")
-        fresh(_FakeEntryPoint("demo", self._plugin("2", [])))
+    def test_interface_1_package_is_never_imported(self, fresh, monkeypatch):
+        """A package for interface "1" ships no manifest."""
+        monkeypatch.setattr(extensions, "_core_version", lambda: "0.5.1")
+        ep = _FakeEntryPoint(
+            "demo", self._extension("1", []), manifest=None, group="netmapper.plugins"
+        )
+        fresh(ep)
         with pytest.raises(
             extensions.PluginLoadError,
-            match=r"Core 0\.3\.1 provides plugin API '1'.*made for Core 0\.3\.x",
+            match=r"interface '2'.*Core 0\.5\.1.*made for Core 0\.5\.x",
         ):
             extensions.load_plugins()
+        assert ep.loaded is False
 
     def test_no_plugin_is_unaffected(self, fresh):
         fresh()
@@ -280,17 +203,13 @@ def test_capabilities_reports_api_version(client):
 
 @pytest.mark.unit
 def test_capabilities_reports_plugin_versions(client, fresh):
-    class P(extensions.Plugin):
-        name, edition = "demo-plugin", "demo"
-        plugin_api = extensions.PLUGIN_API_VERSION
-        version = "0.4.2"
-
-    fresh(_FakeEntryPoint("demo", P))
+    manifest = manifest_text("demo", version="0.4.2")
+    fresh(_FakeEntryPoint("demo", extensions.Extension, manifest=manifest))
     body = client.get("/capabilities").json()
-    assert body["edition"] == "demo"
-    assert body["plugin_versions"] == {"demo-plugin": "0.4.2"}
-    # The plugin API version is not public.
-    assert "plugin_api" not in str(body)
+    assert body["edition"] == "core"
+    assert body["plugin_versions"] == {"demo": "0.4.2"}
+    # The interface version is not public.
+    assert "interface" not in str(body)
 
 
 @pytest.mark.unit
@@ -303,13 +222,12 @@ def test_capabilities_without_plugins(client, fresh):
 
 @pytest.mark.unit
 def test_plugin_can_disable_update_check(fresh):
-    class P(extensions.Plugin):
-        plugin_api = extensions.PLUGIN_API_VERSION
+    class P(extensions.Extension):
+        def register(self, ctx):
+            ctx.disable_update_check("no public feed")
 
-        def register(self):
-            extensions.disable_update_check("no public feed")
-
-    fresh(_FakeEntryPoint("demo", P))
+    manifest = manifest_text("demo", provides={"disable_update_check": True})
+    fresh(_FakeEntryPoint("demo", P, manifest=manifest))
     assert extensions.update_check_disabled_reason() == "no public feed"
 
 
@@ -448,16 +366,12 @@ def test_failing_legal_hook_does_not_break_acceptance(fresh, test_db):
 # ---------------------------------------------------------------------------
 
 
-def _named_plugin(plugin_name, version="1.2.3", calls=None):
-    class P(extensions.Plugin):
-        name = plugin_name
-        plugin_api = extensions.PLUGIN_API_VERSION
-
-        def register(self):
+def _named_plugin(plugin_name, calls=None):
+    class P(extensions.Extension):
+        def register(self, ctx):
             if calls is not None:
                 calls.append(plugin_name)
 
-    P.version = version
     return P
 
 
@@ -513,27 +427,28 @@ class TestPluginAllowlist:
         assert len(warnings) == 1
         message = warnings[0].getMessage()
         assert "rogue" in message and "evil-dep" in message
-        assert "not on the plugin allowlist" in message
+        assert "not on the extension allowlist" in message
         assert extensions.ENV_ALLOWLIST in message
 
     def test_listed_plugin_loads_and_logs_name_and_version(self, fresh, caplog):
         calls = []
         good = _FakeEntryPoint(
             "example",
-            _named_plugin("example-plugin", "0.9.0", calls),
+            _named_plugin("example-plugin", calls),
             dist="Example.Plugin",  # normalises to example-plugin
             dist_version="0.9.0",
+            manifest=manifest_text("example", version="0.9.0"),
         )
         bad = _FakeEntryPoint("zzz", _named_plugin("zzz", calls=calls), dist="zzz")
         fresh(good, bad, allow=["example_plugin"])  # PEP 503 match
         with caplog.at_level("INFO", logger="netmapper.extensions"):
             loaded = extensions.load_plugins()
-        assert [p.name for p in loaded] == ["example-plugin"]
+        assert [p.id for p in loaded] == ["example"]
         assert calls == ["example-plugin"]
         assert bad.loaded is False
         info = [r.getMessage() for r in caplog.records if r.levelname == "INFO"]
         assert any(
-            "Loaded plugin example-plugin" in m and "version=0.9.0" in m for m in info
+            "Loaded extension example" in m and "version=0.9.0" in m for m in info
         )
 
     def test_entry_point_without_distribution_is_refused(self, fresh, caplog):
@@ -577,6 +492,9 @@ class TestNoOverrideOfBuiltins:
         assert extensions.CORE_AUDIT_EXPORT_FORMATS == frozenset(
             main._AUDIT_EXPORT_FORMATS
         )
+        from netmapper.api_tokens import VALID_SCOPES
+
+        assert extensions.CORE_TOKEN_SCOPES == VALID_SCOPES
 
     @pytest.mark.parametrize("kind", sorted(extensions.CORE_NOTIFICATION_CHANNEL_KINDS))
     def test_builtin_channel_kind_refused(self, fresh, caplog, kind):
@@ -618,15 +536,14 @@ class TestNoOverrideOfBuiltins:
         assert "Refusing to register secrets provider" in caplog.text
 
     def test_plugin_that_overrides_aborts_startup(self, fresh):
-        class P(extensions.Plugin):
-            plugin_api = extensions.PLUGIN_API_VERSION
-
-            def register(self):
-                extensions.register_notification_channel(
+        class P(extensions.Extension):
+            def register(self, ctx):
+                ctx.register_notification_channel(
                     "slack", TestNoOverrideOfBuiltins._handler
                 )
 
-        fresh(_FakeEntryPoint("p", P))
+        manifest = manifest_text("p", provides={"channel_kinds": ["slack"]})
+        fresh(_FakeEntryPoint("p", P, manifest=manifest))
         with pytest.raises(extensions.PluginLoadError, match="never replace"):
             extensions.load_plugins()
 

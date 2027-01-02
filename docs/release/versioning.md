@@ -153,7 +153,8 @@ application version. They are off when `NETMAPPER_ENV=production`.
 
 Extensions (called plugins before 0.5.0) use the interface in
 `backend/netmapper/extensions.py`. Its version is a string with one
-integer. Today it is `PLUGIN_API_VERSION = "1"`.
+integer. It is `EXTENSION_API_VERSION = "2"` from 0.5.0. Releases before
+0.5.0 have `PLUGIN_API_VERSION = "1"`.
 
 - An extension declares the version it was written for.
 - The backend loads an extension only if that value equals its own. If the
@@ -164,9 +165,9 @@ integer. Today it is `PLUGIN_API_VERSION = "1"`.
 - A change of the interface version is in the CHANGELOG, as a breaking
   change.
 
-#### Interface version "2" (planned for 0.5.0)
+#### Interface version "2" (from 0.5.0)
 
-This is the target design for 0.5.0. It is not implemented yet. The
+The
 interface is described in [Extension interface version "2"](../extensions/interface.md).
 
 - **Breaking change.** Interface "2" replaces interface "1". The backend

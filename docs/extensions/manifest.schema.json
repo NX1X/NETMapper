@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/NX1X/NETMapper/blob/main/docs/extensions/manifest.schema.json",
   "title": "NETMapper extension manifest (interface 2)",
-  "description": "The parsed content of netmapper-extension.toml for extension interface version 2. Target design for 0.5.0, not implemented yet. See docs/extensions/interface.md. JSON Schema cannot compare one field with another, so Core also checks that route_prefixes, permission keys and table_prefix use this manifest's id.",
+  "description": "The parsed content of netmapper-extension.toml for extension interface version 2. New in 0.5.0. See docs/extensions/interface.md. JSON Schema cannot compare one field with another, so Core also checks that route_prefixes, permission keys and table_prefix use this manifest's id.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "name", "version", "interface"],
@@ -11,7 +11,7 @@
       "description": "Lower case letters, digits and single hyphens, starting with a letter. Used in routes, job ids, audit actions and the table prefix.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-      "maxLength": 48
+      "maxLength": 39
     },
     "name": {
       "description": "Short name for the admin page.",
@@ -54,6 +54,11 @@
       "description": "The oldest Core Alembic revision id that the extension's migrations need. Required if the extension ships migrations.",
       "type": "string",
       "pattern": "^[0-9A-Za-z_]+$"
+    },
+    "migrations": {
+      "description": "The Alembic versions directory of the extension, relative to the install location. Needs min_core_revision and provides.table_prefix.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$"
     },
     "provides": {
       "description": "Everything the extension may register. Core refuses a registration that is not listed here.",
@@ -114,6 +119,16 @@
         },
         "scheduler_coordinator": {
           "description": "True if the extension sets the scheduler coordinator. Needs critical = true.",
+          "type": "boolean",
+          "default": false
+        },
+        "legal_acceptance_hook": {
+          "description": "True if the extension adds a legal acceptance hook.",
+          "type": "boolean",
+          "default": false
+        },
+        "disable_update_check": {
+          "description": "True if the extension turns off Core's update check.",
           "type": "boolean",
           "default": false
         },
@@ -183,7 +198,7 @@
     "extensionId": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-      "maxLength": 48
+      "maxLength": 39
     },
     "nameList": {
       "type": "array",
