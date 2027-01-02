@@ -311,7 +311,7 @@ const TABS: TabDef[] = [
     label: 'Admin',
     adminOnly: true,
     section: 'Admin',
-    keywords: 'admin users roles permissions audit system license activation',
+    keywords: 'admin users roles permissions audit system license activation extensions',
     render: (userRole) => <Admin userRole={userRole} />,
   },
   {

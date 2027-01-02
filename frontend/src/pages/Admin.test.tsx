@@ -239,6 +239,14 @@ describe('<Admin /> - tabs', () => {
     expect(screen.getByRole('tab', { name: /permissions/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /audit log/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /system/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Extensions' })).toBeInTheDocument();
+  });
+});
+
+describe('<Admin /> - Extensions tab', () => {
+  it.each(['viewer', 'operator'])('is hidden for a %s', (role) => {
+    renderAdmin({ userRole: role });
+    expect(screen.queryByRole('tab', { name: 'Extensions' })).not.toBeInTheDocument();
   });
 });
 

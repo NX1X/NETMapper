@@ -131,6 +131,8 @@ import type {
   SshHostKeyStatus,
   // Extensions
   EnabledExtensionList,
+  ExtensionInfo,
+  ExtensionInfoList,
 } from '../types';
 import { API_BASE_URL, ApiError, buildUrl, request } from './client';
 import { getCsrfToken, notifyAuthChanged } from './authStore';
@@ -1916,6 +1918,24 @@ export const extensionApi = {
   // GET /extensions - the extensions that are on and loaded. Any signed-in user.
   getEnabledExtensions: (): Promise<EnabledExtensionList> =>
     request<EnabledExtensionList>('/extensions'),
+
+  // GET /admin/extensions - every installed or known extension. Admin only.
+  listExtensions: (): Promise<ExtensionInfoList> =>
+    request<ExtensionInfoList>('/admin/extensions'),
+
+  // POST /admin/extensions/{id}/enable - admin + CSRF. Acts at the next restart.
+  // 409 code extension_enable_refused, with the reason in `detail`.
+  enableExtension: (id: string): Promise<ExtensionInfo> =>
+    request<ExtensionInfo>(`/admin/extensions/${encodeURIComponent(id)}/enable`, {
+      method: 'POST',
+    }),
+
+  // POST /admin/extensions/{id}/disable - admin + CSRF. Acts at once.
+  // 409 code extension_disable_refused, with the reason in `detail`.
+  disableExtension: (id: string): Promise<ExtensionInfo> =>
+    request<ExtensionInfo>(`/admin/extensions/${encodeURIComponent(id)}/disable`, {
+      method: 'POST',
+    }),
 };
 
 // Exported for tests that need to override fetch or assert on requests.

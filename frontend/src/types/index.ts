@@ -944,6 +944,10 @@ export interface PermissionMap {
   route_permissions: Record<string, string>;
   // What an API token needs per route: read, write, session or none.
   route_token_scopes?: Record<string, 'read' | 'write' | 'session' | 'none'>;
+  // The permission catalog, as GET /admin/rbac/permissions returns it.
+  permissions?: RbacPermission[];
+  // "METHOD /path" to the extension id, for the routes of extensions.
+  route_extensions?: Record<string, string>;
 }
 
 // Query params for GET /admin/audit-log
@@ -1612,6 +1616,8 @@ export interface RbacPermission {
   key: string;
   description: string;
   category: string;
+  /** Id of the extension that adds the permission; null for a Core one. */
+  extension?: string | null;
 }
 
 export interface RbacRole {
@@ -1926,4 +1932,50 @@ export interface EnabledExtension {
 /** GET /extensions response. */
 export interface EnabledExtensionList {
   extensions: EnabledExtension[];
+}
+
+/** What the manifest says an extension adds. */
+export interface ExtensionProvides {
+  route_prefixes: string[];
+  permissions: string[];
+  token_scopes: string[];
+  channel_kinds: string[];
+  audit_formats: string[];
+  secrets_providers: string[];
+  scheduler_coordinator: boolean;
+  jobs: string[];
+  ui: boolean;
+}
+
+/**
+ * One item of GET /admin/extensions. For an extension that is not installed,
+ * only the id, the last version and interface, the state and the times are known.
+ */
+export interface ExtensionInfo {
+  id: string;
+  name: string;
+  summary: string;
+  version: string;
+  interface: string;
+  installed: boolean;
+  /** The stored on/off state. */
+  enabled: boolean;
+  /** NETMAPPER_EXTENSIONS_DISABLED names it. */
+  killed: boolean;
+  /** Imported by the worker that answered. */
+  loaded: boolean;
+  requires: string[];
+  critical: boolean;
+  data: { reads: string; sends: string } | null;
+  provides: ExtensionProvides | null;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  /** The last change by an admin. */
+  changed_at: string | null;
+  restart_needed: boolean;
+}
+
+/** GET /admin/extensions response. */
+export interface ExtensionInfoList {
+  extensions: ExtensionInfo[];
 }

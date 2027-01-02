@@ -184,6 +184,25 @@ describe('EditRoleDialog - custom role', () => {
     });
   });
 
+  it('tags the permission of an extension', async () => {
+    vi.mocked(usePolling).mockImplementation((fetcher: unknown) => ({
+      data:
+        fetcher === (rbacApi.permissions as unknown)
+          ? [
+              ...MOCK_PERMISSIONS,
+              { key: 'demo:read', description: 'Demo', category: 'demo', extension: 'demo' },
+            ]
+          : [CUSTOM_ROLE],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    }));
+    const { dlg } = await openEditDialog('custom-ops');
+    fireEvent.click(within(dlg).getByText('demo'));
+    expect(await within(dlg).findByText('extension')).toBeInTheDocument();
+    expect(within(dlg).getAllByText('extension')).toHaveLength(1);
+  });
+
   it('permission checkboxes are enabled for a custom role', async () => {
     const { dlg, ue } = await openEditDialog('custom-ops');
     const switchesBtn = within(dlg).queryByText('Switches');

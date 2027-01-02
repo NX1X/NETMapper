@@ -28,7 +28,12 @@ vi.mock('../services/api', () => ({
 
 import { ExtensionRoute } from '../components/ExtensionRoute';
 import { extensionApi } from '../services/api';
-import { resetExtensions, useExtensions, type ExtensionContext } from './index';
+import {
+  refreshExtensions,
+  resetExtensions,
+  useExtensions,
+  type ExtensionContext,
+} from './index';
 
 const getEnabled = vi.mocked(extensionApi.getEnabledExtensions);
 
@@ -75,6 +80,16 @@ describe('useExtensions', () => {
     const { result } = renderHook(() => useExtensions());
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.gates.map((g) => g.id)).toEqual(['beta-gate', 'alpha-gate']);
+  });
+
+  it('refreshExtensions asks again and updates mounted hooks', async () => {
+    getEnabled.mockResolvedValue(enabled('alpha', 'beta'));
+    const { result } = renderHook(() => useExtensions());
+    await waitFor(() => expect(result.current.pages).toHaveLength(2));
+    getEnabled.mockResolvedValue(enabled('beta'));
+    await act(() => refreshExtensions());
+    expect(getEnabled).toHaveBeenCalledTimes(2);
+    expect(result.current.navItems.map((n) => n.value)).toEqual(['ext-beta']);
   });
 
   it('shows nothing while the request is pending', () => {

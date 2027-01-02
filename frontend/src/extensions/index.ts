@@ -68,8 +68,12 @@ const getState = () => state;
 function load() {
   if (requested) return;
   requested = true;
+  void fetchEnabled();
+}
+
+function fetchEnabled(): Promise<void> {
   const mine = session;
-  Promise.resolve()
+  return Promise.resolve()
     .then(() => extensionApi.getEnabledExtensions())
     .then((body) => {
       const ids = new Set(body.extensions.map((e) => e.id));
@@ -79,6 +83,18 @@ function load() {
       console.error('useExtensions: GET /extensions failed:', err);
       if (mine === session) setState({ status: 'error', ids: new Set() });
     });
+}
+
+/**
+ * Ask GET /extensions again, for example after an admin turned one on or off.
+ * The current answer stays until the new one arrives, so nothing flickers.
+ * A failed request hides all extension UI (fail closed).
+ */
+export function refreshExtensions(): Promise<void> {
+  // Drop a late answer of an earlier request.
+  session += 1;
+  requested = true;
+  return fetchEnabled();
 }
 
 /** Forget the answer. The next signed-in session asks again. */
