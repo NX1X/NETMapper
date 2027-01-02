@@ -11,6 +11,10 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **Core stores whether each extension is on or off** (table
+  `extension_modules`, migration `0066_extension_modules`) and imports only
+  the extensions that are on. `NETMAPPER_EXTENSIONS_ENABLED=<ids>` turns
+  extensions on when Core first sees them.
 - **Extension kill switch and new allowlist name.**
   `NETMAPPER_EXTENSIONS_DISABLED=<id>,<id>` turns named extensions off
   without importing them. Extensions that require a disabled one are
@@ -64,6 +68,18 @@ version number means and how deprecations work.
   one of the scans, which the comparison leaves out (`out_of_scope_count`).
 
 ### Changed
+- **An allowlisted extension is no longer always imported.** Upgrade
+  impact: on an install that already has users, the extensions present at
+  the first start after the upgrade start on. Extensions added later, and
+  all extensions on a fresh install, start off unless the manifest sets
+  `default_enabled = true` or `NETMAPPER_EXTENSIONS_ENABLED` names them.
+  If the allowlist is missing or wrong at that first start, the
+  extensions start off later too; set `NETMAPPER_EXTENSIONS_ENABLED` for
+  the next start to turn them on. If Core cannot read the extension state
+  because of a database error while extensions are installed, startup
+  stops. Installs without extensions see no change. Run the database
+  migrations (the container does this at start). No credential rotation
+  is needed.
 - **Breaking for extension authors: Core loads only extension interface
   "2".** An extension built for interface "1" stops startup, so update
   your extensions before you upgrade. Each extension now ships a
