@@ -2231,6 +2231,30 @@ class SystemSettings(Base):
         return f"<SystemSettings key={self.key!r} value={self.value!r}>"
 
 
+class ExtensionModule(Base):
+    """On/off state of one extension (migration 0066).
+
+    Rows are written by ``netmapper.extension_state``. A row stays after its
+    extension is removed, so the state survives a later reinstall.
+    """
+
+    __tablename__ = "extension_modules"
+
+    #: The manifest id.
+    id: Mapped[str] = mapped_column(String(39), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    #: The admin who last turned it on or off. NULL: never changed by one.
+    enabled_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    changed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    last_version: Mapped[str] = mapped_column(String(255), nullable=False)
+    interface: Mapped[str] = mapped_column(String(16), nullable=False)
+    manifest_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
 # ============================================
 # Legal document models
 # ============================================

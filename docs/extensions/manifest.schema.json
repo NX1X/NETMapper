@@ -46,7 +46,7 @@
       "default": false
     },
     "default_enabled": {
-      "description": "The state on upgraded installs when Core first sees the extension. On fresh installs every extension starts off.",
+      "description": "True if the extension also starts on when a fresh install first sees it. On upgraded installs every extension starts on.",
       "type": "boolean",
       "default": false
     },

@@ -424,6 +424,7 @@ _ALL_TABLES = (
     "alert_rules",
     "notification_channels",
     "system_settings",
+    "extension_modules",
     "switches",
     "users",
     # Legal

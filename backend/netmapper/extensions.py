@@ -25,11 +25,16 @@ before a database exists.
 Core reads every manifest before it imports anything. The manifest limits what
 the extension may register.
 
+Core imports only the extensions that are on. The state is in the database
+(see ``netmapper.extension_state``). If Core cannot read it, it imports none.
+``NETMAPPER_EXTENSIONS_ENABLED`` (ids) turns extensions on when Core sees them
+for the first time.
+
 Extensions add, never replace. A registry refuses a name that Core already
 provides, logs an error and raises ``ValueError``.
 
-Fail closed: an extension that is allowlisted, installed and not killed but
-cannot be loaded aborts startup. Silently starting without it would run the
+Fail closed: an extension that is allowlisted, installed, on and not killed
+but cannot be loaded aborts startup. Silently starting without it would run the
 deployment without features and checks the operator installed. For the same
 reason ``NETMAPPER_DISABLE_PLUGINS`` is honoured only together with
 ``NETMAPPER_TESTING=1``.
@@ -89,6 +94,8 @@ ENV_TESTING = "NETMAPPER_TESTING"
 ENV_ALLOWLIST = "NETMAPPER_PLUGIN_ALLOWLIST"
 ENV_EXTENSION_ALLOWLIST = "NETMAPPER_EXTENSION_ALLOWLIST"
 ENV_KILL = "NETMAPPER_EXTENSIONS_DISABLED"
+#: Extension ids that start on. Counts on first sight only.
+ENV_ENABLE = "NETMAPPER_EXTENSIONS_ENABLED"
 
 #: Distribution names Core loads when both allowlist variables are unset or
 #: empty: none.
@@ -675,8 +682,8 @@ class ExtensionContext:
 # ---------------------------------------------------------------------------
 
 _plugins: Optional[List[Extension]] = None
-#: Installed extensions that are not imported, for their migrations only.
-_not_imported: List[Extension] = []
+#: Ids that were not imported because the database gave an error.
+_state_unread: List[str] = []
 _contexts: Dict[str, ExtensionContext] = {}
 _killed_by_env: List[str] = []
 _load_lock = threading.RLock()
@@ -948,12 +955,54 @@ def _load_one(ep: Any, manifest: ExtensionManifest) -> Extension:
     return extension
 
 
+def _switched_on(to_load: List[tuple], killed: List[tuple]) -> List[tuple]:
+    """The pairs of ``to_load`` that are on and whose requirements are on.
+
+    Records every installed extension in the state table, the killed ones
+    too. Returns nothing if the state cannot be read."""
+    if not to_load and not killed:
+        return []
+    from netmapper import extension_state  # noqa: PLC0415
+
+    try:
+        states = extension_state.sync_installed(
+            [manifest for _, manifest in to_load + killed],
+            frozenset(_env_list(ENV_ENABLE)),
+        )
+    except extension_state.StateUnavailable as exc:
+        ids = [manifest.id for _, manifest in to_load]
+        logger.warning(
+            "No extension is imported: %s. Not imported: %s",
+            _safe(exc),
+            _safe(", ".join(ids) or "<none>"),
+        )
+        if exc.unreachable:
+            _state_unread.extend(ids)
+        return []
+
+    out: List[tuple] = []
+    on: Set[str] = set()
+    for ep, manifest in to_load:
+        if not states.get(manifest.id):
+            logger.info("Extension %s is off; not imported.", _safe(manifest.id))
+        elif set(manifest.requires) - on:
+            logger.warning(
+                "Extension %s requires an extension that is off; not imported.",
+                _safe(manifest.id),
+            )
+        else:
+            on.add(manifest.id)
+            out.append((ep, manifest))
+    return out
+
+
 def load_plugins() -> List[Extension]:
-    """Discover, import and register the extensions. Idempotent.
+    """Discover, import and register the extensions that are on. Idempotent.
 
     Returns them in load order. A distribution that is not on
-    :func:`plugin_allowlist`, and an extension that the kill switch names, is
-    never imported. Raises :class:`PluginLoadError` if another one fails."""
+    :func:`plugin_allowlist`, and an extension that the kill switch names or
+    that is off, is never imported. Raises :class:`PluginLoadError` if another
+    one fails."""
     global _plugins
     if _plugins is not None:
         return _plugins
@@ -964,7 +1013,7 @@ def load_plugins() -> List[Extension]:
         # Publish the (still empty) list first: register() hooks may call
         # registry getters, which call back into load_plugins().
         _plugins = loaded
-        _not_imported.clear()
+        _state_unread.clear()
         _killed_by_env.clear()
         _contexts.clear()
         if _plugins_disabled():
@@ -973,10 +1022,7 @@ def load_plugins() -> List[Extension]:
         try:
             to_load, skipped, killed = _discover()
             _killed_by_env.extend(killed)
-            _not_imported.extend(
-                _apply_manifest(Extension(), manifest, ep) for ep, manifest in skipped
-            )
-            for ep, manifest in to_load:
+            for ep, manifest in _switched_on(to_load, skipped):
                 try:
                     extension = _load_one(ep, manifest)
                 except Exception as exc:
@@ -1003,9 +1049,15 @@ def get_plugins() -> List[Extension]:
 
 
 def migration_extensions() -> List[Extension]:
-    """The loaded extensions, then the installed ones that are not imported.
-    Every one of them migrates its tables."""
-    return list(load_plugins()) + list(_not_imported)
+    """Every installed, allowlisted extension, built from its manifest. On,
+    off or killed, each one migrates its tables. Imports nothing, so the
+    Alembic environment runs no extension code of its own accord."""
+    if _plugins_disabled():
+        return []
+    to_load, killed, _ = _discover()
+    return [
+        _apply_manifest(Extension(), manifest, ep) for ep, manifest in to_load + killed
+    ]
 
 
 def is_active(extension_id: str) -> bool:
@@ -1106,6 +1158,16 @@ def _audit_killed() -> None:
 
 def run_startup(app: Any, scheduler: Any) -> None:
     load_plugins()
+    if _state_unread:
+        # A passing database error must not start the app without extensions
+        # that may be on. A restart reads the state again.
+        message = (
+            "The extension state could not be read when Core loaded, so these "
+            f"extensions were not imported: {', '.join(_state_unread)}. Check "
+            "the database and restart."
+        )
+        logger.error("%s", _safe(message))
+        raise PluginLoadError(message)
     _audit_killed()
     for plugin in load_plugins():
         context = _contexts[plugin.id]
@@ -1135,7 +1197,7 @@ def _reset_for_tests() -> None:
     global _plugins, _scheduler_coordinator, _update_check_disabled_reason
     with _load_lock:
         _plugins = None
-        _not_imported.clear()
+        _state_unread.clear()
         _contexts.clear()
         _killed_by_env.clear()
         _update_check_disabled_reason = None
