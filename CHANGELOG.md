@@ -11,6 +11,14 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **Settings > Admin > Extensions.** Admins see the installed and known
+  extensions and turn them on or off, with a confirm dialog that says what
+  happens to the extension's pages, jobs and data. When Core refuses, the
+  page shows Core's reason. A "Restart needed" chip shows changes that take
+  full effect at the next restart. A detail view shows the manifest fields
+  and recent audit log entries. The role editor tags permissions that an
+  extension adds. With no extension installed, the page says so and links
+  to the administrator guide.
 - **Administrator guide for extensions** (`docs/extensions/admin.md`): the
   allowlist, the first start, the kill switch, turning an extension on or
   off, and troubleshooting. `docs/extensions/interface.md` now also covers

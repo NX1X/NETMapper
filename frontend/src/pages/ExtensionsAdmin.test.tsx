@@ -133,7 +133,7 @@ describe('<ExtensionsAdmin />', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the docs' })).toHaveAttribute(
       'href',
-      '#/docs?path=extensions%2Finterface.md'
+      '#/docs?path=extensions%2Fadmin.md'
     );
   });
 

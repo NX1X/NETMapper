@@ -1,6 +1,6 @@
 # Extension interface version "2"
 
-> **Status: built for 0.5.0, except the admin page.**
+> **Status: built for 0.5.0.**
 > The interface itself is in `backend/netmapper/extensions.py`: names,
 > manifest, context, loading order, kill switch and route checks. The on/off
 > state is in `backend/netmapper/extension_state.py`. The admin routes and
@@ -9,7 +9,8 @@
 > and `api_tokens.py`. Extension permissions are in the permission catalog
 > and in `GET /admin/permissions`. The web UI seam is in
 > `frontend/src/extensions/`. The test helper is in
-> `backend/netmapper/testing.py`. The admin page is in progress.
+> `backend/netmapper/testing.py`. The admin page is
+> `frontend/src/pages/ExtensionsAdmin.tsx` (Settings > Admin > Extensions).
 > Names, fields and behaviour can still change before the 0.5.0 release.
 
 This page is for people who write first-party extensions for NETMapper

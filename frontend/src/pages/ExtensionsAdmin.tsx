@@ -48,7 +48,7 @@ import type {
   ExtensionProvides,
 } from '../types';
 
-const DOCS_HREF = inAppDocHref({ path: 'extensions/interface.md' });
+const DOCS_HREF = inAppDocHref({ path: 'extensions/admin.md' });
 
 /** Rows shown in the detail drawer. */
 const HISTORY_ROWS = 20;

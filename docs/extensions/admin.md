@@ -1,7 +1,6 @@
 # Extensions: administrator guide
 
-> For 0.5.0. The routes work. The admin page
-> (**Settings > Admin > Extensions**) is in progress.
+> For 0.5.0.
 
 This page is for administrators of an install that has extensions. NETMapper
 Core has no extensions of its own, and runs fully without them. If you write
@@ -112,8 +111,20 @@ turn an extension on or off, not even admin tokens.
 
 ### In the web app
 
-The page **Settings > Admin > Extensions** is in progress. Until it is ready,
-use the routes.
+Only admins see this page.
+
+1. Open **Settings > Admin > Extensions**.
+2. Find the extension in the table. It shows the version, the state, what
+   the extension adds and when it last changed.
+3. Click the switch in its row.
+4. Read the dialog. It says what happens to the extension's pages, jobs
+   and data.
+5. Click the button in the dialog to confirm.
+
+If Core refuses, the page shows Core's reason. A "Restart needed" chip
+shows that the change takes full effect at the next restart. Click the
+details button (the "i" icon) in a row to see the manifest and the last
+audit log entries of the extension.
 
 ### With the routes
 
