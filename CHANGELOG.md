@@ -11,6 +11,13 @@ version number means and how deprecations work.
 ## [Unreleased]
 
 ### Added
+- **Administrator guide for extensions** (`docs/extensions/admin.md`): the
+  allowlist, the first start, the kill switch, turning an extension on or
+  off, and troubleshooting. `docs/extensions/interface.md` now also covers
+  the web UI parts and route tests. The release `docker-compose.yml` now
+  passes `NETMAPPER_EXTENSION_ALLOWLIST`, `NETMAPPER_EXTENSIONS_ENABLED`
+  and `NETMAPPER_EXTENSIONS_DISABLED` from `.env` to the backend; before,
+  a value in `.env` did not reach it. Empty values change nothing.
 - **Extension permissions and routes in the admin views.**
   `GET /admin/rbac/permissions` includes the permissions of extensions
   that are on, with a new `extension` field (null for Core keys).
@@ -39,8 +46,8 @@ version number means and how deprecations work.
   skipped too. Their database migrations still run.
   `NETMAPPER_EXTENSION_ALLOWLIST` is the new allowlist name.
   `NETMAPPER_PLUGIN_ALLOWLIST` still works, and Core reads both.
-- **Design docs for the extension interface version "2"**, planned for 0.5.0
-  and not implemented yet: `docs/extensions/interface.md`, a JSON Schema for
+- **Docs for the extension interface version "2"**:
+  `docs/extensions/interface.md`, a JSON Schema for
   the extension manifest (`docs/extensions/manifest.schema.json`), and
   ADR 0001 (first-party extensions run in process, outside tools run in
   their own container). `docs/release/versioning.md` now has the rules for
@@ -175,6 +182,9 @@ version number means and how deprecations work.
   needed.
 
 ### Fixed
+- **`GET /auth/me` lists the permissions of extensions that are on**, not
+  only Core's. A UI that hides controls by this list now sees extension
+  permissions too, also for admins.
 - **The development server forwards `/extensions` and `/ext/` to the
   backend**, as the production web server does.
 - **No `device.new` flood after a scoped first scan or a new switch.** The

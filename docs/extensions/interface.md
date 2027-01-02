@@ -1,18 +1,21 @@
 # Extension interface version "2"
 
-> **Status: partly implemented, for 0.5.0.**
+> **Status: built for 0.5.0, except the admin page.**
 > The interface itself is in `backend/netmapper/extensions.py`: names,
 > manifest, context, loading order, kill switch and route checks. The on/off
 > state is in `backend/netmapper/extension_state.py`. The admin routes and
 > `GET /extensions` are in `backend/netmapper/extension_admin.py`. The
 > "off" guards are in `extensions.py`, `notifications.py`, `scheduler.py`
 > and `api_tokens.py`. Extension permissions are in the permission catalog
-> and in `GET /admin/permissions`. Not implemented yet: the admin page.
+> and in `GET /admin/permissions`. The web UI seam is in
+> `frontend/src/extensions/`. The test helper is in
+> `backend/netmapper/testing.py`. The admin page is in progress.
 > Names, fields and behaviour can still change before the 0.5.0 release.
 
 This page is for people who write first-party extensions for NETMapper
 Core. It describes the Python interface, the manifest, how Core loads an
-extension, and what "on" and "off" mean.
+extension, and what "on" and "off" mean. Administrators: see the
+[administrator guide](admin.md).
 
 Why first-party extensions run in process, and outside tools run in their
 own container: see
@@ -272,8 +275,8 @@ every installed, allowlisted extension, killed ones too.
   no longer imports the extension's code.
 - **On acts at the next restart.** A running app cannot add routers and
   registrations safely in every worker.
-- The admin page shows **Restart needed** until every worker reports the
-  new state.
+- The admin routes return `restart_needed` for the worker that answers. The
+  admin page, which is in progress, is to show it.
 - Core never restarts itself. It never uses the Docker socket.
 - Only an admin with a web session and a valid CSRF token can turn an
   extension on or off. API tokens cannot, not even admin tokens. A leaked
@@ -335,11 +338,53 @@ Core still owns scan scheduling.
 - The web frontend's reverse proxy forwards `/ext/` to the backend.
   `/admin/ext/` is covered by `/admin`.
 
-### Testing your routes
+To check these rules in your own tests, see
+[Testing your extension](#testing-your-extension).
+
+### Core routes for extensions
+
+The fields and refusals are in the
+[API reference](../api/reference.md#extensions).
+
+| Route | Who | Token | Audit |
+|---|---|---|---|
+| `GET /admin/extensions` | admin | read token allowed | none |
+| `GET /admin/extensions/{ext_id}` | admin | read token allowed | none |
+| `POST /admin/extensions/{ext_id}/enable` | admin, CSRF | web session only | `extension.enabled` or `extension.enable_refused` |
+| `POST /admin/extensions/{ext_id}/disable` | admin, CSRF | web session only | `extension.disabled` or `extension.disable_refused` |
+| `GET /extensions` | signed-in user | read | none. Returns the enabled ids and versions for the UI. |
+
+---
+
+## Web UI
+
+The frontend build decides which UI parts exist. The server decides which of
+them are on.
+
+- A build adds `frontend/src/extension-ui/index.tsx`. Its default export is an
+  `ExtensionUiManifest[]`. Without that file, the list is empty.
+- The `id` of each manifest equals the backend extension id.
+- A manifest holds `features`, `pages`, `navItems`, `settingsTabs`,
+  `headerWidgets`, `gates`, `commands`, `aboutRows` and
+  `aboutDialogSections`. The types are in `frontend/src/extensions/types.ts`.
+- Core code reads the parts only through the `useExtensions()` hook. It
+  returns the merged parts, `status` and `hasFeature(name)`.
+- The hook returns a part only while `GET /extensions` lists its `id`.
+- It fails closed. While the request is pending, or after it fails, it
+  returns no parts.
+- The hook asks once per signed-in session. A user sees a change after a
+  reload or a new sign-in.
+
+The UI only hides. The backend guards are the real control.
+
+---
+
+## Testing your extension
 
 Call `netmapper.testing.assert_extension_routes` from your own test suite.
-It applies the route rules above. It also reports a `route_permissions`
-entry that has no route. It needs no database.
+It applies the [route rules](#routes). It also reports a `route_permissions`
+entry that has no route. It needs no database. Your tests may import
+`netmapper.testing` and `netmapper.extension_manifest.parse_manifest`.
 
 ```python
 from pathlib import Path
@@ -355,22 +400,9 @@ def test_routes():
     assert_extension_routes(extension, parse_manifest(manifest))
 ```
 
-The function calls `setup_app()` on a copy of the object and collects the
-routers. It does not call `register()`. It raises `AssertionError` with a
-list of all problems.
-
-### Core routes for extensions
-
-The fields and refusals are in the
-[API reference](../api/reference.md#extensions).
-
-| Route | Who | Token | Audit |
-|---|---|---|---|
-| `GET /admin/extensions` | admin | read token allowed | none |
-| `GET /admin/extensions/{ext_id}` | admin | read token allowed | none |
-| `POST /admin/extensions/{ext_id}/enable` | admin, CSRF | web session only | `extension.enabled` or `extension.enable_refused` |
-| `POST /admin/extensions/{ext_id}/disable` | admin, CSRF | web session only | `extension.disabled` or `extension.disable_refused` |
-| `GET /extensions` | signed-in user | read | none. Returns the enabled ids and versions for the UI. |
+The function runs `setup_app()` only, on a copy of the object, and collects
+the routers. It does not call `register()`, so it does not check your
+registrations. It raises `AssertionError` with a list of all problems.
 
 ---
 
@@ -398,7 +430,6 @@ Core writes these audit actions itself:
 | `extension.disabled` | An admin turns an extension off. |
 | `extension.enable_refused` | Core refuses "on", for example because a required extension is off. |
 | `extension.disable_refused` | Core refuses "off", for example for a critical extension in use. |
-| `extension.load_refused` | Core refuses to load an extension: wrong interface, bad manifest or an undeclared registration. |
 | `extension.killed_by_env` | `NETMAPPER_EXTENSIONS_DISABLED` names the extension. |
 
 System actions use the actor name `system`.

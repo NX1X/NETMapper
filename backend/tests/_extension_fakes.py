@@ -149,6 +149,11 @@ def state_database(monkeypatch, seed_mode="upgrade", tables=True):
                     )
                 )
                 db.commit()
+    # main.py binds ``SessionLocal`` by name at its first import. Import it
+    # before the patch, or main keeps this test's factory for the whole run
+    # and later tests (the scan background task) use a closed database.
+    import netmapper.main  # noqa: F401, PLC0415
+
     monkeypatch.setattr(database, "SessionLocal", sessions)
     extension_state.invalidate_cache()
     return sessions
