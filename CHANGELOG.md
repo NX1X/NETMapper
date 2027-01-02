@@ -109,6 +109,19 @@ version number means and how deprecations work.
 - The `netmapper.plugins` entry point group, and `edition` in
   `GET /capabilities` (always `"core"`). Both go away after 0.5.x.
 
+### Removed
+- **The unused `license:manage` permission and two unused database tables**,
+  `license_records` and `license_check_attempts`. No route checked the
+  permission, and Core never read or wrote the tables. Upgrade impact:
+  migration `0065_license_tables_cleanup` runs with the normal upgrade. It
+  drops the two tables only when both are empty. If either holds a row,
+  both are kept and the migration log says so. It removes
+  `license:manage` from all roles, including custom roles. A downgrade
+  recreates the tables empty, but does not give the permission back to any
+  role. An API client that still sends `license:manage` when it saves a
+  role should remove it. No credential rotation or forced redeploy is
+  needed.
+
 ### Fixed
 - **No `device.new` flood after a scoped first scan or a new switch.** The
   rule skipped only the very first successful scan. When that scan covered
