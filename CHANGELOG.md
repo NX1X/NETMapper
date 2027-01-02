@@ -51,6 +51,13 @@ version number means and how deprecations work.
   one of the scans, which the comparison leaves out (`out_of_scope_count`).
 
 ### Changed
+- **Each plugin's database migrations have their own history and version
+  table** (`alembic_version_ext_<id>`). Core migrates first, so removing a
+  plugin no longer stops Core from starting. Plugin tables must start with
+  `ext_<id>_`, and the startup schema check ignores them. The runtime role
+  gets SELECT only on the plugin version tables, also after a restore
+  (`deploy/postgres-init/netmapper-grants.psql`). Installations without
+  plugins are not affected.
 - **Roadmap after 0.4.0.** 0.8.0 is now Speed. Stabilization moves to
   0.9.x, a long phase with many tests that lasts until NETMapper is very
   stable. A documented API for other tools joins 0.6.0, usage statistics
