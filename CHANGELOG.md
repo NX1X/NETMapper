@@ -39,8 +39,8 @@ version number means and how deprecations work.
   skipped too. Their database migrations still run.
   `NETMAPPER_EXTENSION_ALLOWLIST` is the new allowlist name.
   `NETMAPPER_PLUGIN_ALLOWLIST` still works, and Core reads both.
-- **Design docs for the extension interface version "2"**, planned for 0.5.0
-  and not implemented yet: `docs/extensions/interface.md`, a JSON Schema for
+- **Docs for the extension interface version "2"**:
+  `docs/extensions/interface.md`, a JSON Schema for
   the extension manifest (`docs/extensions/manifest.schema.json`), and
   ADR 0001 (first-party extensions run in process, outside tools run in
   their own container). `docs/release/versioning.md` now has the rules for

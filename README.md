@@ -178,6 +178,7 @@ a dedicated scanner module yet.
 | Admin - SSH host keys | [docs/admin/ssh-host-keys.md](docs/admin/ssh-host-keys.md) |
 | Admin - SSH settings per switch | [docs/admin/switch-ssh-settings.md](docs/admin/switch-ssh-settings.md) |
 | Admin - SNMP switches | [docs/admin/snmp.md](docs/admin/snmp.md) |
+| Admin - extensions (from 0.5.0) | [docs/extensions/admin.md](docs/extensions/admin.md) |
 | API - getting started | [docs/api/getting-started.md](docs/api/getting-started.md) |
 | API - reference | [docs/api/reference.md](docs/api/reference.md) |
 | Operations - HTTPS | [docs/operations/https.md](docs/operations/https.md) |
